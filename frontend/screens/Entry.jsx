@@ -211,6 +211,8 @@ function HellooIdScreen({ value, onChange, status, onBack, onNext, mode = "id", 
   const [picking, setPicking] = useStateH2(false);
   const [pickQ, setPickQ] = useStateH2("");
   useHellooBackLayer(picking, () => setPicking(false));
+  // (29 Nov) The corner explanation GLOOBAL's own sign-in has.
+  const [symbolHelp, setSymbolHelp] = useStateH2(false);
   const card = HT.cardBg || T.surface;
   const join = onJoin || (() => window.open(HELLOO_GLOOBAL_SIGNUP, "_blank", "noopener"));
   const common = {
@@ -223,6 +225,7 @@ function HellooIdScreen({ value, onChange, status, onBack, onNext, mode = "id", 
     background: HT.screenBg || T.bg,
     card,
     onBack,
+    help: <HelpCornerButton onClick={() => setSymbolHelp(true)} label="What the GLOOBAL ID symbols mean" />,
     modes: onMode ? <GloobalEntryModes mode={byMobile ? "mobile" : "id"} onMode={onMode} label="Sign in with" testid="helloo-signin-mode" card={card} /> : null,
     notice: note ? <div role="status" data-testid="helloo-signed-out-note" style={{ width: "100%", maxWidth: 360, fontSize: 12, lineHeight: 1.4, color: "#1A1530", background: "#FEF3C7", borderRadius: 12, padding: "8px 11px", boxSizing: "border-box", textAlign: "center" }}>{note}</div> : null,
     footer: <>New here? <GloobalEntryLink onClick={join} testid="helloo-create-id">Create your free <GloobalWordmark suffix=" ID" /></GloobalEntryLink></>,
@@ -231,6 +234,7 @@ function HellooIdScreen({ value, onChange, status, onBack, onNext, mode = "id", 
     {byMobile
       ? <GloobalPhoneStep {...common} lineTestid="helloo-signin-mobile" countryTestid="helloo-signin-country" country={country} onPickCountry={onCountry && typeof CountryPickerScreen === "function" ? () => setPicking(true) : undefined} digits={mobile} onDigits={onMobile} onSubmit={onNext} />
       : <GloobalSymbolStep {...common} value={value} onChange={onChange} onSubmit={onNext} found={status === "found"} error={status === "none" ? "No account with this ID yet" : ""} />}
+    <SymbolIdHelpSheet open={symbolHelp} onClose={() => setSymbolHelp(false)} />
     {picking ? <CountryPickerScreen topCountries={TOP_COUNTRIES} countries={ALL_COUNTRIES} search={pickQ} onSearch={setPickQ} selectedIso={country && country.iso} onSelect={(c) => { setPicking(false); setPickQ(""); if (onCountry) onCountry(c); }} onClose={() => { setPicking(false); setPickQ(""); }} /> : null}
   </HellooScreen>;
 }

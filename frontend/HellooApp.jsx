@@ -85,9 +85,15 @@ function useHellooBack(depth, closeTop) {
   const closeRef = useRefH9(closeTop);
   closeRef.current = closeTop;
   useEffectH9(() => {
-    const onPop = () => {
+    const onPop = (e) => {
       const st = state.current;
       if (st.ignore > 0) { st.ignore -= 1; return; }
+      // (29 Nov) A step that lands on Helloo's own top entry took away
+      // somebody else's — a GLOOBAL sheet (the symbols or inviting
+      // explanation) that keeps its own Back entry and has just closed
+      // itself. Nothing of Helloo's closes for it.
+      const at = (e && e.state && Number(e.state.helloo)) || 0;
+      if (st.depth > 0 && at >= st.depth) return;
       // A real Back: the browser has already stepped one entry down.
       st.depth = Math.max(0, st.depth - 1);
       // "keep": nothing may close (a call is on) — put the step back, so

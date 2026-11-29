@@ -15727,7 +15727,7 @@ function SymbolChipRow({ length, value, masked, boxSize = 21, justify = "flex-st
 // symbol is in, and goes again when the box is cleared — the pay pad wants
 // nothing but the dial until somebody starts dialling. Everywhere else it
 // is always shown, as before.
-function SymbolDialPad({ value, onChange, length, showLogo = true, soundWhileTyping = false, showDots = true }) {
+function SymbolDialPad({ value, onChange, length, showLogo = true, soundWhileTyping = false, showDots = true, dotsSlot = null }) {
   // Same symbol set as DIAL_SYMBOLS (the module-level constant Secure
   // ID/general ID generation actually use) — this used to be its own
   // separate, independently-hardcoded copy, which is exactly how it
@@ -15992,7 +15992,7 @@ function SymbolDialPad({ value, onChange, length, showLogo = true, soundWhileTyp
       boxShadow: i < value.length ? `0 2px 6px rgba(${T.accentRgb},0.35)` : "none",
       transition: "background 0.15s ease, box-shadow 0.15s ease"
     }}
-  />)}</div> : null}{(!soundWhileTyping || value.length > 0) && <button
+  />)}</div> : dotsSlot}{(!soundWhileTyping || value.length > 0) && <button
     type="button"
     onClick={() => {
       const next = !soundOn;
@@ -41765,16 +41765,17 @@ function GloobalSymbolStep({ purpose = "create", value = "", length = 12, onChan
   // (29 Nov) The ID step carries the suggestion under its field, so the
   // space between it and the round pad is shared more evenly: the pad no
   // longer sits alone under a large empty gap.
-  // (29 Nov) Where an ID is suggested, the twelve dots sit below it.
+  // (29 Nov) The twelve dots sit in the round pad's own top row, beside the
+  // ear switch.
   const dots = <GloobalSymbolDots count={chars.length} length={length} tone={bad ? "bad" : complete ? "ok" : ""} />;
   return <GloobalEntryScreen testid={testid} mark={!title && !referral ? null : mark} background={background} onBack={onBack} help={help} lowGap={suggestion ? 1.1 : 2.2}
     title={title || (referral ? "Who invited you?" : <GloobalLoginHead />)}
-    subtitle={subtitle || (suggestion ? null : dots)}
+    subtitle={subtitle}
     modes={modes}
     field={<GloobalSlotsBox value={value} length={length} done={complete && !bad && (!login || found || !error)} bad={bad} testid="gloobal-symbol-slots" label={`${chars.length} of ${length} symbols`} card={card} />}
     hint={hint}
-    note={suggestion || notice ? <>{notice}{suggestion}{suggestion ? <div style={{ marginTop: 12 }}>{dots}</div> : null}</> : null}
-    pad={<div style={{ flexShrink: 0, display: "flex", justifyContent: "center", width: "100%" }}><SymbolDialPad value={value} onChange={onChange} length={length} soundWhileTyping showDots={false} /></div>}
+    note={suggestion || notice ? <>{notice}{suggestion}</> : null}
+    pad={<div style={{ flexShrink: 0, display: "flex", justifyContent: "center", width: "100%" }}><SymbolDialPad value={value} onChange={onChange} length={length} soundWhileTyping showDots={false} dotsSlot={dots} /></div>}
     button={<Button onClick={go} disabled={!complete || busy || (referral && preview && preview.status === "none")} label={login ? "Log in" : referral ? "Continue" : "Choose"} testid="gloobal-symbol-go">{busy ? "Checking…" : login ? "Log in" : referral ? "Continue" : "Choose"}</Button>}
     footer={referral && onSkip ? <GloobalEntryLink onClick={onSkip} testid="gloobal-referral-skip">Skip for now</GloobalEntryLink> : footer} />;
 }
@@ -41847,6 +41848,9 @@ function GloobalJoinFlow({ initialCountry = null, initialDigits = "", mark, back
   const [code, setCode] = useState114(GLOOBAL_PROTOTYPE_OTP);
   const [symbolId, setSymbolId] = useState114("");
   const [suggested] = useState114(() => genSuggestedId(12));
+  // (29 Nov) The same corner explanations GLOOBAL's own entry has: what the
+  // symbols mean on the ID step, how inviting works on the invited step.
+  const [helpOpen, setHelpOpen] = useState114(null);
   const [referral, setReferral] = useState114("");
   const [preview, setPreview] = useState114(null);
   const [photo, setPhoto] = useState114(G_LOGO_DATA_URI);
@@ -41927,9 +41931,9 @@ function GloobalJoinFlow({ initialCountry = null, initialDigits = "", mark, back
   } else if (step === "code") {
     screen = <GloobalCodeStep {...common} testid="gloobal-join-code" to={`${dialCode} ${gloobalSpacedPhone(digits, dialCode)}`} value={code} onChange={(v) => { setError(""); setCode(v); }} onSubmit={checkCode} busy={busy} error={error} onEditNumber={() => to("phone")} onResend={() => run(async () => { await GloobalApi.sendOtp(mobileNumber, "registration"); setCode(GLOOBAL_PROTOTYPE_OTP); })} onBack={back} />;
   } else if (step === "id") {
-    screen = <GloobalSymbolStep {...common} purpose="create" testid="gloobal-join-id" value={symbolId} onChange={(v) => { setError(""); setSymbolId(v); }} onSubmit={checkId} busy={busy} error={error} suggestion={<SuggestedIdRow id={suggested} onPick={(v) => { setError(""); setSymbolId(v); }} />} onBack={back} />;
+    screen = <GloobalSymbolStep {...common} purpose="create" testid="gloobal-join-id" value={symbolId} onChange={(v) => { setError(""); setSymbolId(v); }} onSubmit={checkId} busy={busy} error={error} suggestion={<SuggestedIdRow id={suggested} onPick={(v) => { setError(""); setSymbolId(v); }} />} onBack={back} help={<HelpCornerButton onClick={() => setHelpOpen("symbols")} label="What the GLOOBAL ID symbols mean" />} />;
   } else if (step === "referral") {
-    screen = <GloobalSymbolStep {...common} purpose="referral" testid="gloobal-join-referral" value={referral} onChange={(v) => { setError(""); setReferral(v); }} onSubmit={checkReferral} busy={busy} error={error} preview={preview} onSkip={() => { setReferral(""); to("profile"); }} onBack={back} />;
+    screen = <GloobalSymbolStep {...common} purpose="referral" testid="gloobal-join-referral" value={referral} onChange={(v) => { setError(""); setReferral(v); }} onSubmit={checkReferral} busy={busy} error={error} preview={preview} onSkip={() => { setReferral(""); to("profile"); }} onBack={back} help={<HelpCornerButton onClick={() => setHelpOpen("referral")} label="How inviting works" />} />;
   } else if (step === "profile") {
     screen = <ProfileSetupScreen onBack={back} onSubmit={finishProfile} photo={photo} onChangePhoto={setPhoto} onLiveResult={setLive} docType={docType} onSelectDocType={setDocType} name={name} onChangeName={setName} />;
   } else if (step === "pin") {
@@ -41937,6 +41941,8 @@ function GloobalJoinFlow({ initialCountry = null, initialDigits = "", mark, back
   }
   return <div data-testid="gloobal-join" data-step={step} style={{ position: "absolute", inset: 0, zIndex: 40, background: background || T.bg }}>
     {screen}
+    {step === "id" ? <SymbolIdHelpSheet open={helpOpen === "symbols"} onClose={() => setHelpOpen(null)} /> : null}
+    {step === "referral" ? <ReferralHelpSheet open={helpOpen === "referral"} onClose={() => setHelpOpen(null)} /> : null}
     {error && (step === "profile" || step === "pin") ? <div role="alert" data-testid="gloobal-join-error" onClick={() => setError("")} style={{ position: "fixed", left: "50%", transform: "translateX(-50%)", bottom: "calc(24px + env(safe-area-inset-bottom, 0px))", zIndex: 999, width: "calc(100% - 40px)", maxWidth: 340, padding: "12px 16px", borderRadius: 14, background: "#FEF2F2", border: "1px solid rgba(220,38,38,0.3)", boxShadow: "0 10px 30px rgba(0,0,0,0.14)", color: "#B91C1C", fontSize: 12.5, fontWeight: 600, lineHeight: 1.45, textAlign: "center", cursor: "pointer" }}>{error}</div> : null}
     {picking ? <CountryPickerScreen topCountries={TOP_COUNTRIES} countries={ALL_COUNTRIES} search={pickQ} onSearch={setPickQ} selectedIso={country && country.iso} onSelect={(c) => { setPicking(false); setPickQ(""); setCountry(c); setTaken(false); setDigits((d) => d.slice(0, gloobalMobileRange(c)[1])); }} onClose={() => { setPicking(false); setPickQ(""); }} /> : null}
   </div>;
@@ -80844,6 +80850,8 @@ function HellooIdScreen({ value, onChange, status, onBack, onNext, mode = "id", 
   const [picking, setPicking] = useStateH2(false);
   const [pickQ, setPickQ] = useStateH2("");
   useHellooBackLayer(picking, () => setPicking(false));
+  // (29 Nov) The corner explanation GLOOBAL's own sign-in has.
+  const [symbolHelp, setSymbolHelp] = useStateH2(false);
   const card = HT.cardBg || T.surface;
   const join = onJoin || (() => window.open(HELLOO_GLOOBAL_SIGNUP, "_blank", "noopener"));
   const common = {
@@ -80856,6 +80864,7 @@ function HellooIdScreen({ value, onChange, status, onBack, onNext, mode = "id", 
     background: HT.screenBg || T.bg,
     card,
     onBack,
+    help: <HelpCornerButton onClick={() => setSymbolHelp(true)} label="What the GLOOBAL ID symbols mean" />,
     modes: onMode ? <GloobalEntryModes mode={byMobile ? "mobile" : "id"} onMode={onMode} label="Sign in with" testid="helloo-signin-mode" card={card} /> : null,
     notice: note ? <div role="status" data-testid="helloo-signed-out-note" style={{ width: "100%", maxWidth: 360, fontSize: 12, lineHeight: 1.4, color: "#1A1530", background: "#FEF3C7", borderRadius: 12, padding: "8px 11px", boxSizing: "border-box", textAlign: "center" }}>{note}</div> : null,
     footer: <>New here? <GloobalEntryLink onClick={join} testid="helloo-create-id">Create your free <GloobalWordmark suffix=" ID" /></GloobalEntryLink></>,
@@ -80864,6 +80873,7 @@ function HellooIdScreen({ value, onChange, status, onBack, onNext, mode = "id", 
     {byMobile
       ? <GloobalPhoneStep {...common} lineTestid="helloo-signin-mobile" countryTestid="helloo-signin-country" country={country} onPickCountry={onCountry && typeof CountryPickerScreen === "function" ? () => setPicking(true) : undefined} digits={mobile} onDigits={onMobile} onSubmit={onNext} />
       : <GloobalSymbolStep {...common} value={value} onChange={onChange} onSubmit={onNext} found={status === "found"} error={status === "none" ? "No account with this ID yet" : ""} />}
+    <SymbolIdHelpSheet open={symbolHelp} onClose={() => setSymbolHelp(false)} />
     {picking ? <CountryPickerScreen topCountries={TOP_COUNTRIES} countries={ALL_COUNTRIES} search={pickQ} onSearch={setPickQ} selectedIso={country && country.iso} onSelect={(c) => { setPicking(false); setPickQ(""); if (onCountry) onCountry(c); }} onClose={() => { setPicking(false); setPickQ(""); }} /> : null}
   </HellooScreen>;
 }
@@ -86241,9 +86251,15 @@ function useHellooBack(depth, closeTop) {
   const closeRef = useRefH9(closeTop);
   closeRef.current = closeTop;
   useEffectH9(() => {
-    const onPop = () => {
+    const onPop = (e) => {
       const st = state.current;
       if (st.ignore > 0) { st.ignore -= 1; return; }
+      // (29 Nov) A step that lands on Helloo's own top entry took away
+      // somebody else's — a GLOOBAL sheet (the symbols or inviting
+      // explanation) that keeps its own Back entry and has just closed
+      // itself. Nothing of Helloo's closes for it.
+      const at = (e && e.state && Number(e.state.helloo)) || 0;
+      if (st.depth > 0 && at >= st.depth) return;
       // A real Back: the browser has already stepped one entry down.
       st.depth = Math.max(0, st.depth - 1);
       // "keep": nothing may close (a call is on) — put the step back, so
