@@ -292,6 +292,8 @@ import { useState as useState92, useEffect as useEffect89, useRef as useRef51 } 
 import { BedDouble as RpRoom, Home as RpFlat, Store as RpShop, ParkingSquare as RpOther, ImagePlus as RpAddPhoto, X as RpX, MapPin as RpPin, LocateFixed as RpLocate, Search as RpSearch, MessageCircle as RpChat, Send as RpSend, Pause as RpPause, Play as RpPlay, CheckCircle2 as RpRented, Pencil as RpEdit, ChevronRight as RpNext, Plus as RpPlus, Map as RpMapIcon, List as RpListIcon } from "lucide-react";
 import { useState as useState79, useEffect as useEffect74 } from "react";
 import { Home as RentHome, KeyRound as RentKey, Plus as RentPlus, X as RentX, ChevronRight as RentNext, Bell as RentBell, Zap as RentAuto, ShieldCheck as RentSafe, ArrowUpDown as RentSendOnce, ArrowDown as RentGet, ClipboardPaste as RentPaste, Check as RentCheck, Loader as RentLoader, Search as RentSearch, SlidersHorizontal as RentFilter } from "lucide-react";
+import { useState as useState117, useEffect as useEffect117 } from "react";
+import { Home as AutopayHomeIcon, Store as AutopayShopIcon, User as AutopayPersonIcon, Zap as AutopayPowerIcon, Smartphone as AutopayPhoneIcon, Plus as AutopayPlusIcon, ShieldCheck as AutopaySafeIcon, ChevronRight as AutopayNextIcon, Link2 as AutopayLinkIcon, Check as AutopayCheckIcon, Bell as AutopayBellIcon } from "lucide-react";
 import { useState as useState96, useEffect as useEffect93, useRef as useRef55 } from "react";
 import { createPortal as gloobalMapPortal } from "react-dom";
 import { Plus as MapPlus, Minus as MapMinus, LocateFixed as MapLocate, Store as MapStore, Loader as MapLoader } from "lucide-react";
@@ -8739,6 +8741,16 @@ var GloobalApi = {
   async getRentPlaces() {
     const result = await gloobalApiClient.get("/api/rent/places");
     return Array.isArray(result && result.places) ? result.places : [];
+  },
+  // 0262: everything that can pay by itself — places I pay rent for and
+  // autopays to shops and people. The same saved payments, one list.
+  async getAutopays() {
+    const result = await gloobalApiClient.get("/api/rent/places?purpose=all");
+    return (Array.isArray(result && result.places) ? result.places : []).filter((p) => p.kind === "live");
+  },
+  async addAutopay(body) {
+    const result = await gloobalApiClient.post("/api/rent/places", { ...body, kind: "live", purpose: "autopay" });
+    return result && result.place;
   },
   async getRentPlace(id) {
     const result = await gloobalApiClient.get(`/api/rent/places/${encodeURIComponent(id)}`);
@@ -23826,12 +23838,56 @@ async function soundPayRunning(ctx, ms = 1500) {
 // Plays the ID (and amount). Resolves true when the last play has finished,
 // or false if this phone cannot play sound from a web page (or audio is
 // still locked: no tap has reached it yet).
-async function soundPayPlay({ gloobalId, side, amount }) {
-  const values = soundPayEncode({ gloobalId, side, amount });
+// ── THE TONE BEFORE THE CHIRP ───────────────────────────────────────────
+//
+// A short tune the receiver picks, played once before the chirp so the two
+// people hear "this is the phone asking". Its notes all sit BELOW the data
+// band (the lowest data tone is SOUND_PAY_BASE_HZ, 1800 Hz), so a listening
+// phone never mistakes them for part of an ID; "classic" is the chirp alone.
+// The choice is kept on this phone only.
+var SOUND_PAY_TONE_KEY = "gloobal.soundPayTone";
+var SOUND_PAY_TONE_CHOICES = [
+  { key: "classic", label: "Classic", notes: [] },
+  { key: "bell", label: "Bell", notes: [[784, 180], [523, 320]] },
+  { key: "rise", label: "Rise", notes: [[523, 120], [659, 120], [784, 240]] }
+];
+var SOUND_PAY_TONE_PAUSE_MS = 140;
+function soundPayToneFind(key) {
+  return SOUND_PAY_TONE_CHOICES.find((t) => t.key === key) || SOUND_PAY_TONE_CHOICES[0];
+}
+function soundPayToneLoad() {
+  try { return soundPayToneFind(localStorage.getItem(SOUND_PAY_TONE_KEY)).key; } catch (e) { return SOUND_PAY_TONE_CHOICES[0].key; }
+}
+function soundPayToneSave(key) {
+  try { localStorage.setItem(SOUND_PAY_TONE_KEY, soundPayToneFind(key).key); return true; } catch (e) { return false; }
+}
+// The tune as samples: each note rings and fades (a struck sound, not a
+// beep), then a short pause before the chirp. Empty for "classic".
+function soundPayToneSamples(key, sampleRate = SOUND_PAY_RATE_HINT, volume = 0.6) {
+  const notes = soundPayToneFind(key).notes;
+  if (!notes.length) return new Float32Array(0);
+  const lens = notes.map((n) => Math.round((n[1] / 1000) * sampleRate));
+  const pause = Math.round((SOUND_PAY_TONE_PAUSE_MS / 1000) * sampleRate);
+  const out = new Float32Array(lens.reduce((a, n) => a + n, 0) + pause);
+  const attack = Math.round(0.005 * sampleRate);
+  let at = 0;
+  notes.forEach((n, k) => {
+    const w = (2 * Math.PI * n[0]) / sampleRate;
+    for (let i = 0; i < lens[k]; i += 1) {
+      const env = Math.min(1, i / attack) * Math.exp((-3.2 * i) / lens[k]) * Math.min(1, (lens[k] - 1 - i) / attack);
+      out[at + i] = volume * env * Math.sin(w * i);
+    }
+    at += lens[k];
+  });
+  return out;
+}
+
+// Plays samples through the unlocked context; resolves true when they have
+// finished, false when this phone cannot play.
+async function soundPayPlaySamples(samples) {
   const ctx = soundPayUnlock();
-  if (!values || !ctx) return false;
+  if (!ctx || !samples || !samples.length) return false;
   if (!(await soundPayRunning(ctx))) return false;
-  const samples = soundPaySamples(values, ctx.sampleRate);
   const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
   buffer.copyToChannel(samples, 0);
   const src = ctx.createBufferSource();
@@ -23859,6 +23915,27 @@ async function soundPayPlay({ gloobalId, side, amount }) {
     };
     src.start();
   });
+}
+
+// The chosen tone, then the chirp, as one sound.
+async function soundPayPlay({ gloobalId, side, amount, tone }) {
+  const values = soundPayEncode({ gloobalId, side, amount });
+  const ctx = soundPayUnlock();
+  if (!values || !ctx) return false;
+  const intro = soundPayToneSamples(tone || "classic", ctx.sampleRate);
+  const chirp = soundPaySamples(values, ctx.sampleRate);
+  const samples = new Float32Array(intro.length + chirp.length);
+  samples.set(intro, 0);
+  samples.set(chirp, intro.length);
+  return soundPayPlaySamples(samples);
+}
+// Hear a tone by itself (the picker). "Classic" has no tune, so a short
+// piece of the chirp's own sound stands in for it.
+function soundPayPreviewTone(key) {
+  const ctx = soundPayUnlock();
+  if (!ctx) return Promise.resolve(false);
+  const tune = soundPayToneSamples(key, ctx.sampleRate);
+  return soundPayPlaySamples(tune.length ? tune : soundPaySamples([SOUND_PAY_START, 4, 9, 13, SOUND_PAY_END], ctx.sampleRate, { plays: 1 }));
 }
 
 // Listens on the microphone until an ID is heard or `timeoutMs` passes.
@@ -23950,78 +24027,13 @@ async function soundPaySelfTest({ gloobalId, side = "either" } = {}) {
   return { ok: Boolean(heard && heard.gloobalId === gloobalId), heard, stats, error };
 }
 
-// ── YOUR LINE: A HUMAN VOICE BEFORE THE CHIRP ───────────────────────────
+// ── RECORDING AND CLIPS ─────────────────────────────────────────────────
 //
-// The founder, 10 Nov: sound pay is the rare case, so make it human, not a
-// ringtone — "I tap 100 CEL and Play, and what comes is what I have
-// decided, like: arre bhai, thoda jaldi bhej". So before the chirp the
-// phone says the receiver's own line: one they picked, typed (spoken by
-// the phone's voice), or recorded in their own voice. The line is for the
-// people; the chirp after it is still what the other phone reads.
-//
-// Kept on this phone only (localStorage): { on, text, clip } where clip is
-// a recorded data: URL, at most a few seconds.
-var SOUND_PAY_LINE_KEY = "gloobal.soundPayLine";
-var SOUND_PAY_LINE_PRESETS = ["Arre bhai, thoda jaldi bhej", "Chalo, bhej do", "Paise bhej do, please", "Payment, please"];
-var SOUND_PAY_LINE_MAX_TEXT = 60;
+// Sound pay itself no longer says a line (the founder: a tone only, picked
+// from a few). These tools stay because the shop's payment sound records
+// and uploads its own clip with them (CreatorSetupScreen, paymentChime.js).
 var SOUND_PAY_LINE_MAX_MS = 5000;
 var SOUND_PAY_LINE_MAX_CLIP = 400000; // characters of data: URL
-
-function soundPayLineLoad() {
-  const base = { on: true, text: SOUND_PAY_LINE_PRESETS[0], clip: "" };
-  try {
-    const raw = JSON.parse(localStorage.getItem(SOUND_PAY_LINE_KEY) || "null");
-    if (!raw || typeof raw !== "object") return base;
-    return {
-      on: raw.on !== false,
-      text: typeof raw.text === "string" ? raw.text.slice(0, SOUND_PAY_LINE_MAX_TEXT) : base.text,
-      clip: typeof raw.clip === "string" && raw.clip.startsWith("data:audio/") ? raw.clip : ""
-    };
-  } catch (e) {
-    return base;
-  }
-}
-function soundPayLineSave(line) {
-  try { localStorage.setItem(SOUND_PAY_LINE_KEY, JSON.stringify({ on: line.on !== false, text: String(line.text || "").slice(0, SOUND_PAY_LINE_MAX_TEXT), clip: line.clip || "" })); return true; } catch (e) { return false; }
-}
-
-// Says the line and resolves when it has finished (or cannot be said, or
-// has taken too long: the chirp must never wait on a voice that hangs).
-// Call it inside the tap, before any await, so the browser lets it sound.
-function soundPaySayLine(line) {
-  if (!line || line.on === false) return Promise.resolve(false);
-  const text = String(line.text || "").trim();
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (said) => { if (!done) { done = true; clearTimeout(timer); resolve(said); } };
-    let timer = setTimeout(() => finish(false), line.clip ? SOUND_PAY_LINE_MAX_MS + 1500 : Math.min(7000, 1500 + text.length * 110));
-    try {
-      if (line.clip && typeof Audio !== "undefined") {
-        const a = new Audio(line.clip);
-        a.onended = () => finish(true);
-        a.onerror = () => finish(false);
-        const p = a.play();
-        if (p && p.catch) p.catch(() => finish(false));
-        return;
-      }
-      if (text && typeof window !== "undefined" && window.speechSynthesis && typeof SpeechSynthesisUtterance !== "undefined") {
-        // CEL is said as a word, not spelled (gloobalSpokenText, paymentChime.js).
-        const hindiLine = /[\u0900-\u097F]/.test(text);
-        const u = new SpeechSynthesisUtterance(typeof gloobalSpokenText === "function" ? gloobalSpokenText(text, hindiLine ? "hi-IN" : "en-IN") : text);
-        // Devanagari is read by a Hindi voice; Latin letters (English or
-        // Hinglish) by an Indian-English one, which says "bhai" as written.
-        u.lang = /[\u0900-\u097F]/.test(text) ? "hi-IN" : "en-IN";
-        u.rate = 1;
-        u.onend = () => finish(true);
-        u.onerror = () => finish(false);
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.speak(u);
-        return;
-      }
-    } catch (e) { /* cannot speak here */ }
-    finish(false);
-  });
-}
 
 // Records the receiver's own voice for the line: up to five seconds.
 // Returns { stop, done } where done resolves to a data: URL, or rejects
@@ -24155,29 +24167,37 @@ function SoundWaves({ on, color }) {
 // The amount screen, inside the Earn sheet. The amount is optional: left
 // blank, the payer types it on their side.
 var SOUND_PAY_QUICK_AMOUNTS = ["50", "100", "200", "500"];
-function SoundPayReceivePanel({ gloobalId, side, onToast, currencySign = "" }) {
+// The amount is written the way every figure in the app is: the number,
+// then its two names — "500 CEL │ ₹" — never a bare sign in front of it.
+// `digits` keeps exactly what was typed ("12." while a decimal is coming).
+function soundPayFigure(amount, currency, currencySign) {
+  if (currency && typeof GeuTwin === "function") return <GeuTwin amount={Number(amount) || 0} currency={currency} own={currency} digits={amount} />;
+  return <>{amount}{currencySign ? ` ${currencySign}` : ""}</>;
+}
+
+function SoundPayReceivePanel({ gloobalId, side, onToast, currencySign = "", currency = "" }) {
   const [amount, setAmount] = useState99("");
   const [playing, setPlaying] = useState99(false);
   const [playedOnce, setPlayedOnce] = useState99(false);
-  // Your line: said out loud before the chirp (soundPay.js).
-  const [line, setLine] = useState99(() => soundPayLineLoad());
-  const [editLine, setEditLine] = useState99(false);
-  const [saying, setSaying] = useState99(false);
-  const changeLine = (next) => { setLine(next); soundPayLineSave(next); };
+  // The tone played before the chirp: one of a few, kept on this phone.
+  const [tone, setTone] = useState99(() => soundPayToneLoad());
+  const pickTone = (key) => {
+    setTone(key);
+    soundPayToneSave(key);
+    soundPayUnlock(); // inside the tap
+    soundPayPreviewTone(key).catch(() => {});
+  };
   const play = async () => {
     if (playing) return;
     soundPayUnlock(); // inside the tap: a browser only starts audio from one
     setPlaying(true);
     try {
-      // The voice first (started here, inside the tap), then the chirp.
-      if (line.on) { setSaying(true); await soundPaySayLine(line); setSaying(false); }
-      const ok = await soundPayPlay({ gloobalId, side, amount });
+      const ok = await soundPayPlay({ gloobalId, side, amount, tone });
       if (!ok) onToast?.("This phone can't play the sound. Turn the volume up and tap Play again.");
       else setPlayedOnce(true);
     } catch (e) {
       onToast?.("Couldn't play the sound");
     } finally {
-      setSaying(false);
       setPlaying(false);
     }
   };
@@ -24193,8 +24213,7 @@ function SoundPayReceivePanel({ gloobalId, side, onToast, currencySign = "" }) {
     {/* The figure: what the other phone will be asked for. */}
     <div style={{ textAlign: "center", padding: "8px 0 4px" }}>
       <div style={{ display: "inline-flex", alignItems: "baseline", gap: 6, minHeight: 52 }}>
-        {amount && currencySign && <span style={{ fontSize: 24, fontWeight: 700, color: T.inkSoft }}>{currencySign}</span>}
-        <span data-testid="sound-pay-amount" style={{ fontFamily: T.fontDisplay, fontSize: amount ? 44 : 26, fontWeight: 800, color: amount ? T.ink : T.inkFaint, letterSpacing: amount ? -1 : 0, lineHeight: 1.1 }}>{amount || "Any amount"}</span>
+        <span data-testid="sound-pay-figure" style={{ fontFamily: T.fontDisplay, fontSize: amount ? 44 : 26, fontWeight: 800, color: amount ? T.ink : T.inkFaint, letterSpacing: amount ? -1 : 0, lineHeight: 1.1, whiteSpace: "nowrap" }}>{amount ? soundPayFigure(<span data-testid="sound-pay-amount">{amount}</span>, currency, currencySign) : <span data-testid="sound-pay-amount">Any amount</span>}</span>
       </div>
       <div style={{ fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 2 }}>{amount ? "They'll see this amount, ready to pay" : "Leave blank and they type the amount"}</div>
     </div>
@@ -24203,10 +24222,10 @@ function SoundPayReceivePanel({ gloobalId, side, onToast, currencySign = "" }) {
       type="button"
       data-testid={`sound-pay-quick-${q}`}
       onClick={() => setAmount(q)}
-      style={{ flex: 1, height: 36, borderRadius: 999, border: `1.5px solid ${amount === q ? T.accent : T.line}`, background: amount === q ? "rgba(124,92,255,0.1)" : T.surface, color: amount === q ? T.accent : T.inkSoft, fontSize: 13, fontWeight: 800, fontFamily: "inherit", cursor: "pointer" }}
-    >{currencySign}{q}</button>)}</div>
+      style={{ flex: 1, height: 36, borderRadius: 999, border: `1.5px solid ${amount === q ? T.accent : T.line}`, background: amount === q ? hexToRgba(T.accent, 0.1) : T.surface, color: amount === q ? T.accent : T.inkSoft, fontSize: 13, fontWeight: 800, fontFamily: "inherit", cursor: "pointer" }}
+    >{q}</button>)}</div>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginTop: 12 }}>{SOUND_PAY_KEYS.map((k) => key(k))}</div>
-    <SoundPayLineRow line={line} onChange={changeLine} open={editLine} onToggle={() => setEditLine((v) => !v)} onToast={onToast} disabled={playing} />
+    <SoundPayToneRow tone={tone} onPick={pickTone} disabled={playing} />
     <button
       type="button"
       data-testid="sound-pay-play"
@@ -24214,82 +24233,30 @@ function SoundPayReceivePanel({ gloobalId, side, onToast, currencySign = "" }) {
       disabled={playing}
       className="v2-tap"
       style={{ width: "100%", height: 54, marginTop: 10, borderRadius: 16, border: "none", background: playing ? T.ink : T.gradButton, color: "#fff", fontSize: 16, fontWeight: 800, fontFamily: "inherit", cursor: playing ? "default" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}
-    >{playing ? (saying ? <><SoundLineIcon size={18} color="#fff" />Saying your line…</> : <><SoundWaves on color="#fff" />Playing… hold the phones close</>) : <><SoundPlayIcon size={18} color="#fff" />{playedOnce ? "Play again" : amount ? `Play · ${currencySign}${amount}` : "Play"}</>}</button>
+    >{playing ? <><SoundWaves on color="#fff" />Playing… hold the phones close</> : <><SoundPlayIcon size={18} color="#fff" />{playedOnce ? "Play again" : amount ? <span style={{ whiteSpace: "nowrap" }}>Play · {soundPayFigure(amount, currency, currencySign)}</span> : "Play"}</>}</button>
     <div style={{ fontSize: 11.5, fontWeight: 600, color: T.inkFaint, textAlign: "center", marginTop: 8 }}>Plays 3 times · volume up{soundPayIsApple() ? " · silent switch off" : ""} · the other phone taps Pay</div>
   </div>;
 }
 
-// "Your line": what the phone says before the chirp. Closed, it is one row
-// showing the line; open, it is the editor: ready lines, your own words
-// (the phone's voice says them), or your own voice, recorded here.
-function SoundPayLineRow({ line, onChange, open, onToggle, onToast, disabled }) {
-  const [recording, setRecording] = useState99(false);
-  const recRef = useRef57(null);
-  useEffect96(() => () => { if (recRef.current) recRef.current.stop(); }, []);
-  const record = async () => {
-    if (recording) { if (recRef.current) recRef.current.stop(); return; }
-    const session = soundPayRecordLine();
-    recRef.current = session;
-    setRecording(true);
-    try {
-      const clip = await session.done;
-      onChange({ ...line, on: true, clip });
-    } catch (e) {
-      const m = e && (e.message || e.name);
-      onToast?.(m === "clip_too_large" ? "That recording is too long. Keep it under 5 seconds."
-        : m === "NotAllowedError" ? "Allow the microphone to record your line"
-        : "This phone can't record here. Type your line instead.");
-    } finally {
-      recRef.current = null;
-      setRecording(false);
-    }
-  };
-  const fileRef = useRef57(null);
-  const [loadingClip, setLoadingClip] = useState99(false);
-  // An audio file from the phone: cut to its first five seconds and kept.
-  const upload = async (e) => {
-    const file = e.target.files && e.target.files[0];
-    e.target.value = "";
-    if (!file) return;
-    setLoadingClip(true);
-    try {
-      const clip = await soundPayClipFromFile(file);
-      onChange({ ...line, on: true, clip });
-    } catch (err) {
-      onToast?.(soundPayClipError(err));
-    } finally {
-      setLoadingClip(false);
-    }
-  };
-  const shown = line.clip ? "Your audio clip" : (line.text || "No line");
-  const chip = (active) => ({ padding: "7px 12px", borderRadius: 999, border: `1.5px solid ${active ? T.accent : T.line}`, background: active ? "rgba(124,92,255,0.1)" : T.surface, color: active ? T.accent : T.inkSoft, fontSize: 12.5, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", whiteSpace: "nowrap" });
-  return <div data-testid="sound-pay-line" data-on={line.on ? "1" : "0"} style={{ marginTop: 12, borderRadius: 16, background: T.surface, boxShadow: T.shadowCard, padding: "10px 12px" }}>
-    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-      <span style={{ width: 34, height: 34, borderRadius: "50%", background: line.on ? "rgba(124,92,255,0.14)" : "rgba(0,0,0,0.05)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{line.clip ? <SoundMicIcon size={16} color={line.on ? T.accent : T.inkFaint} /> : <SoundLineIcon size={16} color={line.on ? T.accent : T.inkFaint} />}</span>
-      <button type="button" data-testid="sound-pay-line-open" onClick={onToggle} disabled={disabled} style={{ flex: 1, minWidth: 0, border: "none", background: "transparent", textAlign: "left", padding: 0, cursor: "pointer", fontFamily: "inherit" }}>
-        <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: T.inkFaint }}>{line.on ? "Your phone says, then plays" : "Your line is off"}</span>
-        <span data-testid="sound-pay-line-text" style={{ display: "block", fontSize: 14, fontWeight: 700, color: line.on ? T.ink : T.inkFaint, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{line.on ? `“${shown}”` : "Only the chirp plays"}</span>
-      </button>
-      <button type="button" aria-label={open ? "Close line editor" : "Change your line"} onClick={onToggle} disabled={disabled} style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.05)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{open ? <SoundCloseIcon size={15} color={T.inkSoft} /> : <SoundPencilIcon size={14} color={T.inkSoft} />}</button>
-    </div>
-    {open && <div data-testid="sound-pay-line-editor" style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>{SOUND_PAY_LINE_PRESETS.map((t) => <button key={t} type="button" onClick={() => onChange({ on: true, text: t, clip: "" })} style={chip(line.on && !line.clip && line.text === t)}>{t}</button>)}</div>
-      <input
-        data-testid="sound-pay-line-input"
-        value={line.clip ? "" : line.text}
-        maxLength={SOUND_PAY_LINE_MAX_TEXT}
-        placeholder={line.clip ? "Type to replace your audio clip" : "Type your own line"}
-        onChange={(e) => onChange({ on: true, text: e.target.value, clip: "" })}
-        style={{ width: "100%", boxSizing: "border-box", height: 42, borderRadius: 12, border: `1.5px solid ${T.line}`, background: T.bg, color: T.ink, fontSize: 14, fontWeight: 600, fontFamily: "inherit", padding: "0 12px", outline: "none" }}
-      />
-      <div style={{ display: "flex", gap: 8 }}>
-        <button type="button" data-testid="sound-pay-line-record" onClick={record} style={{ ...chip(recording || Boolean(line.clip)), flex: 1, height: 40, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, borderColor: recording ? "#ef4444" : (line.clip ? T.accent : T.line), color: recording ? "#ef4444" : (line.clip ? T.accent : T.inkSoft) }}><SoundMicIcon size={15} color={recording ? "#ef4444" : (line.clip ? T.accent : T.inkSoft)} />{recording ? "Recording… tap to stop" : "Record (5 s)"}</button>
-        <button type="button" data-testid="sound-pay-line-upload" onClick={() => fileRef.current && fileRef.current.click()} disabled={recording || loadingClip} style={{ ...chip(false), flex: 1, height: 40, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}><SoundUploadIcon size={15} color={T.inkSoft} />{loadingClip ? "Adding…" : "Upload clip"}</button>
-        <input ref={fileRef} data-testid="sound-pay-line-file" type="file" accept="audio/*" onChange={upload} style={{ display: "none" }} />
-        <button type="button" data-testid="sound-pay-line-preview" onClick={() => soundPaySayLine({ ...line, on: true })} disabled={recording || (!line.clip && !line.text.trim())} style={{ ...chip(false), height: 40, display: "flex", alignItems: "center", gap: 6 }}><SoundPlayIcon size={15} color={T.inkSoft} />Hear it</button>
-      </div>
-      <button type="button" data-testid="sound-pay-line-toggle" onClick={() => onChange({ ...line, on: !line.on })} style={{ border: "none", background: "transparent", color: T.inkSoft, fontSize: 12.5, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", padding: "2px 0", textAlign: "left" }}>{line.on ? "Turn my line off (chirp only)" : "Turn my line on"}</button>
-    </div>}
+// The tone: one row, a few choices. Tapping one picks it and plays it, so
+// the choice is made by ear. No words to type and nothing to record.
+function SoundPayToneRow({ tone, onPick, disabled }) {
+  return <div data-testid="sound-pay-tone" style={{ marginTop: 12, borderRadius: 16, background: T.surface, boxShadow: T.shadowCard, padding: "10px 12px", display: "flex", alignItems: "center", gap: 10 }}>
+    <span style={{ fontSize: 12, fontWeight: 800, color: T.inkSoft, flexShrink: 0 }}>Tone</span>
+    <div role="radiogroup" aria-label="Tone" style={{ flex: 1, minWidth: 0, display: "grid", gridTemplateColumns: `repeat(${SOUND_PAY_TONE_CHOICES.length}, minmax(0, 1fr))`, gap: 6 }}>{SOUND_PAY_TONE_CHOICES.map((t) => {
+      const on = t.key === tone;
+      return <button
+        key={t.key}
+        type="button"
+        role="radio"
+        aria-checked={on}
+        data-testid={`sound-pay-tone-${t.key}`}
+        onClick={() => onPick(t.key)}
+        disabled={disabled}
+        className="v2-tap"
+        style={{ height: 36, borderRadius: 999, border: `1.5px solid ${on ? T.accent : T.line}`, background: on ? hexToRgba(T.accent, 0.1) : T.surface, color: on ? T.accent : T.inkSoft, fontSize: 12.5, fontWeight: 800, fontFamily: "inherit", cursor: "pointer", padding: "0 4px", display: "flex", alignItems: "center", justifyContent: "center", gap: 5, whiteSpace: "nowrap" }}
+      ><SoundPlayIcon size={13} color={on ? T.accent : T.inkFaint} />{t.label}</button>;
+    })}</div>
   </div>;
 }
 
@@ -24381,7 +24348,7 @@ function SoundListenScreen({ onHeard, onClose, onToast }) {
     <div data-testid="sound-pay-listen" data-listening={listening ? "1" : "0"} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 0, padding: "0 28px" }}>
       <div style={{ position: "relative", width: 290, height: 290, display: "flex", alignItems: "center", justifyContent: "center" }}>
         {[2, 1, 0].map(ring)}
-        <span style={{ width: 96, height: 96, borderRadius: "50%", background: state === "heard" ? "#16a34a" : T.gradButton, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 12px 40px rgba(124,92,255,0.45)" }}>
+        <span style={{ width: 96, height: 96, borderRadius: "50%", background: state === "heard" ? "#16a34a" : T.gradButton, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: `0 12px 40px ${hexToRgba(T.accent, 0.45)}` }}>
           <SoundEarIcon size={40} color="#fff" />
         </span>
         <span data-testid="sound-pay-meter" data-tone={hearingTone ? "1" : "0"} aria-hidden="true" style={{ position: "absolute", bottom: 8, width: 70, height: 5, borderRadius: 5, background: "rgba(255,255,255,0.15)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${Math.round(meter * 100)}%`, background: hearingTone ? "#22c55e" : "rgba(255,255,255,0.7)", transition: "width 100ms linear" }} /></span>
@@ -24441,7 +24408,7 @@ function SoundPaySelfTest({ gloobalId, side }) {
 // rare case, and the centre is not its place.) Two choices, for two
 // phones near each other: GET PAID (play my ID, with an amount if I want)
 // and PAY (the listening screen, then the same card a scanned QR opens).
-function EarnSheet({ gloobalId, side, onClose, onPay, onToast, currencySign = "" }) {
+function EarnSheet({ gloobalId, side, onClose, onPay, onToast, currencySign = "", currency = "" }) {
   const [mode, setMode] = useState99(null); // null | "receive"
   const big = (testid, Icon, title, sub, onTap, tint) => <button
     type="button"
@@ -24457,7 +24424,7 @@ function EarnSheet({ gloobalId, side, onClose, onPay, onToast, currencySign = ""
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ fontSize: 17, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay, flex: 1 }}>{mode === "receive" ? "Get paid" : "Phone to phone"}</span><button type="button" aria-label="Close" onClick={onClose} style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: T.surface, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}><SoundCloseIcon size={16} color={T.inkSoft} /></button></div>
       <div style={{ fontSize: 12.5, fontWeight: 600, color: T.inkSoft, marginTop: 4, lineHeight: 1.45 }}>{mode === "receive" ? "Your phone plays your ID as a short sound. The other phone taps Pay and hears it." : "Hold the two phones near each other. No scanning, no typing."}</div>
       {mode === "receive"
-        ? <div style={{ marginTop: 10 }}><SoundPayReceivePanel gloobalId={gloobalId} side={side} onToast={onToast} currencySign={currencySign} /></div>
+        ? <div style={{ marginTop: 10 }}><SoundPayReceivePanel gloobalId={gloobalId} side={side} onToast={onToast} currencySign={currencySign} currency={currency} /></div>
         : <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
           {big("earn-receive", SoundPlayIcon, "Get paid", "Play my ID for the phone next to me", () => setMode("receive"), "rgba(34,197,94,0.14)")}
           {big("earn-pay", SoundEarIcon, "Pay", "Listen for their phone, then pay", () => { soundPayUnlock(); onPay(); }, "rgba(239,68,68,0.12)")}
@@ -53649,6 +53616,10 @@ function rentMaskId(id) {
 // What a place asks for this month: a connected place's bill (rent plus
 // the extras, 0232), else its rent.
 function rentDue(p) { return p && p.bill ? p.bill.total : p ? p.amount : 0; }
+// A part payment made this month: how much, and what is still left. The
+// month is not paid until nothing is left.
+function rentPartPaid(p) { return p && p.thisMonth && !p.thisMonth.paid && p.thisMonth.paidSoFar > 0 ? p.thisMonth.paidSoFar : 0; }
+function rentLeft(p) { return rentPartPaid(p) && Number.isFinite(Number(p.thisMonth.left)) ? Number(p.thisMonth.left) : rentDue(p); }
 function rentTz() {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch (e) { return "UTC"; }
 }
@@ -53673,8 +53644,9 @@ function RentHero({ place, onPay, onOpen }) {
   const live = place.kind === "live";
   return <div data-testid="rent-hero" style={{ borderRadius: 24, background: T.gradWallet, color: "#fff", padding: 18, boxShadow: T.shadowRaised, position: "relative" }}>
     <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}><div style={{ flex: 1, minWidth: 0 }}>
-      <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 0.6, textTransform: "uppercase", color: "rgba(255,255,255,0.72)" }}>{live ? "Next rent" : "Rent coming to you"} · {rentDateLabel(place.nextDue.date)}</div>
-      <div style={{ fontSize: 32, fontWeight: 800, letterSpacing: -0.5, marginTop: 4, lineHeight: 1, fontFamily: T.fontDisplay }}>{rentFigure(rentDue(place), place.currency)}</div>
+      <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 0.6, textTransform: "uppercase", color: "rgba(255,255,255,0.72)" }}>{live ? (place.purpose === "autopay" ? "Next payment" : "Next rent") : "Rent coming to you"} · {rentDateLabel(place.nextDue.date)}</div>
+      <div style={{ fontSize: 32, fontWeight: 800, letterSpacing: -0.5, marginTop: 4, lineHeight: 1, fontFamily: T.fontDisplay }}>{rentFigure(rentLeft(place), place.currency)}</div>
+      {rentPartPaid(place) ? <div data-testid="rent-part-paid" style={{ fontSize: 11.5, fontWeight: 700, color: "rgba(255,255,255,0.9)", marginTop: 5 }}>left to pay · {rentFigure(rentPartPaid(place), place.currency)} of {rentFigure(rentDue(place), place.currency)} {live ? "paid" : "received"}</div> : null}
       <div style={{ fontSize: 12.5, fontWeight: 600, color: "rgba(255,255,255,0.86)", marginTop: 7, lineHeight: 1.45 }}>{place.name} · <b style={{ color: "#fff" }}>{live ? (place.mode === "auto" ? "pays by itself" : "asks you first") : `from ${place.counterparty.name}`}</b></div>
     </div><RentCountdown days={place.nextDue.inDays} /></div>
     {place.bill && place.bill.lines.length > 1 ? <div data-testid="rent-bill" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "3px 10px", marginTop: 12, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,0.2)", fontSize: 11.5, fontWeight: 600, color: "rgba(255,255,255,0.88)" }}>{place.bill.lines.map((l) => [<span key={`${l.key}a`}>{l.label}{l.units !== undefined ? ` · ${l.units} units × ${l.rate}` : ""}</span>, <b key={`${l.key}b`} style={{ textAlign: "right", color: "#fff" }}>{rentFigure(l.amount, place.currency)}</b>])}</div> : null}
@@ -53689,8 +53661,8 @@ function RentHero({ place, onPay, onOpen }) {
 function RentRow({ p, onOpen, first }) {
   const paid = p.thisMonth && p.thisMonth.paid;
   const state = p.kind === "creating"
-    ? (paid ? "Received ✓" : `due ${rentDateLabel(p.nextDue.date).replace(/^\w+, /, "")}`)
-    : (paid ? "Paid ✓" : p.thisMonth && p.thisMonth.tried && p.thisMonth.tried.outcome === "short" ? "Not sent" : `due ${rentDateLabel(p.nextDue.date).replace(/^\w+, /, "")}`);
+    ? (paid ? "Received ✓" : rentPartPaid(p) ? "Part received" : `due ${rentDateLabel(p.nextDue.date).replace(/^\w+, /, "")}`)
+    : (paid ? "Paid ✓" : rentPartPaid(p) ? "Part paid" : p.thisMonth && p.thisMonth.tried && p.thisMonth.tried.outcome === "short" ? "Not sent" : `due ${rentDateLabel(p.nextDue.date).replace(/^\w+, /, "")}`);
   return <button type="button" data-testid="rent-row" data-kind={p.kind} onClick={onOpen} className="v2-row" style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "12px 14px", border: "none", borderTop: first ? "none" : `1px solid ${T.line}`, background: "none", cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
     <span style={{ position: "relative" }}><RentIconBox kind={p.kind} /><span aria-hidden="true" style={{ position: "absolute", right: -3, bottom: -3, width: 14, height: 14, borderRadius: "50%", border: `2px solid ${T.surface}`, background: paid ? T.positive : "#D98A00" }} /></span>
     <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.counterparty.name} · {rentRule(p)}</span></span>
@@ -53808,7 +53780,7 @@ function RentPlacePage({ id, onBack, onPay, onToast, onChanged }) {
   if (!data) return <div style={{ padding: 30, textAlign: "center" }}><RentLoader size={18} color={T.inkFaint} style={{ animation: "spin 0.9s linear infinite" }} /></div>;
   const p = data.place; const live = p.kind === "live";
   const year = new Date().getFullYear(); const nowM = new Date().getMonth();
-  const paidMonths = new Set(data.history.filter((h) => new Date(h.at).getFullYear() === year).map((h) => new Date(h.at).getMonth()));
+  const paidMonths = new Set(data.history.filter((h) => !h.part && new Date(h.at).getFullYear() === year).map((h) => new Date(h.at).getMonth()));
   const created = new Date(p.createdAt);
   const startM = created.getFullYear() === year ? created.getMonth() : created.getFullYear() < year ? 0 : 12;
   const total = data.history.filter((h) => new Date(h.at).getFullYear() === year).reduce((a, h) => a + (Number(h.amount) || 0), 0);
@@ -53824,7 +53796,7 @@ function RentPlacePage({ id, onBack, onPay, onToast, onChanged }) {
     catch (e) { onToast && onToast((e && e.message) || "Couldn't send a reminder."); }
   };
   const remove = async () => {
-    try { await GloobalApi.removeRentPlace(p.id); onChanged && onChanged(); onBack(); onToast && onToast("Place removed. Its payments stay in History."); }
+    try { await GloobalApi.removeRentPlace(p.id); onChanged && onChanged(); onBack(); onToast && onToast(p.purpose === "autopay" ? "Autopay removed. Its payments stay in History." : "Place removed. Its payments stay in History."); }
     catch (e) { onToast && onToast("Couldn't remove it just now."); }
   };
   const cell = (child, testId) => <div data-testid={testId} style={{ flex: 1, minWidth: 0, background: T.surface, borderRadius: 16, padding: "12px 14px", boxShadow: T.shadowCard }}>{child}</div>;
@@ -53844,9 +53816,9 @@ function RentPlacePage({ id, onBack, onPay, onToast, onChanged }) {
     </div>
     {pinFor ? <div style={{ background: T.surface, borderRadius: 16, padding: 12, boxShadow: `0 0 0 2px ${T.accent}` }}><div style={{ fontSize: 12.5, fontWeight: 700, color: T.ink, marginBottom: 8 }}>Your PIN, to let it pay by itself</div><div style={{ display: "flex", gap: 8 }}><input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} autoFocus placeholder="••••••" style={{ flex: 1, minWidth: 0, border: "none", borderRadius: 12, padding: "10px 12px", fontSize: 18, letterSpacing: 6, fontWeight: 800, background: T.surfaceAlt, color: T.ink, outline: "none", fontFamily: "inherit" }} /><button type="button" disabled={busy || !/^\d{4,6}$/.test(pin)} onClick={() => setAuto(true)} style={{ border: "none", borderRadius: 12, padding: "0 16px", background: T.accent, color: "#fff", fontWeight: 800, fontFamily: "inherit", cursor: "pointer", opacity: /^\d{4,6}$/.test(pin) ? 1 : 0.5 }}>Turn on</button></div></div> : null}
     <div style={{ display: "flex", alignItems: "center", gap: 12, background: T.surface, borderRadius: 16, padding: "12px 14px", boxShadow: T.shadowCard }}><ProfileAvatar name={p.counterparty.name} size={38} /><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>{p.counterparty.name}</b><span style={{ fontSize: 11.5, color: T.inkSoft, fontWeight: 600 }}>{live ? "Who you pay" : "Who pays you"} · {rentMaskId(p.counterparty.symbolId)}</span></span></div>
-    <div style={{ background: T.surface, borderRadius: 18, padding: "2px 14px", boxShadow: T.shadowCard }}>{data.history.length ? data.history.slice(0, 12).map((h, i) => <div key={h.referenceId || i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: i === 0 ? "none" : `1px solid ${T.line}` }}><span style={{ width: 28, height: 28, borderRadius: "50%", background: hexToRgba(T.positive, 0.12), color: T.positive, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><RentCheck size={14} strokeWidth={3} /></span><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 13, fontWeight: 800, color: T.ink }}>{new Date(h.at).toLocaleString("en", { month: "long" })}</b><span style={{ fontSize: 11.5, color: T.inkSoft, fontWeight: 600 }}>{new Date(h.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} · {h.auto ? "by itself" : live ? "paid by you" : "received"}{h.receiptCode ? ` · ${h.receiptCode}` : ""}</span></span><b style={{ fontSize: 13, color: T.ink }}>{rentFigure(h.amount, h.currency || p.currency)}</b></div>) : <div style={{ padding: "16px 0", textAlign: "center", fontSize: 12.5, color: T.inkFaint }}>{live ? "Nothing paid here yet." : "Nothing received here yet."}</div>}</div>
+    <div style={{ background: T.surface, borderRadius: 18, padding: "2px 14px", boxShadow: T.shadowCard }}>{data.history.length ? data.history.slice(0, 12).map((h, i) => <div key={h.referenceId || i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: i === 0 ? "none" : `1px solid ${T.line}` }}><span style={{ width: 28, height: 28, borderRadius: "50%", background: hexToRgba(T.positive, 0.12), color: T.positive, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><RentCheck size={14} strokeWidth={3} /></span><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 13, fontWeight: 800, color: T.ink }}>{new Date(h.at).toLocaleString("en", { month: "long" })}</b><span style={{ fontSize: 11.5, color: T.inkSoft, fontWeight: 600 }}>{new Date(h.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} · {h.part ? "part payment" : h.auto ? "by itself" : live ? "paid by you" : "received"}{h.receiptCode ? ` · ${h.receiptCode}` : ""}</span></span><b style={{ fontSize: 13, color: T.ink }}>{rentFigure(h.amount, h.currency || p.currency)}</b></div>) : <div style={{ padding: "16px 0", textAlign: "center", fontSize: 12.5, color: T.inkFaint }}>{live ? "Nothing paid here yet." : "Nothing received here yet."}</div>}</div>
     {p.link ? <RentLinkPanel linkId={p.link.id} onToast={onToast} onChanged={() => { load(); onChanged && onChanged(); }} /> : null}
-    {p.link && p.link.status === "connected" ? null : <button type="button" data-testid="rent-remove" onClick={remove} className="v2-tap" style={{ border: "none", borderRadius: 16, padding: 13, background: T.surface, color: T.negative, fontSize: 13.5, fontWeight: 800, fontFamily: "inherit", cursor: "pointer", boxShadow: T.shadowCard }}>Remove this place</button>}
+    {p.link && p.link.status === "connected" ? null : <button type="button" data-testid="rent-remove" onClick={remove} className="v2-tap" style={{ border: "none", borderRadius: 16, padding: 13, background: T.surface, color: T.negative, fontSize: 13.5, fontWeight: 800, fontFamily: "inherit", cursor: "pointer", boxShadow: T.shadowCard }}>{p.purpose === "autopay" ? "Remove this autopay" : "Remove this place"}</button>}
   </div>;
 }
 
@@ -53882,7 +53854,7 @@ function RentScreen({ onClose, onSendOnce, onGetRent, onPayPerson, onToast, myGl
     document.addEventListener("visibilitychange", refresh);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", refresh); };
   }, []);
-  const pay = (p) => onPayPerson && onPayPerson({ gloobalId: p.counterparty.symbolId, name: p.counterparty.name, countryIso: p.counterparty.countryIso, prefillAmount: rentDue(p), rentPlaceId: p.id });
+  const pay = (p) => onPayPerson && onPayPerson({ gloobalId: p.counterparty.symbolId, name: p.counterparty.name, countryIso: p.counterparty.countryIso, prefillAmount: rentLeft(p), rentPlaceId: p.id });
   const body = view.name === "add"
     ? <RentAdd kindStart={view.kind || ""} myId={myGloobalId} onCancel={() => setView({ name: "home" })} onToast={onToast} onSaved={(l) => { load(); setView(l && l.id ? { name: "link", id: l.id } : { name: "home" }); onToast && onToast(l && l.other ? `Request sent to ${l.other.name}` : "Request sent"); }} />
     : view.name === "link"
@@ -53927,6 +53899,306 @@ function RentScreen({ onClose, onSendOnce, onGetRent, onPayPerson, onToast, myGl
         </div>;
       })();
   return <div data-testid="rent-screen" style={{ position: "fixed", inset: 0, zIndex: 60, background: T.bg, display: "flex", flexDirection: "column", overflow: "hidden" }}><div style={{ flex: 1, minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch", padding: "calc(18px + env(safe-area-inset-top, 0px)) 18px calc(24px + env(safe-area-inset-bottom, 0px))", display: "flex", flexDirection: "column" }}>{body}</div>{view.name === "profile" ? <RentProfileFlow onClose={() => setView({ name: "home" })} onToast={onToast} /> : null}</div>;
+}
+
+
+// src/features/autopay/AutopayScreen.jsx
+
+// ── AUTOPAY: EVERYTHING THAT PAYS BY ITSELF, IN ONE PLACE (0262) ─────────
+//
+// The Autopay tile in GLOOBAL बाज़ार said "coming soon". It now opens this:
+// every regular payment the account has saved — rent for a place, a shop, a
+// person — with what each asks for this month, when, and whether it pays
+// by itself or asks first. Add one, and it is paid from the GLOOBAL balance
+// on its day, approved once with the PIN.
+//
+// It is the same engine Rent's "pays by itself" has always run on
+// (server: lib/rent.js — the saved payment, the PIN-approved standing
+// instruction, the hourly job, the same Send route). A rent place shows
+// here AND on the Rent screen; an autopay to a shop or a person shows here
+// only. Tapping a row opens the same page a place has: Pay now, the
+// by-itself switch, the year, the payments.
+//
+// What is not here yet, and says so on the screen: bills that need a
+// biller (electricity, recharge), and connecting Essentials to an autopay.
+
+// A shop's name as typed: "rasoi ghar" or "rasoi.ghar" is rasoi.ghar. The
+// first space or dot is where its two parts split.
+function autopayShopParts(text) {
+  const t = String(text || "").replace(/^[\s.]+/, "");
+  const at = t.search(/[\s.]/);
+  if (at < 0) return { first: t, last: "" };
+  return { first: t.slice(0, at), last: t.slice(at).replace(/^[\s.]+/, "").trim() };
+}
+
+function autopayDayWords(p) { return `on the ${rentOrdinal(p.dueDay)}`; }
+
+// "today", "tomorrow", "in 6 days".
+function autopayWhen(inDays) { return inDays <= 0 ? "today" : inDays === 1 ? "tomorrow" : `in ${inDays} days`; }
+function autopayTint(p) { return p.purpose === "autopay" ? (p.toCreator ? T.positive : "#2563EB") : T.accent; }
+function autopayIcon(p) { return p.purpose === "autopay" ? (p.toCreator ? AutopayShopIcon : AutopayPersonIcon) : AutopayHomeIcon; }
+
+// One autopay: the day it falls on as a small calendar leaf, what it is and
+// who is paid, the amount, and one quiet word for how it pays.
+function AutopayRow({ p, first, onOpen }) {
+  const paid = Boolean(p.thisMonth && p.thisMonth.paid);
+  const part = rentPartPaid(p);
+  const auto = p.mode === "auto";
+  const short = p.thisMonth && p.thisMonth.tried && p.thisMonth.tried.outcome === "short";
+  const tint = autopayTint(p);
+  const Icon = autopayIcon(p);
+  const due = new Date(`${p.nextDue.date}T00:00:00`);
+  const when = paid ? "paid this month" : short ? "not sent · balance was short" : part ? `part paid · rest ${autopayWhen(p.nextDue.inDays)}` : autopayWhen(p.nextDue.inDays);
+  return <button type="button" data-testid="autopay-row" data-purpose={p.purpose} data-paid={paid ? "1" : "0"} onClick={onOpen} className="v2-row" style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "12px 13px", border: "none", borderTop: first ? "none" : `1px solid ${T.line}`, background: "none", cursor: "pointer", fontFamily: "inherit", textAlign: "left", opacity: paid ? 0.72 : 1 }}>
+    <span aria-hidden="true" style={{ position: "relative", width: 46, height: 50, borderRadius: 13, background: paid ? hexToRgba(T.positive, 0.12) : hexToRgba(tint, 0.12), display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+      {paid ? <AutopayCheckIcon size={20} color={T.positive} strokeWidth={3} /> : <>
+        <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: 0.6, textTransform: "uppercase", color: tint, lineHeight: 1 }}>{due.toLocaleString("en", { month: "short" })}</span>
+        <span style={{ fontSize: 19, fontWeight: 800, color: T.ink, lineHeight: 1.1, fontFamily: T.fontDisplay, fontVariantNumeric: "tabular-nums" }}>{p.dueDay}</span>
+      </>}
+      <span style={{ position: "absolute", right: -5, bottom: -5, width: 20, height: 20, borderRadius: "50%", background: T.surface, boxShadow: T.shadowCard, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={11} color={tint} strokeWidth={2.6} /></span>
+    </span>
+    <span style={{ flex: 1, minWidth: 0 }}>
+      <b style={{ display: "block", fontSize: 14.5, fontWeight: 800, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</b>
+      <span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.counterparty.name} · <span style={{ color: short ? T.negative : paid ? T.positive : !paid && p.nextDue.inDays <= 2 ? "#B87400" : T.inkSoft, fontWeight: 800 }}>{when}</span></span>
+    </span>
+    <span style={{ textAlign: "right", flexShrink: 0 }}>
+      <b style={{ display: "block", fontSize: 14.5, fontWeight: 800, color: T.ink }}>{rentFigure(paid ? (p.thisMonth.amount || rentDue(p)) : rentLeft(p), p.currency)}</b>
+      <span data-testid="autopay-mode" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10.5, fontWeight: 800, color: auto ? T.positive : T.inkFaint, marginTop: 3 }}>{auto ? <AutopayPowerIcon size={11} color={T.positive} strokeWidth={2.8} /> : <AutopayBellIcon size={11} color={T.inkFaint} strokeWidth={2.6} />}{auto ? "by itself" : "asks first"}</span>
+    </span>
+  </button>;
+}
+
+// The month at a glance: one tick per day, a dot on each day something is
+// due (green once it is paid), a ring on today.
+function AutopayMonth({ list }) {
+  const now = new Date();
+  const days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const today = now.getDate();
+  const byDay = new Map();
+  for (const p of list) { const cur = byDay.get(p.dueDay) || { n: 0, paid: true }; byDay.set(p.dueDay, { n: cur.n + 1, paid: cur.paid && Boolean(p.thisMonth && p.thisMonth.paid) }); }
+  return <div data-testid="autopay-month" aria-label="This month" style={{ marginTop: 14 }}>
+    <div style={{ display: "grid", gridTemplateColumns: `repeat(${days}, minmax(0, 1fr))`, alignItems: "end", height: 22 }}>{Array.from({ length: days }, (_, i) => {
+      const d = i + 1; const hit = byDay.get(d);
+      return <span key={d} style={{ display: "flex", justifyContent: "center", alignItems: "flex-end", height: "100%" }}>{hit
+        ? <span style={{ width: 9, height: 9, borderRadius: "50%", background: hit.paid ? "#8EF0C0" : "#fff", boxShadow: d === today ? "0 0 0 3px rgba(255,255,255,0.35)" : "none" }} />
+        : <span style={{ width: 2, height: d === today ? 14 : 6, borderRadius: 2, background: d === today ? "#fff" : "rgba(255,255,255,0.32)" }} />}</span>;
+    })}</div>
+    <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 10, fontWeight: 800, color: "rgba(255,255,255,0.7)", letterSpacing: 0.4 }}><span>1</span><span>{now.toLocaleString("en", { month: "long" }).toUpperCase()} · TODAY {today}</span><span>{days}</span></div>
+  </div>;
+}
+
+// ── ADD AN AUTOPAY: who, how much and when, then the PIN once ───────────
+function AutopayAdd({ myId, kindStart = "", onCancel, onSaved, onOpenRent, onToast }) {
+  const [kind, setKind] = useState117(kindStart);    // "shop" | "person"
+  const [step, setStep] = useState117(kindStart ? 1 : 0);
+  const [shopText, setShopText] = useState117("");
+  const [id, setId] = useState117("");
+  const [who, setWho] = useState117(null);
+  const [whoErr, setWhoErr] = useState117("");
+  const [name, setName] = useState117("");
+  const [amount, setAmount] = useState117("");
+  const [day, setDay] = useState117(1);
+  const [pin, setPin] = useState117("");
+  const [busy, setBusy] = useState117(false);
+  const [err, setErr] = useState117("");
+  // A shop, by its name: "rasoi ghar" is rasoi.ghar.
+  useEffect117(() => {
+    if (kind !== "shop") return undefined;
+    setWho(null); setWhoErr("");
+    const parts = autopayShopParts(shopText);
+    if (!parts.first || !parts.last) return undefined;
+    let alive = true;
+    const t = setTimeout(() => {
+      GloobalApi.resolveCreatorHandle(`${parts.first}.${parts.last}`.toLowerCase())
+        .then((c) => { if (!alive) return; if (c && c.symbolId) { if (c.symbolId === myId) setWhoErr("That is your own shop."); else setWho({ symbolId: c.symbolId, name: creatorDisplayName(c), countryIso: c.countryIso, shop: true }); } else setWhoErr("No shop on GLOOBAL has that name."); })
+        .catch(() => { if (alive) setWhoErr("Couldn't look that name up just now."); });
+    }, 400);
+    return () => { alive = false; clearTimeout(t); };
+  }, [shopText, kind]);
+  // A person, by their GLOOBAL ID.
+  useEffect117(() => {
+    if (kind !== "person") return undefined;
+    setWho(null); setWhoErr("");
+    if (id.length !== RENT_ID_LENGTH) return undefined;
+    if (id === myId) { setWhoErr("That is your own GLOOBAL ID."); return undefined; }
+    let alive = true;
+    GloobalApi.resolveUser(id).then((u) => { if (!alive) return; if (u && u.symbolId) setWho({ symbolId: u.symbolId, name: u.fullName && !u.nameIsMobile ? u.fullName : "GLOOBAL User", countryIso: u.countryIso, shop: false }); else setWhoErr("No GLOOBAL account has that ID."); })
+      .catch(() => { if (alive) setWhoErr("No GLOOBAL account has that ID."); });
+    return () => { alive = false; };
+  }, [id, kind]);
+  const save = async () => {
+    setErr(""); setBusy(true);
+    try {
+      const place = await GloobalApi.addAutopay({ name: name.trim() || who.name, counterpartySymbolId: who.symbolId, amount: Number(amount), dueDay: day, mode: "auto", pin, toCreator: Boolean(who.shop), tz: rentTz() });
+      setPin("");
+      onSaved(place);
+    } catch (e) {
+      setErr((e && e.message) || "Couldn't save this autopay.");
+    }
+    setBusy(false);
+  };
+  const back = () => (step <= (kindStart ? 1 : 0) ? onCancel() : setStep(step - 1));
+  const shell = (title, body, cta) => <div style={{ display: "flex", flexDirection: "column", gap: 14, minHeight: "100%" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 10 }}><NavBackButton onClick={back} /><span style={{ flex: 1, textAlign: "center", fontSize: 16, fontWeight: 800, color: T.ink }}>{title}</span><span style={{ width: 40 }} /></div>
+    {step > 0 ? <div style={{ display: "flex", gap: 5 }}>{[1, 2, 3].map((n) => <span key={n} style={{ flex: 1, height: 4, borderRadius: 2, background: n <= step ? T.accent : T.surfaceSunk }} />)}</div> : null}
+    {body}
+    <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>{err ? <div role="alert" style={{ fontSize: 12.5, fontWeight: 700, color: T.negative, textAlign: "center" }}>{err}</div> : null}{cta}</div>
+  </div>;
+  const cta = (label, onClick, disabled, testId) => <button type="button" data-testid={testId} disabled={disabled || busy} onClick={onClick} className="v2-tap" style={{ border: "none", borderRadius: 18, padding: 15, background: T.gradButton, color: "#fff", fontSize: 15, fontWeight: 800, fontFamily: "inherit", cursor: disabled ? "default" : "pointer", opacity: disabled || busy ? 0.45 : 1 }}>{busy ? "Saving…" : label}</button>;
+  const q = (big, small) => <div style={{ fontSize: 21, fontWeight: 800, color: T.ink, letterSpacing: -0.3, lineHeight: 1.25, fontFamily: T.fontDisplay }}>{big}<span style={{ display: "block", fontSize: 13, color: T.inkSoft, fontWeight: 600, marginTop: 6, letterSpacing: 0, fontFamily: "inherit" }}>{small}</span></div>;
+  const lbl = (t) => <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 0.6, textTransform: "uppercase", color: T.inkFaint, marginBottom: 6 }}>{t}</div>;
+  const found = who ? <div data-testid="autopay-who" style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, background: hexToRgba(T.positive, 0.1), borderRadius: 14, padding: "10px 12px" }}><ProfileAvatar name={who.name} size={36} /><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>{who.name}</b><span style={{ fontSize: 11.5, color: T.inkSoft, fontWeight: 600 }}>{who.shop ? "Shop on GLOOBAL" : rentMaskId(who.symbolId)}</span></span></div>
+    : whoErr ? <div role="alert" style={{ marginTop: 10, fontSize: 12.5, fontWeight: 700, color: T.negative }}>{whoErr}</div> : null;
+
+  // Step 0: what kind.
+  if (step === 0) {
+    const opt = (key, Icon, tint, title, sub, onClick, soon) => <button key={key} type="button" data-testid={`autopay-kind-${key}`} disabled={soon} onClick={onClick} className="v2-tap" style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", padding: 14, border: "none", borderRadius: 20, background: T.surface, boxShadow: T.shadowCard, cursor: soon ? "default" : "pointer", fontFamily: "inherit", textAlign: "left", opacity: soon ? 0.6 : 1 }}>
+      <span style={{ width: 44, height: 44, borderRadius: 14, background: hexToRgba(tint, 0.13), display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon size={20} color={tint} /></span>
+      <span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 15, fontWeight: 800, color: T.ink }}>{title}{soon ? <span style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: 0.4, textTransform: "uppercase", color: T.inkSoft, background: T.surfaceAlt, borderRadius: 999, padding: "2px 7px" }}>Soon</span> : null}</b><span style={{ display: "block", fontSize: 12, color: T.inkSoft, fontWeight: 600, marginTop: 2, lineHeight: 1.4 }}>{sub}</span></span>
+      {soon ? null : <AutopayNextIcon size={16} color={T.inkFaint} />}
+    </button>;
+    return shell("Add an autopay", <>
+      {q("What should pay by itself?", "Paid from your GLOOBAL balance on its day, every month.")}
+      {opt("shop", AutopayShopIcon, T.positive, "A shop", "Milk, school fee, a monthly tab: any shop on GLOOBAL बाज़ार.", () => { setKind("shop"); setStep(1); })}
+      {opt("person", AutopayPersonIcon, "#2563EB", "A person", "Someone you pay every month, by their GLOOBAL ID.", () => { setKind("person"); setStep(1); })}
+      {opt("rent", AutopayHomeIcon, T.accent, "Rent", "Opens Rent, where a place is connected with its owner.", onOpenRent)}
+      {opt("power", AutopayPowerIcon, "#D98A00", "Electricity", "When billers are connected.", null, true)}
+      {opt("phone", AutopayPhoneIcon, "#0891B2", "Mobile recharge", "When billers are connected.", null, true)}
+    </>, null);
+  }
+
+  // Step 1: who.
+  if (step === 1) {
+    return shell(kind === "shop" ? "A shop" : "A person", <>
+      {kind === "shop" ? <>
+        {q("Which shop?", "Its name on GLOOBAL बाज़ार, both words.")}
+        <div style={{ background: T.surface, borderRadius: 18, padding: 12, boxShadow: T.shadowCard }}>
+          <input data-testid="autopay-shop-name" value={shopText} onChange={(e) => setShopText(e.target.value.slice(0, 60))} placeholder="rasoi ghar" autoCapitalize="none" autoCorrect="off" spellCheck={false} style={{ width: "100%", boxSizing: "border-box", border: "none", borderRadius: 14, padding: "13px 14px", fontSize: 16, fontWeight: 700, color: T.ink, background: T.surfaceAlt, fontFamily: "inherit", outline: "none" }} />
+          {found}
+        </div>
+      </> : <>
+        {q("Who do you pay?", "Their GLOOBAL ID. Ask them for it.")}
+        <div style={{ background: T.surface, borderRadius: 18, padding: 12, boxShadow: T.shadowCard }}>
+          <div style={{ fontSize: 12, color: T.inkFaint, fontWeight: 700, marginBottom: 8 }}>{id.length}/{RENT_ID_LENGTH} symbols</div>
+          <div data-testid="autopay-id-slots" style={{ display: "grid", gridTemplateColumns: `repeat(${RENT_ID_LENGTH}, minmax(0, 1fr))`, gap: 4 }}>{Array.from({ length: RENT_ID_LENGTH }, (_, i) => <span key={i} style={{ aspectRatio: "1", borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, fontWeight: 900, background: id[i] ? T.surface : T.surfaceAlt, boxShadow: id[i] ? T.shadowCard : "none", color: T.ink }}>{id[i] || ""}</span>)}</div>
+          {found}
+        </div>
+        <div style={{ display: "flex", justifyContent: "center" }}><SymbolDialPad value={id} onChange={(v) => setId(String(v || "").slice(0, RENT_ID_LENGTH))} length={RENT_ID_LENGTH} showLogo={false} /></div>
+      </>}
+    </>, cta("Next · how much", () => { if (!name.trim() && who) setName(who.name); setStep(2); }, !who, "autopay-next"));
+  }
+
+  // Step 2: what it is called, how much, which day.
+  const amt = Number(amount);
+  if (step === 2) {
+    return shell(kind === "shop" ? "A shop" : "A person", <>
+      {q("How much, and on which day?", `Paid to ${who ? who.name : "them"} every month.`)}
+      <div>{lbl("Name this autopay")}<input data-testid="autopay-name" value={name} onChange={(e) => setName(e.target.value.slice(0, 60))} placeholder="Milk · School fee" style={{ width: "100%", boxSizing: "border-box", border: "none", borderRadius: 16, padding: "13px 14px", fontSize: 15, fontWeight: 700, color: T.ink, background: T.surface, boxShadow: T.shadowCard, fontFamily: "inherit", outline: "none" }} /></div>
+      <div>{lbl("Each month")}<input data-testid="autopay-amount" inputMode="none" readOnly data-amount-pad="2" data-amount-label="Each month" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, "").slice(0, 10))} placeholder="0" style={{ width: "100%", boxSizing: "border-box", border: "none", borderRadius: 16, padding: "12px 14px", fontSize: 28, fontWeight: 800, color: T.ink, background: T.surface, boxShadow: T.shadowCard, fontFamily: T.fontDisplay, outline: "none" }} /></div>
+      <div>{lbl("Day of the month")}<div style={{ background: T.surface, borderRadius: 18, padding: "12px 12px 10px", boxShadow: T.shadowCard }}>
+        <div role="radiogroup" aria-label="Day of the month" style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 3 }}>{Array.from({ length: 28 }, (_, i) => i + 1).map((d) => { const on = d === day; return <button key={d} type="button" role="radio" aria-checked={on} data-testid={`autopay-day-${d}`} onClick={() => setDay(d)} style={{ aspectRatio: "1", border: "none", borderRadius: "50%", background: on ? T.accent : "transparent", color: on ? "#fff" : T.ink, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>{d}</button>; })}</div>
+        <div style={{ fontSize: 11.5, color: T.inkSoft, fontWeight: 600, marginTop: 8, textAlign: "center" }}>The <b style={{ color: T.ink }}>{rentOrdinal(day)}</b> of every month · up to the 28th, so every month has it</div>
+      </div></div>
+    </>, cta("Next · your PIN", () => setStep(3), !(amt > 0), "autopay-next-pin"));
+  }
+
+  // Step 3: the PIN, once, for this exact instruction.
+  return shell("Turn it on", <>
+    {q("Your PIN, once", "It approves this payment, this amount and this day. Change any of them and it is asked again.")}
+    <div data-testid="autopay-summary" style={{ background: T.surface, borderRadius: 18, padding: "14px 14px", boxShadow: T.shadowCard, display: "grid", gridTemplateColumns: "auto 1fr", gap: "8px 14px", fontSize: 13, fontWeight: 700, color: T.inkSoft }}>
+      <span>To</span><b style={{ color: T.ink, textAlign: "right", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{who ? who.name : ""}</b>
+      <span>Each month</span><b style={{ color: T.ink, textAlign: "right" }}>{rentFigure(amt, (typeof geuLensOwnCurrency === "function" && geuLensOwnCurrency()) || "INR")}</b>
+      <span>On</span><b style={{ color: T.ink, textAlign: "right" }}>the {rentOrdinal(day)}</b>
+      <span>From</span><b style={{ color: T.ink, textAlign: "right" }}>Your GLOOBAL balance</b>
+    </div>
+    <input data-testid="autopay-pin" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="••••••" aria-label="Your PIN" style={{ width: "100%", boxSizing: "border-box", border: "none", borderRadius: 16, padding: "13px 14px", fontSize: 22, letterSpacing: 8, fontWeight: 800, textAlign: "center", background: T.surface, boxShadow: T.shadowCard, color: T.ink, outline: "none", fontFamily: "inherit" }} />
+    <div style={{ display: "flex", gap: 9, alignItems: "flex-start", background: T.surfaceAlt, borderRadius: 14, padding: "10px 12px", fontSize: 11.5, color: T.inkSoft, fontWeight: 600, lineHeight: 1.45 }}><AutopaySafeIcon size={15} color={T.accent} style={{ flexShrink: 0, marginTop: 1 }} /><span>If your balance is short on the day, nothing is sent and you get a note with a tap to pay. You can switch it to ask you first, or remove it, at any time.</span></div>
+  </>, cta("Turn on autopay", save, !/^\d{4,6}$/.test(pin), "autopay-save"));
+}
+
+// ── THE SCREEN ──────────────────────────────────────────────────────────
+function AutopayScreen({ onClose, onOpenRent, onPayPerson, onToast, myGloobalId }) {
+  const [rows, setRows] = useState117(null);
+  const [view, setView] = useState117({ name: "home" });
+  const load = () => GloobalApi.getAutopays().then(setRows).catch(() => setRows([]));
+  useEffect117(() => { load(); }, []);
+  // Pay now, by hand: the ordinary Send, with the autopay attached so it
+  // counts for the month. An autopay to a shop is paid to the shop's side.
+  const pay = (p) => {
+    if (!onPayPerson) return;
+    const handle = p.toCreator && p.counterparty.handle ? String(p.counterparty.handle) : "";
+    const [handleFirst, handleLast] = handle.split(".");
+    onPayPerson({ gloobalId: p.counterparty.symbolId, name: p.counterparty.name, countryIso: p.counterparty.countryIso, prefillAmount: rentLeft(p), rentPlaceId: p.id, creator: handle ? { symbolId: p.counterparty.symbolId, handle, handleFirst: handleFirst || "", handleLast: handleLast || "" } : undefined });
+  };
+  let body;
+  if (view.name === "add") {
+    body = <AutopayAdd myId={myGloobalId} kindStart={view.kind || ""} onCancel={() => setView({ name: "home" })} onOpenRent={onOpenRent} onToast={onToast} onSaved={(p) => { load(); setView({ name: "home" }); onToast && onToast(p ? `${p.name} pays by itself on the ${rentOrdinal(p.dueDay)}` : "Autopay is on"); }} />;
+  } else if (view.name === "one") {
+    body = <RentPlacePage id={view.id} onBack={() => { load(); setView({ name: "home" }); }} onPay={pay} onToast={onToast} onChanged={load} />;
+  } else {
+    const list = (rows || []).filter((p) => p.active !== false);
+    const auto = list.filter((p) => p.mode === "auto");
+    const monthly = auto.reduce((a, p) => a + rentDue(p), 0);
+    const ccy = (list[0] && list[0].currency) || (typeof geuLensOwnCurrency === "function" && geuLensOwnCurrency()) || "INR";
+    const isPaid = (p) => Boolean(p.thisMonth && p.thisMonth.paid);
+    // Coming up, soonest first; then what this month has already paid.
+    const coming = list.filter((p) => !isPaid(p)).sort((a, b) => a.nextDue.inDays - b.nextDue.inDays);
+    const done = list.filter(isPaid);
+    const total = list.reduce((a, p) => a + rentDue(p), 0);
+    const paidSum = list.reduce((a, p) => a + (isPaid(p) ? rentDue(p) : rentPartPaid(p)), 0);
+    const next = coming[0] || null;
+    const group = (label, items, testId) => (items.length ? <><div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "2px 2px -5px" }}><span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.7, textTransform: "uppercase", color: T.inkSoft }}>{label}</span><span style={{ fontSize: 11.5, fontWeight: 800, color: T.inkFaint }}>{items.length}</span></div>
+      <div data-testid={testId} style={{ background: T.surface, borderRadius: 20, boxShadow: T.shadowCard, overflow: "hidden", flexShrink: 0 }}>{items.map((p, i) => <AutopayRow key={p.id} p={p} first={i === 0} onOpen={() => setView({ name: "one", id: p.id })} />)}</div></> : null);
+    const quick = (key, Icon, tint, label, onClick) => <button key={key} type="button" data-testid={`autopay-add-${key}`} onClick={onClick} className="v2-tap" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 7, border: "none", borderRadius: 16, padding: "12px 4px 10px", background: T.surfaceAlt, cursor: "pointer", fontFamily: "inherit" }}>
+      <span style={{ width: 38, height: 38, borderRadius: "50%", background: hexToRgba(tint, 0.14), display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={18} color={tint} /></span>
+      <span style={{ fontSize: 12.5, fontWeight: 800, color: T.ink }}>{label}</span>
+    </button>;
+    body = <div style={{ display: "flex", flexDirection: "column", gap: 13, minHeight: "100%", flexShrink: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}><NavBackButton onClick={onClose} /><span style={{ flex: 1, textAlign: "center", fontSize: 18, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>Autopay</span><span style={{ width: 40 }} /></div>
+      {rows === null ? <div style={{ padding: 30, textAlign: "center", fontSize: 13, color: T.inkFaint }}>Loading…</div> : null}
+      {rows !== null ? <div data-testid="autopay-hero" style={{ borderRadius: 24, background: T.gradWallet, color: "#fff", padding: 18, boxShadow: T.shadowRaised, flexShrink: 0 }}>
+        {list.length ? <>
+          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 0.6, textTransform: "uppercase", color: "rgba(255,255,255,0.72)" }}>{next ? `Next · ${autopayWhen(next.nextDue.inDays)}` : "All paid this month"}</div>
+              <div style={{ fontSize: 30, fontWeight: 800, letterSpacing: -0.5, marginTop: 5, lineHeight: 1, fontFamily: T.fontDisplay }}>{rentFigure(next ? rentLeft(next) : paidSum, ccy)}</div>
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: "rgba(255,255,255,0.88)", marginTop: 7, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{next ? <>{next.name} · <b style={{ color: "#fff" }}>{next.mode === "auto" ? "pays by itself" : "asks you first"}</b></> : "Nothing more is due until next month."}</div>
+            </div>
+            <span data-testid="autopay-count" style={{ flexShrink: 0, textAlign: "center", background: "rgba(255,255,255,0.16)", borderRadius: 16, padding: "8px 12px" }}><b style={{ display: "block", fontSize: 20, fontWeight: 800, lineHeight: 1, fontFamily: T.fontDisplay }}>{auto.length}<span style={{ fontSize: 12, fontWeight: 700, opacity: 0.75 }}>/{list.length}</span></b><span style={{ display: "block", fontSize: 9.5, fontWeight: 800, letterSpacing: 0.4, textTransform: "uppercase", marginTop: 4, color: "rgba(255,255,255,0.8)" }}>by itself</span></span>
+          </div>
+          <AutopayMonth list={list} />
+          <div style={{ marginTop: 13, paddingTop: 12, borderTop: "1px solid rgba(255,255,255,0.2)" }}>
+            <div style={{ height: 7, borderRadius: 999, background: "rgba(255,255,255,0.22)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${total > 0 ? Math.min(100, Math.round((paidSum / total) * 100)) : 0}%`, background: "#8EF0C0", borderRadius: 999 }} /></div>
+            <div data-testid="autopay-progress" style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 8, fontSize: 11.5, fontWeight: 700, color: "rgba(255,255,255,0.9)" }}><span>{rentFigure(paidSum, ccy)} paid</span><span>of {rentFigure(total, ccy)} this month</span></div>
+            {monthly !== total ? <div style={{ fontSize: 11, fontWeight: 600, color: "rgba(255,255,255,0.72)", marginTop: 5 }}>{rentFigure(monthly, ccy)} of it pays by itself</div> : null}
+          </div>
+        </> : <>
+          <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 0.6, textTransform: "uppercase", color: "rgba(255,255,255,0.72)" }}>Autopay</div>
+          <div style={{ fontSize: 22, fontWeight: 800, marginTop: 6, lineHeight: 1.2, fontFamily: T.fontDisplay }}>Nothing pays by itself yet</div>
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: "rgba(255,255,255,0.86)", marginTop: 7, lineHeight: 1.45 }}>Add a shop, a person or your rent. It is paid from your GLOOBAL balance on its day, approved once with your PIN.</div>
+        </>}
+      </div> : null}
+      {group("Coming up", coming, "autopay-list")}
+      {group("Paid this month", done, "autopay-done")}
+      {rows !== null ? <div data-testid="autopay-add" style={{ background: T.surface, borderRadius: 20, boxShadow: T.shadowCard, padding: 10, flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 9, padding: "2px 4px 10px" }}><span style={{ width: 30, height: 30, borderRadius: 10, background: T.accent, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><AutopayPlusIcon size={16} strokeWidth={3} /></span><b style={{ fontSize: 14.5, fontWeight: 800, color: T.ink }}>Add an autopay</b></div>
+        <div style={{ display: "flex", gap: 7 }}>
+          {quick("shop", AutopayShopIcon, T.positive, "A shop", () => setView({ name: "add", kind: "shop" }))}
+          {quick("person", AutopayPersonIcon, "#2563EB", "A person", () => setView({ name: "add", kind: "person" }))}
+          {quick("rent", AutopayHomeIcon, T.accent, "Rent", onOpenRent)}
+        </div>
+      </div> : null}
+      {rows !== null ? <div data-testid="autopay-soon" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "2px 2px", flexShrink: 0 }}>
+        <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.6, textTransform: "uppercase", color: T.inkFaint }}>Coming next</span>
+        {[[AutopayLinkIcon, "Connect Essentials"], [AutopayPowerIcon, "Electricity"], [AutopayPhoneIcon, "Recharge"]].map(([Icon, label]) => <span key={label} style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 26, padding: "0 10px", borderRadius: 999, border: `1px dashed ${T.line}`, color: T.inkSoft, fontSize: 11.5, fontWeight: 700 }}><Icon size={12} color={T.inkFaint} />{label}</span>)}
+      </div> : null}
+      <div style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "12px 14px", borderRadius: 16, background: hexToRgba(T.accent, 0.07), marginTop: "auto" }}>
+        <AutopaySafeIcon size={17} color={T.accent} style={{ flexShrink: 0, marginTop: 1 }} />
+        <span style={{ fontSize: 12, fontWeight: 600, color: T.inkSoft, lineHeight: 1.5 }}>Autopay pays from your balance, and only what you approved with your PIN. If the balance is short on the day, nothing is sent and you get a note.</span>
+      </div>
+    </div>;
+  }
+  return <div data-testid="autopay-screen" style={{ position: "fixed", inset: 0, zIndex: 60, background: T.bg, display: "flex", flexDirection: "column", overflow: "hidden" }}><div style={{ flex: 1, minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch", padding: "calc(18px + env(safe-area-inset-top, 0px)) 18px calc(24px + env(safe-area-inset-bottom, 0px))", display: "flex", flexDirection: "column" }}>{body}</div></div>;
 }
 
 
@@ -60041,6 +60313,9 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
   // The overview itself reads GET /api/creator-share/overview (0194) —
   // see features/creator/CreatorShareOverview.jsx.
   const [showRentChoice, setShowRentChoice] = useState14(false);
+  // 0262: Autopay, everything that pays by itself.
+  const [showAutopay, setShowAutopay] = useState14(false);
+  const requestCloseAutopay = useBackClose(showAutopay, () => setShowAutopay(false));
   const requestCloseRentChoice = useBackClose(showRentChoice, () => { setShowRentChoice(false); setRentStartLink(null); refreshRentWaiting(); });
   // ── RENT REQUESTS REACH THE OTHER PERSON (0239) ─────────────────────
   // Which request to open Rent on (a push, a notice, a ?rent= link), and
@@ -63202,7 +63477,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       } },
       { key: "autopay", label: "Autopay", Icon: RefreshCw3, color: assetsHeroColor, onClick: () => {
         requestCloseMore();
-        showToast2("Autopay \u2014 coming soon");
+        setShowAutopay(true);
       } }
     ].filter((a) => !q || flatten(a.label).includes(q));
     // Nobody by that name: the whole list, not an empty card — the
@@ -63646,7 +63921,13 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
        and "Add a place" — a place I live or a place I'm creating. Paying
        once without saving still opens Send; getting rent still opens the
        QR + GLOOBAL ID sheet. */
-  }{showRentChoice && <RentScreen
+  }{showAutopay && typeof AutopayScreen === "function" && <ScreenErrorBoundary name="Autopay" onClose={() => setShowAutopay(false)}><AutopayScreen
+    myGloobalId={myGloobalId}
+    onClose={requestCloseAutopay}
+    onOpenRent={() => { setShowAutopay(false); setShowRentChoice(true); }}
+    onPayPerson={(payee) => { setShowAutopay(false); if (onPayPerson) onPayPerson(payee); }}
+    onToast={showToast2}
+  /></ScreenErrorBoundary>}{showRentChoice && <RentScreen
     myGloobalId={myGloobalId}
     startLink={rentStartLink}
     onClose={requestCloseRentChoice}
@@ -63803,6 +64084,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     gloobalId={myGloobalId}
     side={shareRole === "merchant" ? "shop" : "person"}
     currencySign={currencySuffix(collectionCurrency)}
+    currency={collectionCurrency}
     onClose={requestCloseEarn}
     onPay={() => { setShowEarn(false); if (onOpenListen) onOpenListen(); else if (onOpenScan) onOpenScan(); }}
   />}{showEssentials && <EssentialsScreen
@@ -85890,6 +86172,34 @@ function hellooClearDeepLink() {
   try { window.history.replaceState(null, "", "/"); } catch (e) { /* ignore */ }
 }
 
+// ── LOCKED ───────────────────────────────────────────────────────────────
+//
+// What shows after five minutes away. It used to be a word ("Locked"), a
+// paragraph and two equal buttons, the second of which signed you out — one
+// slip from losing the session. Now it is whose Helloo this is, and one
+// thing to do: the fingerprint itself is the button, with rings that move
+// while the phone is checking. Sign out is still there, small, at the foot,
+// worded for the one case it is for ("Not you?").
+function HellooLockScreen({ me, note, checking, onUnlock, onSignOut }) {
+  const first = String((me && (me.handle || me.name)) || "").split(" ")[0];
+  return <HellooScreen><div data-testid="helloo-locked" style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", padding: "calc(28px + env(safe-area-inset-top, 0px)) 28px calc(22px + env(safe-area-inset-bottom, 0px))", textAlign: "center" }}>
+    <style>{"@keyframes hellooLockRing{0%{transform:scale(1);opacity:.5}100%{transform:scale(1.45);opacity:0}}@media (prefers-reduced-motion: reduce){.helloo-lock-ring{animation:none!important;opacity:0!important}}"}</style>
+    <span style={{ fontSize: 22 }}><HellooWordmark /></span>
+    <div style={{ flex: 1, minHeight: 20 }} />
+    <HellooAvatar person={me} size={76} flag={false} />
+    <div style={{ fontSize: 21, fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink, marginTop: 14 }}>{first ? `Welcome back, ${first}` : "Welcome back"}</div>
+    <div style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 8, padding: "5px 11px", borderRadius: 999, background: T.accentSoft, color: T.accent, fontSize: 12, fontWeight: 800 }}><HlLock size={12} color={T.accent} strokeWidth={2.6} />Locked after five minutes away</div>
+    <button type="button" data-testid="helloo-unlock" onClick={onUnlock} disabled={checking} aria-label={checking ? "Checking" : "Open Helloo"} className="v2-tap" style={{ position: "relative", width: 92, height: 92, borderRadius: "50%", border: "none", background: T.accent, boxShadow: `0 12px 28px ${hexToRgba(T.accent, 0.35)}`, display: "flex", alignItems: "center", justifyContent: "center", cursor: checking ? "default" : "pointer", marginTop: 46, padding: 0 }}>
+      {[0, 1].map((i) => <span key={i} className="helloo-lock-ring" aria-hidden="true" style={{ position: "absolute", inset: 0, borderRadius: "50%", border: `2px solid ${T.accent}`, animation: `hellooLockRing ${checking ? 1.2 : 2.4}s ${i * (checking ? 0.6 : 1.2)}s ease-out infinite`, pointerEvents: "none" }} />)}
+      <HlFinger size={42} color="#fff" strokeWidth={1.8} />
+    </button>
+    <div data-testid="helloo-unlock-word" style={{ fontSize: 15, fontWeight: 800, color: T.ink, marginTop: 30 }}>{checking ? "Checking…" : "Tap to open"}</div>
+    <div role={note ? "alert" : undefined} style={{ fontSize: 12.5, color: note ? T.negative : T.inkSoft, fontWeight: 600, lineHeight: 1.45, marginTop: 6, maxWidth: 280 }}>{note || "Fingerprint, Face ID or your GLOOBAL PIN"}</div>
+    <div style={{ flex: 1.4, minHeight: 20 }} />
+    <button type="button" data-testid="helloo-lock-signout" onClick={onSignOut} className="v2-tap" style={{ display: "inline-flex", alignItems: "center", gap: 7, border: "none", background: "none", padding: "10px 14px", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700, color: T.inkSoft }}><HlLogOut size={14} color={T.inkSoft} />Not you? Sign out</button>
+  </div></HellooScreen>;
+}
+
 function useHellooBack(depth, closeTop) {
   const state = useRefH9({ depth: 0, ignore: 0 });
   const closeRef = useRefH9(closeTop);
@@ -87875,7 +88185,7 @@ function HellooRoot() {
   // full and small.
   const callBar = call && me && callMin ? <button data-testid="helloo-call-bar" onClick={() => setCallMin(false)} className="v2-tap" style={{ position: "absolute", top: 0, left: 0, right: 0, height: "calc(48px + env(safe-area-inset-top, 0px))", paddingTop: "env(safe-area-inset-top, 0px)", boxSizing: "border-box", zIndex: 280, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, border: "none", background: "#0B9E6B", color: "#fff", fontFamily: T.fontBody, fontSize: 13.5, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden" }}><HlPhone size={15} color="#fff" /><span>{call.state === "live" ? (call.reconnecting ? "Reconnecting…" : hellooDuration(call.seconds)) : call.state === "ringing" ? (call.direction === "in" ? "Incoming call" : "Calling…") : "Connecting…"}</span><span style={{ opacity: 0.85, maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis" }}>· {call.person.handle || hellooName(call.person)}</span><span style={{ opacity: 0.85 }}>· Back to call</span></button> : null;
   const callLayer = call && me ? <div key="helloo-call" style={callMin ? { display: "none" } : { position: "absolute", inset: 0, zIndex: 200 }}><HellooCallScreen person={call.person} paid={Boolean(call.paid)} video={call.video} state={call.state} reached={Boolean(call.reached)} seconds={call.seconds} muted={call.muted} cameraOff={call.cameraOff} mirror={call.facing !== "environment"} speaker={call.speaker} reconnecting={Boolean(call.reconnecting)} theirMuted={Boolean(call.theirMuted)} theirCameraOff={Boolean(call.theirCameraOff)} incoming={call.direction === "in"} paidCall={call.paid || null} me={me} onReply={call.direction === "in" && call.state === "ringing" ? replyToCall : undefined} onAccept={answerCall} onEnd={hangUp} onMute={toggleMute} onCamera={toggleCamera} onSpeaker={toggleSpeaker} onFlip={flipCamera} onMinimise={() => setCallMin(true)} onChat={() => { if (call.chatId) { setCallMin(true); setScreen(null); openChat(call.chatId); } }} onShop={hellooIsBusiness(call.person) && call.person.gloobalId ? () => { const shopPerson = call.person; setCallMin(true); setScreen(null); Promise.resolve(openChatWith(shopPerson.accountId)).then(() => openMenu(shopPerson)); } : undefined} localVideoRef={localVideoRef} remoteVideoRef={remoteVideoRef} remoteAudioRef={remoteAudioRef} /></div> : null;
-  if (locked && signedIn && me && !call) return shell(<HellooScreen><div data-testid="helloo-locked" style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: "0 32px", textAlign: "center" }}><span style={{ fontSize: 30 }}><HellooWordmark /></span><span style={{ width: 72, height: 72, borderRadius: "50%", background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", marginTop: 8 }}><HlFinger size={34} color={T.accent} /></span><div style={{ fontSize: 18, fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink }}>Locked</div><div style={{ fontSize: 13.5, color: T.inkSoft, lineHeight: 1.45 }}>{lockNote || "Your chats are locked after five minutes away. Open with your fingerprint, Face ID or GLOOBAL PIN."}</div><div style={{ width: "100%", maxWidth: 300, marginTop: 8, display: "flex", flexDirection: "column", gap: 10 }}><HellooPrimary Icon={HlFinger} onClick={unlock} disabled={unlocking}>{unlocking ? "Checking…" : "Unlock"}</HellooPrimary><HellooSecondary Icon={HlLogOut} onClick={() => { setLocked(false); signOut("Signed out"); }}>Sign out</HellooSecondary></div></div></HellooScreen>);
+  if (locked && signedIn && me && !call) return shell(<HellooLockScreen me={me} note={lockNote} checking={unlocking} onUnlock={unlock} onSignOut={() => { setLocked(false); signOut("Signed out"); }} />);
   if (call && me && !callMin) return shell(null);
 
 

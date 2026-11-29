@@ -52,6 +52,34 @@ function hellooClearDeepLink() {
   try { window.history.replaceState(null, "", "/"); } catch (e) { /* ignore */ }
 }
 
+// ── LOCKED ───────────────────────────────────────────────────────────────
+//
+// What shows after five minutes away. It used to be a word ("Locked"), a
+// paragraph and two equal buttons, the second of which signed you out — one
+// slip from losing the session. Now it is whose Helloo this is, and one
+// thing to do: the fingerprint itself is the button, with rings that move
+// while the phone is checking. Sign out is still there, small, at the foot,
+// worded for the one case it is for ("Not you?").
+function HellooLockScreen({ me, note, checking, onUnlock, onSignOut }) {
+  const first = String((me && (me.handle || me.name)) || "").split(" ")[0];
+  return <HellooScreen><div data-testid="helloo-locked" style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", padding: "calc(28px + env(safe-area-inset-top, 0px)) 28px calc(22px + env(safe-area-inset-bottom, 0px))", textAlign: "center" }}>
+    <style>{"@keyframes hellooLockRing{0%{transform:scale(1);opacity:.5}100%{transform:scale(1.45);opacity:0}}@media (prefers-reduced-motion: reduce){.helloo-lock-ring{animation:none!important;opacity:0!important}}"}</style>
+    <span style={{ fontSize: 22 }}><HellooWordmark /></span>
+    <div style={{ flex: 1, minHeight: 20 }} />
+    <HellooAvatar person={me} size={76} flag={false} />
+    <div style={{ fontSize: 21, fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink, marginTop: 14 }}>{first ? `Welcome back, ${first}` : "Welcome back"}</div>
+    <div style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 8, padding: "5px 11px", borderRadius: 999, background: T.accentSoft, color: T.accent, fontSize: 12, fontWeight: 800 }}><HlLock size={12} color={T.accent} strokeWidth={2.6} />Locked after five minutes away</div>
+    <button type="button" data-testid="helloo-unlock" onClick={onUnlock} disabled={checking} aria-label={checking ? "Checking" : "Open Helloo"} className="v2-tap" style={{ position: "relative", width: 92, height: 92, borderRadius: "50%", border: "none", background: T.accent, boxShadow: `0 12px 28px ${hexToRgba(T.accent, 0.35)}`, display: "flex", alignItems: "center", justifyContent: "center", cursor: checking ? "default" : "pointer", marginTop: 46, padding: 0 }}>
+      {[0, 1].map((i) => <span key={i} className="helloo-lock-ring" aria-hidden="true" style={{ position: "absolute", inset: 0, borderRadius: "50%", border: `2px solid ${T.accent}`, animation: `hellooLockRing ${checking ? 1.2 : 2.4}s ${i * (checking ? 0.6 : 1.2)}s ease-out infinite`, pointerEvents: "none" }} />)}
+      <HlFinger size={42} color="#fff" strokeWidth={1.8} />
+    </button>
+    <div data-testid="helloo-unlock-word" style={{ fontSize: 15, fontWeight: 800, color: T.ink, marginTop: 30 }}>{checking ? "Checking…" : "Tap to open"}</div>
+    <div role={note ? "alert" : undefined} style={{ fontSize: 12.5, color: note ? T.negative : T.inkSoft, fontWeight: 600, lineHeight: 1.45, marginTop: 6, maxWidth: 280 }}>{note || "Fingerprint, Face ID or your GLOOBAL PIN"}</div>
+    <div style={{ flex: 1.4, minHeight: 20 }} />
+    <button type="button" data-testid="helloo-lock-signout" onClick={onSignOut} className="v2-tap" style={{ display: "inline-flex", alignItems: "center", gap: 7, border: "none", background: "none", padding: "10px 14px", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700, color: T.inkSoft }}><HlLogOut size={14} color={T.inkSoft} />Not you? Sign out</button>
+  </div></HellooScreen>;
+}
+
 function useHellooBack(depth, closeTop) {
   const state = useRefH9({ depth: 0, ignore: 0 });
   const closeRef = useRefH9(closeTop);
@@ -2037,7 +2065,7 @@ function HellooRoot() {
   // full and small.
   const callBar = call && me && callMin ? <button data-testid="helloo-call-bar" onClick={() => setCallMin(false)} className="v2-tap" style={{ position: "absolute", top: 0, left: 0, right: 0, height: "calc(48px + env(safe-area-inset-top, 0px))", paddingTop: "env(safe-area-inset-top, 0px)", boxSizing: "border-box", zIndex: 280, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, border: "none", background: "#0B9E6B", color: "#fff", fontFamily: T.fontBody, fontSize: 13.5, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden" }}><HlPhone size={15} color="#fff" /><span>{call.state === "live" ? (call.reconnecting ? "Reconnecting…" : hellooDuration(call.seconds)) : call.state === "ringing" ? (call.direction === "in" ? "Incoming call" : "Calling…") : "Connecting…"}</span><span style={{ opacity: 0.85, maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis" }}>· {call.person.handle || hellooName(call.person)}</span><span style={{ opacity: 0.85 }}>· Back to call</span></button> : null;
   const callLayer = call && me ? <div key="helloo-call" style={callMin ? { display: "none" } : { position: "absolute", inset: 0, zIndex: 200 }}><HellooCallScreen person={call.person} paid={Boolean(call.paid)} video={call.video} state={call.state} reached={Boolean(call.reached)} seconds={call.seconds} muted={call.muted} cameraOff={call.cameraOff} mirror={call.facing !== "environment"} speaker={call.speaker} reconnecting={Boolean(call.reconnecting)} theirMuted={Boolean(call.theirMuted)} theirCameraOff={Boolean(call.theirCameraOff)} incoming={call.direction === "in"} paidCall={call.paid || null} me={me} onReply={call.direction === "in" && call.state === "ringing" ? replyToCall : undefined} onAccept={answerCall} onEnd={hangUp} onMute={toggleMute} onCamera={toggleCamera} onSpeaker={toggleSpeaker} onFlip={flipCamera} onMinimise={() => setCallMin(true)} onChat={() => { if (call.chatId) { setCallMin(true); setScreen(null); openChat(call.chatId); } }} onShop={hellooIsBusiness(call.person) && call.person.gloobalId ? () => { const shopPerson = call.person; setCallMin(true); setScreen(null); Promise.resolve(openChatWith(shopPerson.accountId)).then(() => openMenu(shopPerson)); } : undefined} localVideoRef={localVideoRef} remoteVideoRef={remoteVideoRef} remoteAudioRef={remoteAudioRef} /></div> : null;
-  if (locked && signedIn && me && !call) return shell(<HellooScreen><div data-testid="helloo-locked" style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: "0 32px", textAlign: "center" }}><span style={{ fontSize: 30 }}><HellooWordmark /></span><span style={{ width: 72, height: 72, borderRadius: "50%", background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", marginTop: 8 }}><HlFinger size={34} color={T.accent} /></span><div style={{ fontSize: 18, fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink }}>Locked</div><div style={{ fontSize: 13.5, color: T.inkSoft, lineHeight: 1.45 }}>{lockNote || "Your chats are locked after five minutes away. Open with your fingerprint, Face ID or GLOOBAL PIN."}</div><div style={{ width: "100%", maxWidth: 300, marginTop: 8, display: "flex", flexDirection: "column", gap: 10 }}><HellooPrimary Icon={HlFinger} onClick={unlock} disabled={unlocking}>{unlocking ? "Checking…" : "Unlock"}</HellooPrimary><HellooSecondary Icon={HlLogOut} onClick={() => { setLocked(false); signOut("Signed out"); }}>Sign out</HellooSecondary></div></div></HellooScreen>);
+  if (locked && signedIn && me && !call) return shell(<HellooLockScreen me={me} note={lockNote} checking={unlocking} onUnlock={unlock} onSignOut={() => { setLocked(false); signOut("Signed out"); }} />);
   if (call && me && !callMin) return shell(null);
 
 
