@@ -6,7 +6,8 @@
 //   - the phone's own share sheet (Android, Helloo installed): the
 //     manifest's share_target posts to /share-in, src/sw.js keeps the
 //     text and the picture in a cache and opens "/?share=in";
-//   - GLOOBAL's own "Helloo" button: "/?sharetext=…" with the words only.
+//   - GLOOBAL's own "Helloo" button: "/?sharetext=…&shareqr=…", the words
+//     and which code to draw beside them (hellooShareQrFile).
 // Then: "Send to…", your chats; tap one and it is sent there. Private
 // chats are never listed — they make no sign until opened by name.
 // ─────────────────────────────────────────────────────────────────
@@ -14,12 +15,36 @@ import { useState as useStateH48, useEffect as useEffectH48 } from "react";
 
 var HELLOO_SHARE_CACHE = "helloo-share-in";
 
+// GLOOBAL's "Helloo" button cannot hand a picture across in a link, so it
+// says WHICH code goes with the words — shareqr (the pay link), qrstyle
+// (the animal) and qrcolor — and the same picture is drawn here, with the
+// same drawing code GLOOBAL uses. Only a GLOOBAL pay link is ever drawn:
+// a link somebody crafted cannot make Helloo dress another address up as
+// a GLOOBAL code. No picture is not a failure; the words still go.
+function hellooShareQrValue(params) {
+  const value = String((params && params.get("shareqr")) || "").slice(0, 300);
+  const origin = typeof GLOOBAL_PAY_ORIGIN === "string" ? GLOOBAL_PAY_ORIGIN : "";
+  return value && origin && value.indexOf(`${origin}/`) === 0 && !/\s/.test(value) ? value : "";
+}
+async function hellooShareQrFile(params) {
+  try {
+    const value = hellooShareQrValue(params);
+    if (!value || typeof gloobalQrToPngBlob !== "function" || typeof File === "undefined") return null;
+    const style = String(params.get("qrstyle") || "").slice(0, 24);
+    const color = String(params.get("qrcolor") || "").slice(0, 24);
+    const blob = await gloobalQrToPngBlob(value, { animal: /^[a-z0-9_-]+$/i.test(style) ? style : null, discColor: /^#[0-9a-f]{3,8}$/i.test(color) ? color : undefined });
+    return blob ? new File([blob], "gloobal-qr.png", { type: "image/png" }) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 // What came in, read once and then thrown away. { text, file } or null.
 async function hellooReadShareIn() {
   try {
     const url = new URL(window.location.href);
     const typed = url.searchParams.get("sharetext");
-    if (typed) return { text: typed.slice(0, 2000), file: null };
+    if (typed) return { text: typed.slice(0, 2000), file: await hellooShareQrFile(url.searchParams) };
     if (url.searchParams.get("share") !== "in" || typeof caches === "undefined") return null;
     const cache = await caches.open(HELLOO_SHARE_CACHE);
     const meta = await cache.match("/share-in/meta");

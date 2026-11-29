@@ -158,7 +158,12 @@ import {
   Gift as HelpGift,
   UserRound as HelpPerson,
   Users as HelpPeople,
-  Check as HelpTick
+  Check as HelpTick,
+  Contact as HelpContact,
+  Smartphone as HelpPhone,
+  ArrowRight as HelpArrow,
+  Store as HelpStore,
+  Zap as HelpBolt
 } from "lucide-react";
 import { MapPin as MapPinPayLoc, SlidersHorizontal as SlidersPayLoc } from "lucide-react";
 import { MapPin as MapPinLocationGate } from "lucide-react";
@@ -261,6 +266,8 @@ import { useState as useState53, useEffect as useEffect50, useRef as useRef30 } 
 import { Camera as Camera6, Check as Check9, X as X12, MapPin as MapPin5, Loader as Loader5, Pencil as Pencil4, QrCode as QrCode2, Share2 as Share26, Copy as Copy5, Eye as Eye3, EyeOff as EyeOff4, Store as Store3, ShieldCheck as ShieldCheck2, ChevronRight as ChevronRight9, Contact as Contact4, ArrowLeftRight, Volume2 as VolumeOn1, VolumeX as VolumeOff1, Palette as PaletteSu, Percent as PercentSu, Sparkles as SparklesSu, MessageCircle as MessageSu, Phone as PhoneSu, Instagram as InstagramSu, Plus as PlusSu, Clock as ClockSu, Utensils as UtensilsPt, ShoppingBag as ShoppingBagPt, CalendarCheck as CalendarCheckPt, GraduationCap as GraduationCapPt, Image as ImagePt, Ticket as TicketPt, HeartHandshake as HeartHandshakePt, Wallet as WalletPt, LayoutGrid as LayoutGridPt } from "lucide-react";
 import { useState as useState86, useEffect as useEffect82, useMemo as useMemo20 } from "react";
 import { useState as useState85, useEffect as useEffect81, useRef as useRef45 } from "react";
+import { useState as useState115, useEffect as useEffect115 } from "react";
+import { ShieldCheck as ClaimShield, Check as ClaimTick } from "lucide-react";
 import { useState as useState88, useEffect as useEffect84, useRef as useRef47, useMemo as useMemo21 } from "react";
 import { useState as useState87, useEffect as useEffect83, useRef as useRef46 } from "react";
 import { useState as useState75 } from "react";
@@ -8455,6 +8462,15 @@ var GloobalApi = {
   async acceptName(id, body) { return gloobalApiClient.post(`/api/names/threads/${encodeURIComponent(id)}/accept`, body || {}); },
   async buyName(handle) { return gloobalApiClient.post(`/api/names/${encodeURIComponent(handle)}/buy`, {}); },
   async payName(id, body) { return gloobalApiClient.post(`/api/names/threads/${encodeURIComponent(id)}/pay`, body || {}); },
+  // "This name is ours" (28 Nov): a brand asks for a name somebody else
+  // holds; a GLOOBAL reviewer decides. See server/lib/nameClaims.js.
+  async nameClaims() { return gloobalApiClient.get("/api/names/claims"); },
+  async claimName(handle, body) { return gloobalApiClient.post(`/api/names/${encodeURIComponent(handle)}/claims`, body || {}); },
+  async replyNameClaim(id, text) { return gloobalApiClient.post(`/api/names/claims/${encodeURIComponent(id)}/reply`, { text }); },
+  async withdrawNameClaim(id) { return gloobalApiClient.post(`/api/names/claims/${encodeURIComponent(id)}/withdraw`, {}); },
+  async nextNameAfterClaim(id, body) { return gloobalApiClient.post(`/api/names/claims/${encodeURIComponent(id)}/next`, body || {}); },
+  async reviewNameClaims() { return gloobalApiClient.get("/api/review/name-claims"); },
+  async decideNameClaim(id, body) { return gloobalApiClient.post(`/api/review/name-claims/${encodeURIComponent(id)}/decide`, body || {}); },
   // Link a bank by paying ₹1 from it by UPI (0209, test mode): the payment
   // carries the account, IFSC and name, so nothing is typed.
   async linkBankByRupee(body) {
@@ -25014,8 +25030,21 @@ function GloobalHellooMark({ size = 18 }) {
   return <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true" style={{ flexShrink: 0, display: "block" }}><defs><linearGradient id="gl-helloo-mark" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#3B82F6" /><stop offset="1" stopColor="#1D4ED8" /></linearGradient></defs><rect width="100" height="100" rx="22" fill="url(#gl-helloo-mark)" /><g transform="translate(8 6) scale(0.42)"><path d="M143.8 56.2 A62 62 0 1 0 162 100 H136" fill="none" stroke="#fff" strokeWidth="30" strokeLinecap="round" strokeLinejoin="round" /><path d="M47 132 L26 184 L84 160 Z" fill="#fff" stroke="#fff" strokeWidth="8" strokeLinejoin="round" /><g transform="translate(94 98) scale(2) translate(-12 -12)"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" fill="#4ADE80" /></g></g></svg>;
 }
 // Opens Helloo on "Send to…" with these words (Helloo: screens/ShareIn.jsx).
-function gloobalOpenHelloo(text) {
-  const url = text ? `${GLOOBAL_HELLOO_APP}/?sharetext=${encodeURIComponent(String(text).slice(0, 1500))}` : `${GLOOBAL_HELLOO_APP}/`;
+// `qr` is the code that goes with the words: { value, style, color }. A
+// picture cannot ride in a link from one app to another, so Helloo is told
+// WHICH code — the pay link, the animal and the colour showing — and draws
+// the same picture itself (it carries this same file). The words and the
+// code then arrive together, as they do from Share.
+function gloobalOpenHelloo(text, qr) {
+  const p = new URLSearchParams();
+  if (text) p.set("sharetext", String(text).slice(0, 1500));
+  if (text && qr && qr.value) {
+    p.set("shareqr", String(qr.value).slice(0, 300));
+    if (qr.style && qr.style !== "classic") p.set("qrstyle", String(qr.style).slice(0, 24));
+    if (qr.color) p.set("qrcolor", String(qr.color).slice(0, 24));
+  }
+  const query = p.toString();
+  const url = query ? `${GLOOBAL_HELLOO_APP}/?${query}` : `${GLOOBAL_HELLOO_APP}/`;
   try { window.open(url, "_blank", "noopener"); } catch (e) { window.location.href = url; }
 }
 
@@ -25032,6 +25061,18 @@ var GLOOBAL_QR_CARD_BUTTON = {
   fontWeight: 700,
   cursor: "pointer",
   padding: "0 12px"
+};
+
+var GLOOBAL_QR_CARD_ICON_BUTTON = {
+  width: 56,
+  height: 56,
+  borderRadius: "50%",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  cursor: "pointer",
+  padding: 0,
+  flexShrink: 0
 };
 
 // How long each colour holds before the badge turns over.
@@ -25240,25 +25281,17 @@ function GloobalReceiveQrCard({ gloobalId, name, side, style: forcedStyle = null
         </div>
       </div>
 
-      <div style={{ display: "flex", gap: 10, width: "100%" }}>
-        <button
-          type="button"
-          onClick={handleCopy}
-          aria-label="Copy Gloobal ID"
-          style={{ ...GLOOBAL_QR_CARD_BUTTON, background: T.surface, color: T.ink, border: `1px solid ${T.line}` }}
-        >
-          <Copy4 size={16} aria-hidden="true" />
-          Copy
-        </button>
+      {/* Two ways out, and only two (the founder): Helloo, and the phone's
+          own share sheet. Icons, no words. Both send the code AND its link. */}
+      <div style={{ display: "flex", justifyContent: "center", gap: 22, width: "100%" }}>
         <button
           type="button"
           data-testid="qr-share-helloo"
-          onClick={() => gloobalOpenHelloo(`${side === "shop" && name ? `Pay ${name} on GLOOBAL:` : "Pay me on GLOOBAL:"} ${payload}`)}
+          onClick={() => gloobalOpenHelloo(`${side === "shop" && name ? `Pay ${name} on GLOOBAL:` : "Pay me on GLOOBAL:"} ${payload}`, { value: payload, style: animalLayout ? qrStyle : "classic", color: discColor })}
           aria-label="Send GLOOBAL QR on Helloo"
-          style={{ ...GLOOBAL_QR_CARD_BUTTON, background: T.surface, color: T.ink, border: `1px solid ${T.line}`, gap: 7 }}
+          style={{ ...GLOOBAL_QR_CARD_ICON_BUTTON, background: T.surface, border: `1px solid ${T.line}` }}
         >
-          <GloobalHellooMark size={18} />
-          Helloo
+          <GloobalHellooMark size={26} />
         </button>
         <button
           type="button"
@@ -25266,15 +25299,14 @@ function GloobalReceiveQrCard({ gloobalId, name, side, style: forcedStyle = null
           disabled={sharing}
           aria-label="Share Gloobal QR"
           style={{
-            ...GLOOBAL_QR_CARD_BUTTON,
+            ...GLOOBAL_QR_CARD_ICON_BUTTON,
             background: T.gradButton,
             color: "#FFFFFF",
             border: "none",
             opacity: sharing ? 0.7 : 1
           }}
         >
-          <Share23 size={16} aria-hidden="true" />
-          Share
+          <Share23 size={22} aria-hidden="true" />
         </button>
       </div>
 
@@ -30236,10 +30268,16 @@ function HelpSheet({ open, onClose, title, subtitle, children, fullScreen = fals
       style={{ position: "fixed", inset: 0, zIndex: 600, background: T.bg, display: "flex", flexDirection: "column", fontFamily: T.fontBody }}
     ><div style={{
       display: "flex", alignItems: "center", gap: 12, flexShrink: 0,
-      padding: "calc(16px + env(safe-area-inset-top, 0px)) 18px 10px"
+      padding: "calc(16px + env(safe-area-inset-top, 0px)) 18px 0"
     }}><NavBackButton onClick={requestClose} /><span style={{ flex: 1, minWidth: 0, fontSize: 17, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>{typeof gloobalText === "function" ? gloobalText(title) : title}</span></div><div style={{
       flex: 1, minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch",
-      padding: "4px 18px calc(28px + env(safe-area-inset-bottom, 0px))"
+      // (27 Nov) What scrolls under the header fades out over the first
+      // 12px instead of being cut in a hard line through the text. The
+      // 14px of padding on top keeps that fade over empty space until
+      // the page is scrolled (it was 10px under the header + 4px here).
+      WebkitMaskImage: "linear-gradient(to bottom, transparent 0, #000 12px)",
+      maskImage: "linear-gradient(to bottom, transparent 0, #000 12px)",
+      padding: "14px 18px calc(28px + env(safe-area-inset-bottom, 0px))"
     }}><div style={{ maxWidth: 480, margin: "0 auto" }}>{subtitle ? <div style={{ fontSize: 12.5, lineHeight: 1.5, color: T.inkSoft, marginBottom: 12 }}>{subtitle}</div> : null}{children}</div></div></div>;
   }
   return <div
@@ -30451,42 +30489,167 @@ function SymbolIdHelpSheet({ open, onClose }) {
 }
 
 // ── Referral ID ──────────────────────────────────────────────────────────
-// (27 Nov) Rewritten to be simple: who invited you, what they get (a small
-// thank-you from GLOOBAL — never from you), one example in plain rupees,
-// and a picture of how your own ID works the same way. The percentages are
-// the same as before (1%, 0.5%, 0.25% of cashback).
-function ReferralHelpSheet({ open, onClose }) {
-  const label = (text) => <span style={{ display: "block", fontSize: 10.5, fontWeight: 800, letterSpacing: 0.5, textTransform: "uppercase", color: T.inkFaint, margin: "16px 2px 8px" }}>{text}</span>;
-  const steps = [
-    ["Your friend gives you their GLOOBAL ID.", HelpShare],
-    ["You type it on this screen.", HelpCreate],
-    ["When you get cashback, GLOOBAL sends your friend a small thank-you.", HelpGift]
+// (27 Nov, again) Built around one line of four people, the way the founder
+// worked it out: Asha invited Bharat, Bharat invited Chetan, Chetan invited
+// Divya, and Divya pays. Each step up gets a slice of Divya's Creator Share,
+// 1%, 0.5% and 0.25%, paid by GLOOBAL; Divya keeps all of hers. Two
+// examples on a switch: a person (₹1,000 recharge, ₹20 Creator Share) and a
+// business (₹50,000 electricity, ₹500). A business is a GLOOBAL account like
+// any other, so it is the same rule. The rates are the server's
+// (REFERRAL_LEVEL_RATES in server.js); every figure below is worked out
+// from them, not typed in.
+//
+// The same sheet explains it on My Referral Network ("network"), opening
+// on the business example on the Creator side.
+var REFERRAL_HELP_RATES = [0.01, 0.005, 0.0025];
+var REFERRAL_HELP_LINES = {
+  person: {
+    people: ["Asha", "Bharat", "Chetan", "Divya"],
+    pays: "a ₹1,000 recharge",
+    share: 20,
+    Icon: HelpPhone
+  },
+  business: {
+    people: ["Asha's Salon", "Bharat's Bakery", "Chetan's Café", "Divya's Store"],
+    pays: "₹50,000 for electricity",
+    share: 500,
+    Icon: HelpBolt
+  }
+};
+
+// 20 paise, ₹5, ₹2.50, ₹1,250: rupees as people say them.
+function referralHelpMoney(n) {
+  const paise = Math.round((Number(n) || 0) * 100);
+  if (paise < 100) return `${paise} paise`;
+  const r = paise / 100;
+  return `₹${Number.isInteger(r) ? r.toLocaleString("en-IN") : r.toFixed(2)}`;
+}
+function referralHelpPct(rate) {
+  return `${Number((rate * 100).toFixed(2))}%`;
+}
+
+function ReferralHelpLabel({ children }) {
+  return <span style={{ display: "block", fontSize: 10.5, fontWeight: 800, letterSpacing: 0.5, textTransform: "uppercase", color: T.inkFaint, margin: "18px 2px 9px" }}>{children}</span>;
+}
+
+// One step of the story: a round picture, its number, three or four words.
+function ReferralStepArt({ n, Icon, Badge, tone, soft, caption }) {
+  return <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}><div style={{ position: "relative", width: 74, height: 74 }}><span style={{ position: "absolute", inset: 0, borderRadius: "50%", background: soft, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: `inset 0 0 0 2px ${tone}22` }}><Icon size={32} color={tone} strokeWidth={2.1} /></span>{Badge ? <span style={{ position: "absolute", right: -2, bottom: 2, width: 28, height: 28, borderRadius: "50%", background: tone, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 4px 10px rgba(0,0,0,0.15)", border: `2px solid ${T.surface}` }}><Badge size={14} color="#fff" strokeWidth={2.6} /></span> : null}<span style={{ position: "absolute", left: -3, top: -3, width: 24, height: 24, borderRadius: "50%", background: T.ink, color: "#fff", fontSize: 11.5, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", border: `2px solid ${T.surface}` }}>{n}</span></div><span style={{ fontSize: 12.5, fontWeight: 800, color: T.ink, textAlign: "center", lineHeight: 1.3 }}>{caption}</span></div>;
+}
+
+// A person's round face with their letter, or a shop with the letter on a
+// badge. Green for the one who pays: they keep their whole share.
+function ReferralLineFace({ name, business, payer }) {
+  const tone = payer ? T.positive : T.accent;
+  const soft = payer ? (T.positiveSoft || T.accentSoft) : T.accentSoft;
+  const letter = name.charAt(0);
+  return <span style={{ position: "relative", width: 42, height: 42, flexShrink: 0, borderRadius: business ? 13 : "50%", background: payer ? tone : soft, boxShadow: payer ? "none" : `inset 0 0 0 1.5px ${tone}55`, display: "flex", alignItems: "center", justifyContent: "center" }}>{business
+    ? <HelpStore size={19} color={payer ? "#fff" : tone} strokeWidth={2.2} />
+    : <span style={{ fontSize: 17, fontWeight: 900, color: payer ? "#fff" : tone, fontFamily: T.fontDisplay }}>{letter}</span>}{business ? <span style={{ position: "absolute", right: -5, bottom: -5, width: 19, height: 19, borderRadius: "50%", background: T.ink, color: "#fff", fontSize: 10, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", border: `2px solid ${payer ? soft : T.surface}` }}>{letter}</span> : null}</span>;
+}
+
+// The line itself, top to bottom in the order they joined: each one invited
+// the next, then the last one pays. What each one gets sits on their row.
+function ReferralLine({ kind }) {
+  const line = REFERRAL_HELP_LINES[kind] || REFERRAL_HELP_LINES.person;
+  const business = kind === "business";
+  const [a, b, c, d] = line.people;
+  const cut = (level) => line.share * REFERRAL_HELP_RATES[level];
+  const givers = [[a, b, 2], [b, c, 1], [c, d, 0]];
+  const fromGloobal = REFERRAL_HELP_RATES.reduce((sum, r) => sum + line.share * r, 0);
+  const link = <span aria-hidden="true" style={{ display: "block", width: 2, height: 14, margin: "3px 0 3px 20px", borderRadius: 1, background: T.line }} />;
+  return <div data-referral-line={kind}>
+    <div style={{ display: "flex", flexDirection: "column", padding: "14px 14px 4px" }}>{givers.map(([who, invited, level]) => <div key={who}><div data-referral-level={level + 1} style={{ display: "flex", alignItems: "center", gap: 12 }}><ReferralLineFace name={who} business={business} /><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink, lineHeight: 1.25 }}>{who}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 1 }}>invited {invited}</span></span><span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", flexShrink: 0 }}><span data-referral-gets="" style={{ padding: "4px 10px", borderRadius: 999, background: T.positiveSoft || T.accentSoft, color: T.positive, fontSize: 13.5, fontWeight: 900, whiteSpace: "nowrap" }}>+{referralHelpMoney(cut(level))}</span><span style={{ fontSize: 10.5, fontWeight: 700, color: T.inkFaint, marginTop: 3 }}>{referralHelpPct(REFERRAL_HELP_RATES[level])}</span></span></div>{link}</div>)}</div>
+    <div data-referral-payer="" style={{ margin: "0 8px", padding: "12px 12px 11px", borderRadius: 16, background: T.positiveSoft || T.accentSoft }}><div style={{ display: "flex", alignItems: "center", gap: 12 }}><ReferralLineFace name={d} business={business} payer /><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink, lineHeight: 1.25 }}>{d}</span><span style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11.5, fontWeight: 700, color: T.inkSoft, marginTop: 2 }}><line.Icon size={12} color={T.inkSoft} strokeWidth={2.4} />pays {line.pays}</span></span><span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", flexShrink: 0 }}><span style={{ fontSize: 22, fontWeight: 900, color: T.positive, fontFamily: T.fontDisplay, lineHeight: 1 }}>{referralHelpMoney(line.share)}</span><span style={{ fontSize: 10.5, fontWeight: 800, color: T.positive, marginTop: 4 }}>Creator Share</span></span></div><span style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 9, paddingTop: 9, borderTop: `1px solid ${T.positive}26`, fontSize: 12, fontWeight: 800, color: T.positive }}><HelpTick size={14} color={T.positive} strokeWidth={2.6} style={{ flexShrink: 0 }} /><span>Keeps all of it, planted in My Assets</span></span></div>
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "12px 14px 14px" }}>
+      <span style={{ fontSize: 12, fontWeight: 700, color: T.inkSoft, lineHeight: 1.45 }}>The <b style={{ color: T.ink }}>{referralHelpMoney(fromGloobal)}</b> to {business ? "the three shops" : "the three of them"} is paid by GLOOBAL. Nothing is taken from {d}.</span>
+      <span style={{ fontSize: 12, fontWeight: 700, color: T.inkFaint, lineHeight: 1.45 }}>It stops at three steps: whoever invited {a} gets nothing from this.</span>
+    </div>
+  </div>;
+}
+
+// "A person pays" / "A business pays".
+function ReferralLineSwitch({ kind, onPick }) {
+  const tab = (key, label, Icon) => <button
+    key={key}
+    type="button"
+    role="tab"
+    aria-selected={kind === key}
+    data-testid={`referral-help-tab-${key}`}
+    onClick={() => onPick(key)}
+    className="v2-tap"
+    style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "9px 6px", border: "none", borderRadius: 11, cursor: "pointer", background: kind === key ? T.surface : "transparent", boxShadow: kind === key ? T.shadowCard : "none", color: kind === key ? T.ink : T.inkSoft, fontSize: 12.5, fontWeight: 800, fontFamily: "inherit" }}
+  ><Icon size={15} color={kind === key ? T.accent : T.inkFaint} strokeWidth={2.3} />{label}</button>;
+  return <div role="tablist" aria-label="Example" style={{ display: "flex", gap: 4, padding: 4, borderRadius: 14, background: T.line, marginBottom: 10 }}>{tab("person", "A person pays", HelpPerson)}{tab("business", "A business pays", HelpStore)}</div>;
+}
+
+// You, the people you invite, the ones they invite, one step more, and what
+// you get from each level.
+function ReferralTreeArt() {
+  const font = { fontFamily: T.fontBody || "inherit" };
+  const Y = [24, 82, 136, 182];
+  const L1 = [40, 122, 204];
+  const L2 = L1.flatMap((x) => [x - 21, x + 21]);
+  const L3 = L2.flatMap((x) => [x - 9, x + 9]);
+  const person = (cx, cy, r, color) => <g><circle cx={cx} cy={cy - r * 0.22} r={r * 0.3} fill={color} /><path d={`M${cx - r * 0.5} ${cy + r * 0.52} a${r * 0.5} ${r * 0.42} 0 0 1 ${r} 0`} fill={color} /></g>;
+  const line = (x1, y1, x2, y2, k) => <line key={k} x1={x1} y1={y1} x2={x2} y2={y2} stroke={T.line} strokeWidth="1.6" />;
+  const pill = (y, pct, words) => <g><rect x="250" y={y - 15} width="66" height="22" rx="11" fill={T.positiveSoft || T.accentSoft} /><text x="283" y={y + 1} textAnchor="middle" fontSize="13" fontWeight="900" fill={T.positive} style={font}>{pct}</text><text x="283" y={y + 21} textAnchor="middle" fontSize="10.5" fontWeight="700" fill={T.inkSoft} style={font}>{words}</text></g>;
+  return <svg viewBox="0 0 320 214" width="100%" role="img" aria-label="Your network: people and businesses you invite give you 1% of their Creator Share, the ones they invite 0.5%, one step more 0.25%, paid by GLOOBAL." style={{ display: "block" }}>
+    {L1.map((x, i) => line(122, Y[0] + 18, x, Y[1] - 15, "a" + i))}
+    {L2.map((x, i) => line(L1[i >> 1], Y[1] + 15, x, Y[2] - 10, "b" + i))}
+    {L3.map((x, i) => line(L2[i >> 1], Y[2] + 10, x, Y[3] - 5, "c" + i))}
+    <circle cx="122" cy={Y[0]} r="19" fill={T.accent} />
+    {person(122, Y[0], 19, "#fff")}
+    <text x="148" y={Y[0] + 5} fontSize="14" fontWeight="900" fill={T.ink} style={font}>You</text>
+    {L1.map((x, i) => <g key={"n1" + i}><circle cx={x} cy={Y[1]} r="15" fill={T.accentSoft} stroke={T.accent} strokeWidth="1.5" />{person(x, Y[1], 15, T.accent)}</g>)}
+    {L2.map((x, i) => <circle key={"n2" + i} cx={x} cy={Y[2]} r="9.5" fill={T.accentSoft} stroke={T.accent} strokeWidth="1.2" />)}
+    {L3.map((x, i) => <circle key={"n3" + i} cx={x} cy={Y[3]} r="5" fill={T.accent} opacity="0.45" />)}
+    {pill(Y[1], "1%", "you invite")}
+    {pill(Y[2], "0.5%", "they invite")}
+    {pill(Y[3], "0.25%", "next step")}
+  </svg>;
+}
+
+// context: "signup" — the "Who invited you?" step; "network" — My Referral
+// Network. startOn: which example shows first ("person" or "business").
+function ReferralHelpSheet({ open, onClose, context = "signup", startOn = "person" }) {
+  const [kind, setKind] = useState71(startOn === "business" ? "business" : "person");
+  useEffect67(() => { if (open) setKind(startOn === "business" ? "business" : "person"); }, [open, startOn]);
+  const card = { borderRadius: 18, background: T.surface, boxShadow: T.shadowCard };
+  const network = context === "network";
+  const notes = network ? [
+    <>Businesses count too. Invite one with your ID or any of your shop IDs, and it joins your network.</>,
+    <>Settle what you earn to <b style={{ color: T.ink }}>GLOOBAL Bank</b> whenever you like.</>
+  ] : [
+    <>See who joined and what you earn in <b style={{ color: T.ink }}>My Referral Network</b>, in your profile.</>,
+    <>No one invited you? Tap <b style={{ color: T.ink }}>Skip for now</b>. Nothing depends on it.</>
   ];
-  const ladder = [
-    [HelpPerson, "You", "", 0],
-    [HelpPeople, "Friends you invite", "1%", 1],
-    [HelpPeople, "Their friends", "0.5%", 2],
-    [HelpPeople, "One more step", "0.25%", 3]
-  ];
+  // (27 Nov) Its own full screen with a Back button, not a sheet: the
+  // founder's pick of the four ways tried (line, story, calculator, circles).
   return <HelpSheet
     open={open}
     onClose={onClose}
-    title="How inviting works"
-    subtitle="Optional · it never costs you anything"
-  ><div data-referral-help="" style={{ display: "flex", flexDirection: "column" }}>
-    {label("Someone told you about GLOOBAL?")}
-    <div style={{ borderRadius: 16, background: T.surface, boxShadow: T.shadowCard, overflow: "hidden" }}>{steps.map(([text, Icon], i) => <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 13px", borderTop: i ? `1px solid ${T.line}` : "none" }}><span style={{ width: 26, height: 26, borderRadius: "50%", background: T.accent, color: "#fff", fontSize: 12, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{i + 1}</span><span style={{ flex: 1, fontSize: 14, fontWeight: 700, color: T.ink, lineHeight: 1.4 }}>{text}</span><span style={{ width: 34, height: 34, borderRadius: 11, background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon size={16} color={T.accent} /></span></div>)}</div>
+    fullScreen
+    title={network ? "How your network works" : "How inviting works"}
+    subtitle={network ? "Paid by GLOOBAL · free for everyone" : "Optional · it never costs you anything"}
+  ><div data-referral-help={context} style={{ display: "flex", flexDirection: "column" }}>
+    <ReferralHelpLabel>{network ? "Invite someone" : "Someone told you about GLOOBAL?"}</ReferralHelpLabel>
+    <div data-referral-steps="" style={{ ...card, padding: "16px 10px 15px", display: "flex", alignItems: "flex-start", gap: 2 }}>
+      <ReferralStepArt n={1} Icon={HelpContact} Badge={HelpShare} tone={T.accent} soft={T.accentSoft} caption={network ? "You share your ID" : "They share their ID"} />
+      <HelpArrow size={18} color={T.inkFaint} style={{ flexShrink: 0, marginTop: 28 }} />
+      <ReferralStepArt n={2} Icon={HelpPhone} Badge={HelpCreate} tone={T.accent} soft={T.accentSoft} caption={network ? "They join with it" : "You type it here"} />
+      <HelpArrow size={18} color={T.inkFaint} style={{ flexShrink: 0, marginTop: 28 }} />
+      <ReferralStepArt n={3} Icon={HelpGift} Badge={HelpTick} tone={T.positive} soft={T.positiveSoft || T.accentSoft} caption={network ? "GLOOBAL thanks you" : "GLOOBAL thanks them"} />
+    </div>
 
-    {label("A simple example")}
-    <div style={{ borderRadius: 16, background: T.surface, boxShadow: T.shadowCard, padding: "13px 13px 14px" }}><span style={{ display: "block", fontSize: 13, fontWeight: 700, color: T.inkSoft, textAlign: "center" }}>You recharge <b style={{ color: T.ink }}>₹1,000</b> and get <b style={{ color: T.ink }}>₹20</b> cashback</span><div style={{ display: "flex", gap: 9, marginTop: 11 }}><div style={{ flex: 1, borderRadius: 13, padding: "11px 10px", background: T.positiveSoft || T.accentSoft, textAlign: "center" }}><span style={{ display: "block", fontSize: 11, fontWeight: 800, letterSpacing: 0.3, textTransform: "uppercase", color: T.positive }}>You keep</span><span style={{ display: "block", fontSize: 26, fontWeight: 900, color: T.positive, fontFamily: T.fontDisplay, marginTop: 2 }}>₹20</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: T.inkSoft, marginTop: 1, lineHeight: 1.35 }}>all of it, planted in My Assets</span></div><div style={{ flex: 1, borderRadius: 13, padding: "11px 10px", background: T.accentSoft, textAlign: "center" }}><span style={{ display: "block", fontSize: 11, fontWeight: 800, letterSpacing: 0.3, textTransform: "uppercase", color: T.accent }}>Your friend gets</span><span style={{ display: "block", fontSize: 26, fontWeight: 900, color: T.accent, fontFamily: T.fontDisplay, marginTop: 2 }}>20 paise</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: T.inkSoft, marginTop: 1 }}>from GLOOBAL</span></div></div></div>
+    <ReferralHelpLabel>Who gets what · an example</ReferralHelpLabel>
+    <ReferralLineSwitch kind={kind} onPick={setKind} />
+    <div data-referral-example="" style={{ ...card, overflow: "hidden" }}><ReferralLine kind={kind} /></div>
 
-    {label("Your own ID works the same way")}
-    <div style={{ borderRadius: 16, background: T.surface, boxShadow: T.shadowCard, padding: "6px 13px" }}>{ladder.map(([Icon, who, pct, depth], i) => <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 0", paddingLeft: depth * 7, borderTop: i ? `1px solid ${T.line}` : "none" }}>{depth ? <span aria-hidden="true" style={{ width: 10, height: 14, marginTop: -10, borderLeft: `2px solid ${T.line}`, borderBottom: `2px solid ${T.line}`, borderBottomLeftRadius: 6, flexShrink: 0 }} /> : null}<span style={{ width: 32, height: 32, borderRadius: "50%", background: depth ? T.accentSoft : T.accent, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon size={16} color={depth ? T.accent : "#fff"} /></span><span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 800, color: T.ink, lineHeight: 1.25 }}>{who}</span>{pct ? <span style={{ fontSize: 12.5, fontWeight: 900, color: T.positive, background: T.positiveSoft || T.accentSoft, borderRadius: 999, padding: "4px 9px", whiteSpace: "nowrap", flexShrink: 0 }}>you get {pct}</span> : null}</div>)}<span style={{ display: "block", fontSize: 12, fontWeight: 600, color: T.inkSoft, lineHeight: 1.45, padding: "4px 0 9px" }}>Of their cashback, paid by GLOOBAL. They keep all of theirs too.</span></div>
+    <ReferralHelpLabel>{network ? "Your network" : "Your own ID works the same way"}</ReferralHelpLabel>
+    <div data-referral-tree="" style={{ ...card, padding: "14px 10px 12px" }}><ReferralTreeArt /><span style={{ display: "block", textAlign: "center", fontSize: 12, fontWeight: 700, color: T.inkSoft, marginTop: 6, lineHeight: 1.45 }}>Of their Creator Share, paid by GLOOBAL.<br />They keep all of theirs too.</span></div>
 
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 14 }}>{[
-      <>See your friends and what you earn in <b style={{ color: T.ink }}>My Referral Network</b>, in your profile.</>,
-      <>No one invited you? Tap <b style={{ color: T.ink }}>Skip for now</b>. Nothing depends on it.</>
-    ].map((t, i) => <div key={i} style={{ display: "flex", gap: 9, alignItems: "flex-start" }}><HelpTick size={16} color={T.positive} style={{ flexShrink: 0, marginTop: 2 }} /><span style={{ fontSize: 12.5, fontWeight: 600, color: T.inkSoft, lineHeight: 1.5 }}>{t}</span></div>)}</div>
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 16 }}>{notes.map((t, i) => <div key={i} style={{ display: "flex", gap: 9, alignItems: "flex-start" }}><HelpTick size={16} color={T.positive} style={{ flexShrink: 0, marginTop: 2 }} /><span style={{ fontSize: 12.5, fontWeight: 600, color: T.inkSoft, lineHeight: 1.5 }}>{t}</span></div>)}</div>
   </div></HelpSheet>;
 }
 
@@ -36304,7 +36467,7 @@ function ChoiceTile({ category, onPick, selected }) {
   >{category.name}</span></button>;
 }
 
-// "Pay for which category?" and "Add income to which category?" — the same
+// "Pay for which choice?" and "Add energy created to which choice?": the same
 // grid, told apart by `kind` and its own title.
 function ChoicesPickerSheet({ open, onClose, title, categories, onPick, onNew, selectedId, allowNone, onNone }) {
   const rows = Array.isArray(categories) ? categories : [];
@@ -36358,11 +36521,11 @@ function ChoicesPickerSheet({ open, onClose, title, categories, onPick, onNew, s
 // The five routes behind the floating Add button.
 function ChoicesAddSheet({ open, onClose, onRoute }) {
   const routes = [
-    ["pay", "➤", "Make a payment", "Pay for an expense category"],
-    ["income", "↓", "Add income", "File money you received"],
+    ["pay", "➤", "Use energy", "Pay for one of your choices"],
+    ["income", "↓", "Add energy created", "File what you received"],
     ["scan", "scan", "Scan to pay", "Read a QR code or bill"],
-    ["new-expense", "+", "New expense category", "Another place your money goes"],
-    ["new-income", "+", "New income category", "Another source of money"]
+    ["new-expense", "+", "New choice · energy used", "Another place your energy goes"],
+    ["new-income", "+", "New choice · energy created", "Another source of energy"]
   ];
   return <HelpSheet open={open} onClose={onClose} title="Add"><div
     style={{ display: "flex", flexDirection: "column", gap: 10 }}
@@ -36706,7 +36869,7 @@ function ChoicesEditorSheet({ open, onClose, category, kind, side, ccyCode, onSa
           else await choicesRemovePhoto(saved.id);
         } catch (photoFailure) {
           setBusy(false);
-          setPhotoError(String((photoFailure && photoFailure.message) || "The category was saved, but that picture was not."));
+          setPhotoError(String((photoFailure && photoFailure.message) || "The choice was saved, but that picture was not."));
           return;
         }
       }
@@ -36734,10 +36897,10 @@ function ChoicesEditorSheet({ open, onClose, category, kind, side, ccyCode, onSa
     open={open}
     onClose={onClose}
     title={editing
-      ? "Edit category"
+      ? "Edit choice"
       : side === "creator"
-        ? (kind === "income" ? "New creator income" : "New creator category")
-        : (kind === "income" ? "New income category" : "New category")}
+        ? (kind === "income" ? "New creator choice · energy created" : "New creator choice")
+        : (kind === "income" ? "New choice · energy created" : "New choice")}
     header={
       /* The preview lives in the header, OUTSIDE the scroll, because
          almost everything below it changes how this looks — the icon,
@@ -36779,12 +36942,12 @@ function ChoicesEditorSheet({ open, onClose, category, kind, side, ccyCode, onSa
         boxShadow: busy ? "none" : T.shadowRaised,
         cursor: busy ? "default" : "pointer"
       }}
-    >{busy ? "Saving…" : editing ? "Save" : "Create category"}</button></>}
+    >{busy ? "Saving…" : editing ? "Save" : "Create choice"}</button></>}
   ><ChoiceFieldCard label="Name" note={`Up to ${CHOICES_NAME_MAX_WORDS} words`}><input
     value={name}
     onChange={(e) => setName(e.target.value)}
     placeholder="Baby care"
-    aria-label="Category name"
+    aria-label="Choice name"
     autoComplete="off"
     autoCapitalize="none"
     spellCheck={false}
@@ -37842,11 +38005,11 @@ function CategoryScreen({ category, onBack, history, tags, ccyCode, onPay, onSca
        step to tag it. */
   }<ChoiceHeroButton onClick={() => onScan && onScan(category)} label={`Scan to pay for ${category.name}`}><ScannerIcon size={NAV_GLYPH_SIZE} animated color={T.ink} /></ChoiceHeroButton><ChoiceHeroButton onClick={() => onEdit && onEdit(category)} label={`Edit ${category.name}`}><Pencil2 size={17} color={T.ink} /></ChoiceHeroButton></div><div
     style={{ fontSize: 13, fontWeight: 600, color: heroInk, marginTop: 16 }}
-  >{(category.kind || "expense") === "income" ? "Total received by now" : "Total spendings by now"}</div><div style={{ marginTop: 2 }}><ChoiceMoney amount={totals.total} code={code} size={30} fit /></div><div
+  >{(category.kind || "expense") === "income" ? "Total energy created so far" : "Total energy used so far"}</div><div style={{ marginTop: 2 }}><ChoiceMoney amount={totals.total} code={code} size={30} fit /></div><div
     style={{ fontSize: 12.5, fontWeight: 600, color: heroInk, marginTop: 5 }}
   >{totals.firstAt
     ? `Since ${new Date(totals.firstAt).toLocaleDateString("en-US", { month: "short", year: "numeric" })} · ${totals.count} ${totals.count === 1 ? "payment" : "payments"}`
-    : "Nothing filed here yet"}</div></div>{
+    : ((category.kind || "expense") === "income" ? "No energy created here yet" : "No energy used here yet")}</div></div>{
     /* Three figures, down rather than across: label on the left, figure
        on the right.
        Three columns had to divide the card's width three ways, and each
@@ -37991,7 +38154,7 @@ function CategoryScreen({ category, onBack, history, tags, ccyCode, onPay, onSca
     </div>{groups.length === 0 && <div
     style={{ textAlign: "center", padding: "30px 20px", color: T.inkFaint, fontSize: 13, lineHeight: 1.5 }}
   >
-      Nothing filed under {category.name} yet. Pick it above the Send button, or file a payment from its own receipt.
+      No energy used on {category.name} yet. Pick it above the Send button, or file a payment from its own receipt.
     </div>}{groups.map((group) => <div key={group.key}><div
     style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, margin: "16px 0 2px" }}
   ><div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.9, color: T.inkSoft }}>{group.label}</div><ChoiceMoney amount={group.total} code={group.currency || code} size={13.5} fit /></div>{group.rows.map((row, at) => <div
@@ -38081,7 +38244,27 @@ function CategoryScreen({ category, onBack, history, tags, ccyCode, onPay, onSca
 // Used for one frame, before the tile has measured itself — see `span`.
 var CHOICES_TILE_ASSUMED = 105;
 
-function ChoiceGridTile({ category, ccyCode, onOpen, onPay }) {
+// ── THE PAY DOT POPS UNTIL IT IS KNOWN (29 Nov) ──────────────────────────
+// The dot beside a tile pays for that choice, and it carries no word. So
+// when the screen opens, each dot pops a few times, one after another —
+// until this person has used a dot twice on this phone. After that they
+// know what it does and it stays still. Kept on the phone only; nothing
+// depends on it. People who asked their phone for less motion get none.
+var CHOICE_DOT_KNOWN_AFTER = 2;
+var CHOICE_DOT_KEY = "gloobal.choices.payDotUsed";
+function choiceDotUsed() {
+  try { return Number(window.localStorage.getItem(CHOICE_DOT_KEY)) || 0; } catch (e) { return CHOICE_DOT_KNOWN_AFTER; }
+}
+function choiceDotNoteUse() {
+  try { window.localStorage.setItem(CHOICE_DOT_KEY, String(choiceDotUsed() + 1)); } catch (e) { /* the hint simply stays */ }
+}
+var CHOICE_DOT_CSS = `
+@keyframes choice-dot-pop { 0%, 100% { transform: scale(1); } 35% { transform: scale(1.55); } 60% { transform: scale(0.92); } 80% { transform: scale(1.12); } }
+@keyframes choice-dot-ring { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(2.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { [data-choice-dot-pop] , [data-choice-dot-pop]::after { animation: none !important; } }
+`;
+
+function ChoiceGridTile({ category, ccyCode, onOpen, onPay, pop = false, order = 0 }) {
   const [tileRef, box] = useChoiceBox();
 
   // The measured answer once there is one, the flat answer until then.
@@ -38254,8 +38437,9 @@ function ChoiceGridTile({ category, ccyCode, onOpen, onPay }) {
     fill={category.favorite ? "#E23F45" : "none"}
     strokeWidth={2.3}
   /></button></div><button
-    onClick={(e) => { e.stopPropagation(); if (onPay) onPay(category); }}
+    onClick={(e) => { e.stopPropagation(); choiceDotNoteUse(); if (onPay) onPay(category); }}
     className="v2-tap"
+    data-testid="choice-pay-dot"
     aria-label={choicesPayLabel(category)}
     title={choicesPayLabel(category)}
     style={{
@@ -38300,17 +38484,22 @@ function ChoiceGridTile({ category, ccyCode, onOpen, onPay }) {
        The ring is not decoration. The dot straddles the tile's edge, so
        half of it sits on one of sixteen tints and half on the page; a
        flat circle with no edge is legible on neither reliably. */
-  }<span
+  }{pop ? <span aria-hidden="true" style={{ position: "absolute", width: dotSize, height: dotSize, borderRadius: "50%", background: mark, pointerEvents: "none", animation: `choice-dot-ring 1.1s ease-out ${0.5 + order * 0.18}s 3 both` }} /> : null}<span
+    data-choice-dot-pop={pop ? "" : undefined}
     style={{
+      position: "relative",
       width: dotSize,
       height: dotSize,
       borderRadius: "50%",
       background: mark,
       boxShadow: `0 0 0 3px ${T.bg}, 0 1px 3px rgba(23,16,61,0.28)`,
-      display: "block"
+      display: "block",
+      animation: pop ? `choice-dot-pop 1.1s ease-in-out ${0.5 + order * 0.18}s 3 both` : "none"
     }}
   /></button></div><div
-    style={{ textAlign: "center", fontSize: clamp(11.5, span * 0.115, 14.5), fontWeight: 700, color: T.ink, marginTop: clamp(10, span * 0.085, 14), overflowWrap: "anywhere" }}
+    data-testid="choice-tile-name"
+    onClick={() => onOpen(category.id)}
+    style={{ textAlign: "center", fontSize: clamp(11.5, span * 0.115, 14.5), fontWeight: 700, color: T.ink, marginTop: clamp(10, span * 0.085, 14), overflowWrap: "anywhere", cursor: "pointer" }}
   >{category.name}</div></div>;
 }
 
@@ -38321,6 +38510,8 @@ function ChoicesScreen({ onClose, history, ccyCode, onPay, onScan, embedded, onT
   // categories are.
   const { links: categoryLinks } = useCategoryLinks();
   const [acceptLink, setAcceptLink] = useState44(null);
+  // Read once when the screen opens: do the pay dots still need to pop?
+  const [dotPop] = useState44(() => choiceDotUsed() < CHOICE_DOT_KNOWN_AFTER);
   const say = (message) => { if (onToast) onToast(message); };
   const state = useChoices();
   const [kind, setKind] = useState44("expense");
@@ -38547,7 +38738,7 @@ function ChoicesScreen({ onClose, history, ccyCode, onPay, onScan, embedded, onT
     }}
   >{label}</button>)}<span style={{ flex: 1 }} /><button
     onClick={() => { setSearchOpen(!searchOpen); if (searchOpen) setQuery(""); }}
-    aria-label={searchOpen ? "Close search" : "Search categories"}
+    aria-label={searchOpen ? "Close search" : "Search choices"}
     aria-pressed={searchOpen}
     className="v2-tap"
     style={{ border: "none", background: "none", padding: "0 0 10px", cursor: "pointer", display: "flex", alignItems: "center" }}
@@ -38560,8 +38751,8 @@ function ChoicesScreen({ onClose, history, ccyCode, onPay, onScan, embedded, onT
     value={query}
     onChange={(e) => setQuery(e.target.value)}
     autoFocus
-    placeholder="Search categories"
-    aria-label="Search categories"
+    placeholder="Search choices"
+    aria-label="Search choices"
     style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontSize: 14.5, color: T.ink, fontFamily: T.fontBody }}
   /></div>}</div>{state.status === "loading" && categories.length === 0 && <div
     style={{ textAlign: "center", padding: "40px 20px", color: T.inkFaint, fontSize: 13 }}
@@ -38594,12 +38785,14 @@ function ChoicesScreen({ onClose, history, ccyCode, onPay, onScan, embedded, onT
     ? (kind === "income" ? "What my work brings in" : "What my work costs me")
     : (kind === "income" ? "My source of energy" : "Where my energy goes")}</div>}<div
     style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 20, marginTop: 12 }}
-  >{shown.map((category) => <ChoiceGridTile
+  >{dotPop ? <style>{CHOICE_DOT_CSS}</style> : null}{shown.map((category, i) => <ChoiceGridTile
     key={category.id}
     category={category}
     ccyCode={ccyCode}
     onOpen={setOpenId}
     onPay={onPay}
+    pop={dotPop}
+    order={Math.min(i, 8)}
   />)}</div></div><button
     onClick={() => setSheet("add")}
     className="v2-tap"
@@ -38645,14 +38838,14 @@ function ChoicesScreen({ onClose, history, ccyCode, onPay, onScan, embedded, onT
   /><ChoicesPickerSheet
     open={sheet === "pick-pay"}
     onClose={() => setSheet(null)}
-    title="Pay for which category?"
+    title="Pay for which choice?"
     categories={choicesOfKind(state, "expense", side)}
     onPick={(category) => { setSheet(null); if (onPay) onPay(category); }}
     onNew={() => { setKind("expense"); setEditing(null); setSheet("editor"); }}
   /><ChoicesPickerSheet
     open={sheet === "pick-income"}
     onClose={() => setSheet(null)}
-    title="Add income to which category?"
+    title="Add energy created to which choice?"
     categories={choicesOfKind(state, "income", side)}
     onPick={(category) => { setSheet(null); setKind("income"); setOpenId(category.id); }}
     onNew={() => { setKind("income"); setEditing(null); setSheet("editor"); }}
@@ -45053,7 +45246,10 @@ function CreatorSetupScreen({
     margin: "9px 2px 0"
   }}>{nameKept ? <><Check9 size={13} color={T.positive} /><span style={{ color: T.positive }}>{savedAs.handle} is yours</span></> : <>{availability.status === "checking" && <><Loader5 size={13} color={T.inkFaint} /><span style={{ color: T.inkFaint }}>Checking…</span></>}{availability.status === "free" && <><Check9 size={13} color={T.positive} /><span style={{ color: T.positive }}>{availability.handle} is yours</span></>}{refused && <><X12 size={13} color={T.negative} /><span style={{ color: T.negative }}>{availability.message || "That name is taken."}</span></>}{(availability.status === "idle" || availability.status === "unknown") && <span style={{ color: T.inkFaint, fontWeight: 600 }}>
         {enough ? preview : "A first part is needed. The second is optional."}
-      </span>}</>}</div>{refused && availability.status === "taken" && availability.handle && onOpenNameMarket && !nameKept ? <NameTakenCard handle={availability.handle} onOpen={onOpenNameMarket} /> : null}{small(<>One line under your name <span style={{ textTransform: "none", letterSpacing: 0, fontWeight: 600, color: T.inkFaint }}>(optional)</span></>)}<input
+      </span>}</>}</div>{refused && availability.status === "taken" && availability.handle && onOpenNameMarket && !nameKept ? <><NameTakenCard handle={availability.handle} onOpen={onOpenNameMarket} /><NameClaimLink handle={availability.handle} onOpen={onOpenNameMarket} /></> : null}{
+        /* (28 Nov) Said before a name is picked, so nobody is surprised
+           later: a brand can ask for its name back (server/lib/nameClaims.js). */
+      }<div data-testid="creator-name-brand-note" style={{ marginTop: 8, fontSize: 11.5, fontWeight: 600, color: T.inkFaint, lineHeight: 1.45 }}>A name that belongs to a known brand can be returned to it. Your shop would keep everything else.{onOpenNameMarket ? <> <button type="button" data-testid="creator-name-claims-open" onClick={() => onOpenNameMarket({ mode: "claims" })} style={{ border: "none", background: "none", padding: 0, fontFamily: "inherit", fontSize: 11.5, fontWeight: 800, color: T.accent, cursor: "pointer" }}>Name claims</button></> : null}</div>{small(<>One line under your name <span style={{ textTransform: "none", letterSpacing: 0, fontWeight: 600, color: T.inkFaint }}>(optional)</span></>)}<input
     id="creator-tagline"
     value={tagline}
     maxLength={60}
@@ -45431,7 +45627,12 @@ function CreatorSetupScreen({
     data-testid="creator-hub-sell-name"
     onClick={() => onOpenNameMarket({ mode: "sell", handle: savedAs.handle })}
     style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "13px 14px", border: "none", cursor: "pointer", fontFamily: "inherit", textAlign: "left", background: "none", borderTop: `1px solid ${T.line}` }}
-  ><span style={{ width: 36, height: 36, borderRadius: 11, background: T.surfaceAlt, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontWeight: 900, color: T.accent }}>₹</span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>Sell this name</span><span style={{ display: "block", fontSize: 11.5, color: T.inkSoft, fontWeight: 600, marginTop: 2 }}>{`${savedAs.handle} · a price or open to offers, and the offers`}</span></span><ChevronRight9 size={16} color={T.inkFaint} /></button> : null}</div> : null}{(stepError || error) && <div
+  ><span style={{ width: 36, height: 36, borderRadius: 11, background: T.surfaceAlt, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontWeight: 900, color: T.accent }}>₹</span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>Sell this name</span><span style={{ display: "block", fontSize: 11.5, color: T.inkSoft, fontWeight: 600, marginTop: 2 }}>{`${savedAs.handle} · a price or open to offers, and the offers`}</span></span><ChevronRight9 size={16} color={T.inkFaint} /></button> : null}{onOpenNameMarket ? <button
+    type="button"
+    data-testid="creator-hub-name-claims"
+    onClick={() => onOpenNameMarket({ mode: "claims" })}
+    style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "13px 14px", border: "none", cursor: "pointer", fontFamily: "inherit", textAlign: "left", background: "none", borderTop: `1px solid ${T.line}` }}
+  ><span style={{ width: 36, height: 36, borderRadius: 11, background: T.surfaceAlt, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><ClaimShield size={17} color={T.accent} /></span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>Name claims</span><span style={{ display: "block", fontSize: 11.5, color: T.inkSoft, fontWeight: 600, marginTop: 2 }}>When a brand says a name is theirs, and what GLOOBAL decided</span></span><ChevronRight9 size={16} color={T.inkFaint} /></button> : null}</div> : null}{(stepError || error) && <div
     role="alert"
     style={{
       marginTop: 16,
@@ -46627,6 +46828,159 @@ function NameMarketScreen({ start, ccyCode = "INR", lens, shopSymbol, shops, onC
         sale" and being refused looked like the button doing nothing. */}
     {error ? <div role="alert" data-testid="name-error" style={{ flexShrink: 0, margin: "8px 18px 0", borderRadius: 12, padding: "10px 12px", background: T.negativeSoft, color: T.negative, fontSize: 12.5, fontWeight: 700 }}>{error}</div> : null}
     {footer ? <div style={{ flexShrink: 0, padding: "10px 18px calc(14px + env(safe-area-inset-bottom, 0px))" }}>{footer}</div> : null}
+  </div>;
+}
+
+
+// frontend/features/creator/nameClaims.jsx
+
+// ── "THIS NAME IS OURS" (28 Nov) ─────────────────────────────────────────
+// A brand whose name somebody else holds asks GLOOBAL for it. The holder is
+// told and answers once; a person at GLOOBAL decides, with a reason; the
+// name moves and the other shop keeps everything else under the new name it
+// picks. The rules are the server's (server/lib/nameClaims.js). Three views
+// of one screen: "claim" (the form), "claims" (mine, either side), "desk"
+// (GLOOBAL's reviewers).
+
+var NAME_CLAIM_STATUS = {
+  open: ["GLOOBAL is looking", "wait"],
+  accepted: ["Going to the brand", "yes"],
+  moved: ["Moved", "yes"],
+  refused: ["Not moved", "no"],
+  withdrawn: ["Withdrawn", "no"],
+};
+function nameClaimDate(at) {
+  return at ? new Date(at).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "";
+}
+
+// Under a taken name: the way in for a brand.
+function NameClaimLink({ handle, onOpen }) {
+  return <button type="button" data-testid="name-claim-open" onClick={() => onOpen({ mode: "claim", handle })} className="v2-tap" style={{ marginTop: 10, width: "100%", display: "flex", alignItems: "center", gap: 10, border: `1px solid ${T.line}`, borderRadius: 14, padding: "11px 12px", background: T.surface, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}><ClaimShield size={18} color={T.accent} style={{ flexShrink: 0 }} /><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 13, color: T.ink }}>Is this your brand's name?</b><span style={{ fontSize: 11.5, fontWeight: 600, color: T.inkSoft }}>Tell GLOOBAL, and it can come back to you.</span></span></button>;
+}
+
+function NameClaimChip({ status }) {
+  const [label, tone] = NAME_CLAIM_STATUS[status] || [status, "wait"];
+  const c = tone === "yes" ? [T.positiveSoft, T.positive] : tone === "no" ? [T.surfaceAlt, T.inkSoft] : [T.accentSoft, T.accent];
+  return <span data-testid="name-claim-status" data-status={status} style={{ fontSize: 10.5, fontWeight: 900, borderRadius: 999, padding: "3px 9px", background: c[0], color: c[1], whiteSpace: "nowrap" }}>{label}</span>;
+}
+
+function NameClaimScreen({ start, onClose, onToast }) {
+  const [view, setView] = useState115(start.mode === "desk" ? "desk" : start.mode === "claims" ? "claims" : "claim");
+  const [list, setList] = useState115(null);
+  const [noticeDays, setNoticeDays] = useState115(7);
+  const [form, setForm] = useState115({ brand: "", proof: "", registration: "" });
+  const [drafts, setDrafts] = useState115({});
+  const [busy, setBusy] = useState115(false);
+  const [error, setError] = useState115("");
+  const [sent, setSent] = useState115(false);
+  const handle = start.handle || "";
+  const requestClose = useBackClose(true, onClose);
+
+  const load = async () => {
+    try {
+      if (view === "desk") { const r = await GloobalApi.reviewNameClaims(); setList((r && r.claims) || []); }
+      if (view === "claims") { const r = await GloobalApi.nameClaims(); setList((r && r.claims) || []); if (r && r.noticeDays) setNoticeDays(r.noticeDays); }
+    } catch (e) { setError((e && e.message) || "Couldn't load that."); setList([]); }
+  };
+  useEffect115(() => { setList(null); setError(""); if (view !== "claim") load(); }, [view]);
+  const run = async (fn, saidWhenDone) => { setBusy(true); setError(""); try { await fn(); if (saidWhenDone && onToast) onToast(saidWhenDone); } catch (e) { const why = (e && e.message) || "Couldn't do that just now."; setError(why); if (onToast) onToast(why); } finally { setBusy(false); } };
+  const draft = (id, key) => (drafts[id] && drafts[id][key]) || "";
+  const setDraft = (id, key, v) => setDrafts((d) => ({ ...d, [id]: { ...(d[id] || {}), [key]: v } }));
+
+  const card = { borderRadius: 18, background: T.surface, boxShadow: T.shadowCard, padding: 14 };
+  const label = { display: "block", fontSize: 12, fontWeight: 800, color: T.inkSoft, margin: "12px 2px 6px" };
+  const field = { width: "100%", boxSizing: "border-box", border: `1px solid ${T.line}`, borderRadius: 14, padding: "12px 13px", fontFamily: "inherit", fontSize: 14, fontWeight: 600, color: T.ink, background: T.surface, outline: "none" };
+  const primary = (off) => ({ border: "none", borderRadius: 14, padding: "13px 16px", fontFamily: "inherit", fontWeight: 900, fontSize: 14, cursor: off ? "default" : "pointer", background: T.gradButton, color: "#fff", opacity: off ? 0.5 : 1 });
+  const quiet = { border: `1px solid ${T.line}`, borderRadius: 14, padding: "12px 16px", fontFamily: "inherit", fontWeight: 800, fontSize: 13.5, cursor: "pointer", background: T.surface, color: T.ink };
+  const said = (who, text) => <div style={{ borderLeft: `3px solid ${T.line}`, paddingLeft: 10, marginTop: 8 }}><div style={{ fontSize: 10.5, fontWeight: 900, letterSpacing: 0.4, textTransform: "uppercase", color: T.inkFaint }}>{who}</div><div style={{ fontSize: 13, fontWeight: 600, color: T.ink, lineHeight: 1.45, marginTop: 2 }}>{text}</div></div>;
+  const point = (text) => <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><ClaimTick size={15} color={T.positive} style={{ flexShrink: 0, marginTop: 2 }} /><span style={{ fontSize: 12.5, fontWeight: 600, color: T.inkSoft, lineHeight: 1.45 }}>{text}</span></div>;
+
+  const canSend = form.brand.trim().length >= 2 && form.proof.trim().length >= 20;
+  const send = () => run(async () => { await GloobalApi.claimName(handle, form); setSent(true); });
+
+  let body = null;
+  if (view === "claim") {
+    body = sent ? <div data-testid="name-claim-sent" style={{ ...card, textAlign: "center", padding: "26px 18px" }}>
+      <span style={{ width: 56, height: 56, borderRadius: "50%", background: T.positiveSoft, display: "inline-flex", alignItems: "center", justifyContent: "center" }}><ClaimTick size={26} color={T.positive} /></span>
+      <div style={{ fontFamily: T.fontDisplay, fontSize: 19, fontWeight: 800, color: T.ink, marginTop: 12 }}>GLOOBAL has it</div>
+      <div style={{ fontSize: 13, fontWeight: 600, color: T.inkSoft, lineHeight: 1.5, marginTop: 6 }}>The shop holding <b style={{ color: T.ink }}>{handle}</b> has been told and can answer once. Then a person at GLOOBAL decides, and tells you why.</div>
+      <button type="button" data-testid="name-claim-see-mine" onClick={() => setView("claims")} className="v2-tap" style={{ ...quiet, marginTop: 16 }}>See my claims</button>
+    </div> : <>
+      <div style={card}>
+        <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: 0.5, textTransform: "uppercase", color: T.inkFaint }}>The name</div>
+        <div data-testid="name-claim-handle" style={{ fontFamily: T.fontDisplay, fontSize: 22, fontWeight: 800, color: T.ink, marginTop: 2 }}>{handle}</div>
+        <span style={label}>Whose name is it?</span>
+        <input data-testid="name-claim-brand" aria-label="Brand or business" value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value.slice(0, 80) })} placeholder="Your brand or business" style={field} />
+        <span style={label}>How is it yours?</span>
+        <textarea data-testid="name-claim-proof" aria-label="How the name is yours" value={form.proof} onChange={(e) => setForm({ ...form, proof: e.target.value.slice(0, 600) })} rows={4} placeholder="Since when you have used it, where it is registered, where people know it from." style={{ ...field, resize: "none", lineHeight: 1.45 }} />
+        <span style={label}>Registration or trademark number <span style={{ fontWeight: 600, color: T.inkFaint }}>· if you have one</span></span>
+        <input data-testid="name-claim-registration" aria-label="Registration or trademark number" value={form.registration} onChange={(e) => setForm({ ...form, registration: e.target.value.slice(0, 80) })} placeholder="Optional" style={field} />
+      </div>
+      <div style={{ ...card, display: "flex", flexDirection: "column", gap: 8 }}>
+        {point("The shop holding the name is told, and can answer once.")}
+        {point("A person at GLOOBAL decides, and writes the reason for both of you.")}
+        {point("If it is yours, the name moves to your shop. The other shop picks a new name and keeps its items, reviews and money.")}
+      </div>
+      <button type="button" data-testid="name-claim-send" disabled={!canSend || busy} onClick={send} className="v2-tap" style={primary(!canSend || busy)}>{busy ? "Sending…" : "Send to GLOOBAL"}</button>
+    </>;
+  } else if (list === null) {
+    body = <div style={{ ...card, fontSize: 13, color: T.inkSoft }}>Loading…</div>;
+  } else if (!list.length) {
+    body = <div data-testid="name-claims-empty" style={{ ...card, fontSize: 13, fontWeight: 600, color: T.inkSoft, lineHeight: 1.5 }}>{view === "desk" ? "No name claims are waiting." : "No claims. If a brand ever says a name of yours is theirs, it shows here, and you can answer."}</div>;
+  } else if (view === "claims") {
+    body = list.map((c) => <div key={c.id} data-testid="name-claim-row" data-role={c.role} style={card}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}><b style={{ flex: 1, minWidth: 0, fontSize: 16, color: T.ink, fontFamily: T.fontDisplay }}>{c.handle}</b><NameClaimChip status={c.status} /></div>
+      <div style={{ fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 3 }}>{c.role === "holder" ? `${c.brand} says this name is theirs` : `You asked for it for ${c.brand}`} · {nameClaimDate(c.createdAt)}</div>
+      {c.role === "holder" ? said(`${c.brand} says`, `${c.proof}${c.registration ? ` (Registration ${c.registration})` : ""}`) : null}
+      {c.holderReply ? said(c.role === "holder" ? "You said" : `${c.holderName || "The holder"} said`, c.holderReply) : null}
+      {c.reason ? said("GLOOBAL's reason", c.reason) : null}
+      {c.canReply ? <>
+        <span style={label}>Your side, once</span>
+        <textarea data-testid="name-claim-reply" aria-label="Your side" value={draft(c.id, "reply")} onChange={(e) => setDraft(c.id, "reply", e.target.value.slice(0, 600))} rows={3} placeholder="Why the name is yours: how long you have traded under it, what your shop is." style={{ ...field, resize: "none", lineHeight: 1.45 }} />
+        <button type="button" data-testid="name-claim-reply-send" disabled={busy || draft(c.id, "reply").trim().length < 5} onClick={() => run(async () => { await GloobalApi.replyNameClaim(c.id, draft(c.id, "reply")); await load(); }, "GLOOBAL has your side")} className="v2-tap" style={{ ...primary(busy || draft(c.id, "reply").trim().length < 5), marginTop: 10, width: "100%" }}>Tell GLOOBAL</button>
+      </> : null}
+      {c.mustPick ? <div data-testid="name-claim-pick" style={{ marginTop: 12, borderRadius: 14, padding: 12, background: T.accentSoft }}>
+        <div style={{ fontSize: 13, fontWeight: 800, color: T.ink }}>Pick your shop's new name</div>
+        <div style={{ fontSize: 12, fontWeight: 600, color: T.inkSoft, lineHeight: 1.45, marginTop: 3 }}>{c.handle} moves when you pick, or on {nameClaimDate(c.moveAt)}. Your items, reviews and money stay with your shop.</div>
+        <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+          <input data-testid="name-claim-next-first" aria-label="New name, first part" value={draft(c.id, "first")} onChange={(e) => setDraft(c.id, "first", e.target.value.slice(0, 30))} placeholder="name" style={{ ...field, flex: 1, minWidth: 0 }} />
+          <input data-testid="name-claim-next-last" aria-label="New name, second part" value={draft(c.id, "last")} onChange={(e) => setDraft(c.id, "last", e.target.value.slice(0, 30))} placeholder="optional" style={{ ...field, flex: 1, minWidth: 0 }} />
+        </div>
+        <button type="button" data-testid="name-claim-next-send" disabled={busy || draft(c.id, "first").trim().length < 2} onClick={() => run(async () => { await GloobalApi.nextNameAfterClaim(c.id, { first: draft(c.id, "first").trim(), last: draft(c.id, "last").trim() }); await load(); }, "Your shop has its new name")} className="v2-tap" style={{ ...primary(busy || draft(c.id, "first").trim().length < 2), marginTop: 10, width: "100%" }}>Take this name</button>
+      </div> : null}
+      {c.status === "accepted" && c.role === "claimant" ? <div style={{ fontSize: 12, fontWeight: 700, color: T.positive, marginTop: 10 }}>The name moves when its holder picks a new one, or on {nameClaimDate(c.moveAt)}.</div> : null}
+      {c.status === "moved" ? <div data-testid="name-claim-moved" style={{ fontSize: 12, fontWeight: 700, color: T.inkSoft, marginTop: 10 }}>{c.role === "holder" ? (c.holderNewHandle ? `Your shop is now ${c.holderNewHandle}.` : "Your shop has no name until you pick one.") : `${c.handle} is yours since ${nameClaimDate(c.movedAt)}.`}</div> : null}
+      {c.status === "open" && c.role === "claimant" ? <button type="button" data-testid="name-claim-withdraw" disabled={busy} onClick={() => run(async () => { await GloobalApi.withdrawNameClaim(c.id); await load(); }, "Withdrawn")} className="v2-tap" style={{ ...quiet, marginTop: 12 }}>Withdraw</button> : null}
+    </div>);
+  } else {
+    body = list.map((c) => <div key={c.id} data-testid="name-claim-desk-row" style={card}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}><b style={{ flex: 1, minWidth: 0, fontSize: 17, color: T.ink, fontFamily: T.fontDisplay }}>{c.handle}</b><NameClaimChip status={c.status} /></div>
+      {said(`${c.brand} says`, `${c.proof}${c.registration ? ` (Registration ${c.registration})` : ""}`)}
+      {said(`${c.holderName || "The holder"} says`, c.holderReply || "No answer yet.")}
+      <div data-testid="name-claim-facts" style={{ marginTop: 10, borderRadius: 12, padding: "9px 11px", background: T.surfaceAlt || T.accentSoft, fontSize: 12, fontWeight: 700, color: T.inkSoft, lineHeight: 1.6 }}>
+        <div>Held since {nameClaimDate(c.heldSince) || "unknown"}{c.holderShopSince ? ` · shop opened ${nameClaimDate(c.holderShopSince)}` : ""}</div>
+        <div>{c.holderPaid > 0 ? `The holder paid ${Number(c.holderPaid).toLocaleString()} ${c.holderPaidCurrency} for it` : "The holder picked it; nothing was paid"}</div>
+        <div>{c.history && c.history.length ? `Changed hands ${c.history.length}× · last ${nameClaimDate(c.history[0].at)}${c.history[0].kind === "returned" ? " (returned to a brand)" : ""}` : "Never changed hands"}</div>
+        <div>Asked on {nameClaimDate(c.createdAt)}</div>
+      </div>
+      {c.status === "open" ? <>
+        <span style={label}>The reason · both sides read it, and it goes into the name's history</span>
+        <textarea data-testid="name-claim-reason" aria-label="The reason" value={draft(c.id, "reason")} onChange={(e) => setDraft(c.id, "reason", e.target.value.slice(0, 300))} rows={2} placeholder="Why the name moves, or why it stays." style={{ ...field, resize: "none", lineHeight: 1.45 }} />
+        <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+          <button type="button" data-testid="name-claim-refuse" disabled={busy || draft(c.id, "reason").trim().length < 10} onClick={() => run(async () => { await GloobalApi.decideNameClaim(c.id, { accept: false, reason: draft(c.id, "reason") }); await load(); }, "The name stays")} className="v2-tap" style={{ ...quiet, flex: 1, opacity: busy || draft(c.id, "reason").trim().length < 10 ? 0.5 : 1 }}>Leave it</button>
+          <button type="button" data-testid="name-claim-accept" disabled={busy || draft(c.id, "reason").trim().length < 10} onClick={() => run(async () => { await GloobalApi.decideNameClaim(c.id, { accept: true, reason: draft(c.id, "reason") }); await load(); }, "The holder has been given notice")} className="v2-tap" style={{ ...primary(busy || draft(c.id, "reason").trim().length < 10), flex: 1.4 }}>Give it to {c.brand}</button>
+        </div>
+      </> : <>{said("GLOOBAL's reason", c.reason)}<div style={{ fontSize: 12, fontWeight: 700, color: T.positive, marginTop: 10 }}>Moves when the holder picks a new name, or on {nameClaimDate(c.moveAt)}.</div></>}
+    </div>);
+  }
+
+  return <div data-testid="name-claims" data-view={view} style={{ position: "fixed", inset: 0, zIndex: 445, background: T.bg, display: "flex", flexDirection: "column" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 12, flexShrink: 0, padding: "calc(16px + env(safe-area-inset-top, 0px)) 18px 10px" }}><NavBackButton onClick={requestClose} /><span style={{ flex: 1, minWidth: 0, fontSize: 17, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>{view === "claim" ? "This name is ours" : "Name claims"}</span></div>
+    {error ? <div role="alert" data-testid="name-claim-error" style={{ flexShrink: 0, margin: "0 18px 8px", borderRadius: 12, padding: "10px 12px", background: "rgba(220,38,38,0.08)", color: T.negative, fontSize: 12.5, fontWeight: 700 }}>{error}</div> : null}
+    <div style={{ flex: 1, minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch", padding: "4px 18px calc(28px + env(safe-area-inset-bottom, 0px))" }}><div style={{ maxWidth: 480, margin: "0 auto", display: "flex", flexDirection: "column", gap: 12 }}>
+      {view !== "claim" && view !== "desk" ? <div style={{ fontSize: 12.5, fontWeight: 600, color: T.inkSoft, lineHeight: 1.5 }}>A name that belongs to a known brand can go back to it. A person at GLOOBAL decides, and always says why. An accepted claim gives {noticeDays} days to pick a new name.</div> : null}
+      {body}
+    </div></div>
   </div>;
 }
 
@@ -55350,6 +55704,7 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
   // me on: a map needs a "here".
   const [asMap, setAsMap] = useState62(false);
   const [radius, setRadius] = useState62(BAZAAR_DEFAULT_RADIUS);
+  const [nearByMap, setNearByMap] = useState62(false);
   // A place searched for on the map (+ More), when "here" isn't where the phone is.
   const [hereName, setHereName] = useState62("");
   const [here, setHere] = useState62(null);
@@ -55563,13 +55918,26 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
   const pickRadius = async (km) => {
     if (!km) { setNearOn(false); setAsMap(false); if (hereName) { setHere(null); setHereName(""); } if (sort === "near") setSort("paid"); return; }
     setRadius(km);
+    setNearByMap(false);
     if (!nearOn) await toggleNear();
   };
   // Map needs a "here". Picking it with no distance on asks for location
   // once, at the default distance.
+  // The map needs a circle to draw, so opening it switches Near me on. If
+  // the map did that (the person never chose a distance), leaving the map
+  // switches it back off; otherwise the list stays cut to a circle nobody
+  // asked for. A distance they chose themselves is left alone.
+  const leaveMap = () => {
+    setAsMap(false);
+    if (!nearByMap) return;
+    setNearByMap(false);
+    setNearOn(false);
+    if (hereName) { setHere(null); setHereName(""); }
+    if (sort === "near") setSort("paid");
+  };
   const pickMap = async (on) => {
-    if (!on) { setAsMap(false); return; }
-    if (!(nearOn && here)) await toggleNear();
+    if (!on) { leaveMap(); return; }
+    if (!(nearOn && here)) { setNearByMap(true); await toggleNear(); }
     setAsMap(true);
   };
 
@@ -55709,20 +56077,20 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
     display: "flex", alignItems: "center", justifyContent: "space-between", margin: "2px 2px 8px"
   }}><span style={{
     fontSize: 11, fontWeight: 800, color: T.inkSoft, textTransform: "uppercase", letterSpacing: 0.4
-  }}>{heading}{shops ? <span style={{ color: T.inkFaint }}>{` · ${shown.length}`}</span> : null}</span>{busy ? <Loader7 size={13} color={T.inkFaint} style={{ animation: "spin 0.9s linear infinite" }} /> : null}</div>
+  }}>{heading}{shops && shown.length ? <span style={{ color: T.inkFaint }}>{` · ${shown.length}`}</span> : null}</span>{busy ? <Loader7 size={13} color={T.inkFaint} style={{ animation: "spin 0.9s linear infinite" }} /> : null}</div>
   {fallback ? <div data-bazaar-nomatch="" role="status" style={{
     display: "flex", alignItems: "center", gap: 10, margin: "0 0 10px", padding: "10px 12px", borderRadius: 14,
     background: T.accentSoft, color: T.ink
   }}><BzSearchOff size={16} color={T.accent} style={{ flexShrink: 0 }} /><span style={{ minWidth: 0, fontSize: 12.5, fontWeight: 700, lineHeight: 1.4 }}>No shop called “{String(query).replace(/\./g, " ").trim()}” yet. Here's what's on <GloobalWordmark />.</span></div> : null}
-  {mapOn ? <BazaarMap center={here} placeName={hereName} radiusKm={radius} shops={shown} query={query} onRadius={(km) => setRadius(km)} onPlace={(p) => { setHere({ lat: p.lat, lng: p.lng }); setHereName(p.name); setNearOn(true); }} onBackToList={() => setAsMap(false)} onOpen={openShop} onPay={(s) => { const next = bazaarRecentAdd(recent, { query, shop: s }); setRecent(next); bazaarRecentSave(ownerKey, next); if (onOpen) onOpen(s, { pay: true }); }} onToast={onToast} /> : null}{mapOn ? null : <div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, overflow: "hidden" }}>{
+  {mapOn ? <BazaarMap center={here} placeName={hereName} radiusKm={radius} shops={shown} query={query} onRadius={(km) => setRadius(km)} onPlace={(p) => { setHere({ lat: p.lat, lng: p.lng }); setHereName(p.name); setNearOn(true); }} onBackToList={leaveMap} onOpen={openShop} onPay={(s) => { const next = bazaarRecentAdd(recent, { query, shop: s }); setRecent(next); bazaarRecentSave(ownerKey, next); if (onOpen) onOpen(s, { pay: true }); }} onToast={onToast} /> : null}{mapOn ? null : <div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, overflow: "hidden" }}>{
     shops === null
       ? <div style={{ padding: "20px 16px", textAlign: "center", fontSize: 12.5, color: T.inkFaint }}>Loading shops…</div>
       : failed && shown.length === 0
         ? <div style={{ padding: "20px 16px", textAlign: "center", fontSize: 12.5, color: T.inkFaint }}>Couldn't load shops just now.</div>
         : shown.length === 0
-          ? <div style={{ padding: "20px 16px", textAlign: "center" }}><div style={{ fontSize: 13, fontWeight: 700, color: T.ink }}>{near ? "No shops in this circle yet" : "No shops found"}</div><div style={{
+          ? <div style={{ padding: "20px 16px", textAlign: "center" }}><div style={{ fontSize: 13, fontWeight: 700, color: T.ink }}>{near ? "No shops in this circle yet" : !query && !activeCount ? "No shops here yet" : "No shops found"}</div><div style={{
             fontSize: 11.5, color: T.inkFaint, marginTop: 3, lineHeight: 1.45
-          }}>{near ? "Try a bigger distance. Only shops that show their address appear in Near me." : activeCount ? "Try removing a filter." : "Try fewer letters, or another category."}</div></div>
+          }}>{near ? "Try a bigger distance. Only shops that show their address appear in Near me." : activeCount ? "Try removing a filter." : !query ? "Shops show here as they join GLOOBAL." : "Try fewer letters, or another category."}</div></div>
           : shown.map((s, i) => {
             // ── ONE LINE PER SHOP (0184) ───────────────────────────────
             // The list leads to the shop's page; the page informs. So a
@@ -56862,7 +57230,7 @@ function CreatorFinder({
     id="creator-finder-first"
     value={first}
     onChange={(e) => setFirst(e.target.value)}
-    placeholder="First name"
+    placeholder="Shop name"
     autoComplete="off"
     // While Gloobal's own board is up, the phone's must not also open:
     // two keyboards stacked leaves about an inch of screen. inputMode
@@ -56880,7 +57248,7 @@ function CreatorFinder({
     id="creator-finder-last"
     value={last}
     onChange={(e) => setLast(e.target.value)}
-    placeholder="Last name"
+    placeholder="second word"
     autoComplete="off"
     inputMode={kbField ? "none" : undefined}
     onFocus={() => { if (kbField) setKbField("last"); }}
@@ -59875,7 +60243,6 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
   const [selectedMember, setSelectedMember] = useState14(null);
   const requestCloseSelectedMember = useBackClose(!!selectedMember, () => setSelectedMember(null));
   const [showHowItWorks, setShowHowItWorks] = useState14(false);
-  const requestCloseHowItWorks = useBackClose(showHowItWorks, () => setShowHowItWorks(false));
   const [profileDetail, setProfileDetail] = useState14(null);
   // The live photo check (features/identity/liveFaceCheck.jsx) for a new
   // profile photo, and a different-face change still waiting its 24 hours.
@@ -62770,8 +63137,8 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       setMoreQuery(text.slice(0, dot));
       setMoreQueryLast(text.slice(dot + 1));
     }}
-    placeholder="First name"
-    aria-label="First name"
+    placeholder="Shop name"
+    aria-label="Shop name, first word"
     autoCapitalize="none"
     autoCorrect="off"
     spellCheck={false}
@@ -62798,8 +63165,8 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
   }}>.</span><input
     value={moreQueryLast}
     onChange={(e) => setMoreQueryLast(e.target.value)}
-    placeholder="Last name"
-    aria-label="Last name"
+    placeholder="second word"
+    aria-label="Shop name, second word"
     autoCapitalize="none"
     autoCorrect="off"
     spellCheck={false}
@@ -63596,7 +63963,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
         if (s.symbolId !== creatorSymbol) showToast2(`Now working on ${creatorShopName(s)}`);
       });
     }}
-  /></ScreenErrorBoundary>}{nameMarket && <ScreenErrorBoundary name="Creator names" onClose={() => setNameMarket(null)}><NameMarketScreen
+  /></ScreenErrorBoundary>}{nameMarket && (nameMarket.mode === "claim" || nameMarket.mode === "claims") && <ScreenErrorBoundary name="Name claims" onClose={() => setNameMarket(null)}><NameClaimScreen start={nameMarket} onClose={() => setNameMarket(null)} onToast={showToast2} /></ScreenErrorBoundary>}{nameMarket && nameMarket.mode !== "claim" && nameMarket.mode !== "claims" && <ScreenErrorBoundary name="Creator names" onClose={() => setNameMarket(null)}><NameMarketScreen
     start={nameMarket}
     ccyCode={ccyCode}
     lens={displayLens}
@@ -64791,65 +65158,12 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
   })()}<div style={{ display: "flex", gap: 22, marginTop: 2 }}><div style={{ display: "flex", alignItems: "center", gap: 7 }}><span style={{ width: 9, height: 9, borderRadius: "50%", background: T.accent, flexShrink: 0 }} /><div><div style={{ fontSize: 13, fontWeight: 800, color: T.ink }}><GeuFigure amount={selectedMember.earnedToday} currency={ccyCode} lens={displayLens} size={13} /></div><div style={{ fontSize: 10, color: T.inkFaint, fontWeight: 600 }}>Today</div></div></div><div style={{ display: "flex", alignItems: "center", gap: 7 }}><span style={{ width: 9, height: 9, borderRadius: "50%", background: T.accentSoft, flexShrink: 0 }} /><div><div style={{ fontSize: 13, fontWeight: 800, color: T.ink }}><GeuFigure amount={selectedMember.earned} currency={ccyCode} lens={displayLens} size={13} /></div><div style={{ fontSize: 10, color: T.inkFaint, fontWeight: 600 }}>All-time total</div></div></div></div></div></div>}{
     /* Explains how earning through the referral network works — opened
        from the option that replaced the old "Invite a friend" CTA. */
-  }{showHowItWorks && <div
-    onClick={requestCloseHowItWorks}
-    style={{
-      position: "fixed",
-      inset: 0,
-      zIndex: 400,
-      background: "rgba(20,12,36,0.55)",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      padding: 24
-    }}
-  ><div
-    onClick={(e) => e.stopPropagation()}
-    style={{
-      position: "relative",
-      width: "100%",
-      maxWidth: 340,
-      background: T.surface,
-      borderRadius: T.radiusLg,
-      boxShadow: T.shadowFloat,
-      padding: "28px 24px 24px",
-      display: "flex",
-      flexDirection: "column",
-      gap: 18
-    }}
-  ><button
-    onClick={requestCloseHowItWorks}
-    aria-label="Close"
-    className="v2-tap"
-    style={{
-      position: "absolute",
-      top: 14,
-      right: 14,
-      width: 32,
-      height: 32,
-      borderRadius: "50%",
-      border: "none",
-      background: T.bg,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      cursor: "pointer"
-    }}
-  ><X3 size={16} color={T.inkFaint} /></button><div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, textAlign: "center" }}><div style={{ width: 52, height: 52, borderRadius: "50%", background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center" }}><Users23 size={24} color={T.accent} /></div><span style={{ fontSize: 16, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>
-                How your network works
-              </span></div><div style={{ display: "flex", flexDirection: "column", gap: 16 }}><div style={{ display: "flex", gap: 12 }}><div style={{ width: 34, height: 34, borderRadius: 10, background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Share22 size={16} color={T.accent} /></div><div><div style={{ fontSize: 13, fontWeight: 700, color: T.ink }}>Share your link</div><div style={{ fontSize: 12, color: T.inkFaint, lineHeight: 1.4, marginTop: 2 }}>
-                    Your <GloobalWordmark suffix=" ID" /> doubles as your invite link. Send it to friends and family.
-                  </div></div></div><div style={{ display: "flex", gap: 12 }}><div style={{ width: 34, height: 34, borderRadius: 10, background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Users23 size={16} color={T.accent} /></div><div><div style={{ fontSize: 13, fontWeight: 700, color: T.ink }}>They join your network</div><div style={{ fontSize: 12, color: T.inkFaint, lineHeight: 1.4, marginTop: 2 }}>
-                    When they sign up with your ID they show up here, and you get a notification. The dot turns green once they pay.
-                  </div></div></div><div style={{ display: "flex", gap: 12 }}><div style={{ width: 34, height: 34, borderRadius: 10, background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Gift size={16} color={T.accent} /></div><div><div style={{ fontSize: 13, fontWeight: 700, color: T.ink }}>You earn three levels deep</div><div style={{ fontSize: 12, color: T.inkFaint, lineHeight: 1.4, marginTop: 2 }}>
-                    When someone you invited earns a Creator Share, GLOOBAL gives you 1% of it — 0.5% from the people they invite, and 0.25% one level further. Nothing is taken from them. Settle it to your bank whenever you like.
-                  </div></div></div></div><button
-    onClick={requestCloseHowItWorks}
-    className="v2-tap"
-    style={{ border: "none", background: T.gradButton, borderRadius: T.radiusMd, padding: "13px 0", color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer", boxShadow: `0 8px 20px rgba(${T.accentRgb},0.32)` }}
-  >
-              Got it
-            </button></div></div>}{
+  }{
+    /* How the network works (27 Nov): the same pictures as "How inviting
+       works" at sign-up, the four-person line with what each one gets, a
+       person or a business paying. On the Creator side it opens on the
+       business example. The sheet handles the phone's Back itself. */
+  }<ReferralHelpSheet open={showHowItWorks} onClose={() => setShowHowItWorks(false)} context="network" startOn={shareRole === "merchant" ? "business" : "person"} />{
     /* The receipt behind a tapped row — Home's Recent Activity, the
        Receive sheet's Recent, and Gloobal Bank's Recent Transactions all
        open this one. Last in the tree and zIndex 500 inside the modal
@@ -68177,6 +68491,8 @@ function ProjectReviewDesk({ onClose, onPayMilestone, onToast }) {
   const [data, setData] = useState100(null);
   const [open, setOpen] = useState100(null);
   const [error, setError] = useState100(null);
+  // (28 Nov) "This name is ours": the same reviewers decide name claims.
+  const [nameClaims, setNameClaims] = useState100(false);
   const load = async () => {
     try {
       setData(await GloobalApi.reviewQueue(tab));
@@ -68187,7 +68503,7 @@ function ProjectReviewDesk({ onClose, onPayMilestone, onToast }) {
   };
   useEffect97(() => { load(); }, [tab]);
   const counts = (data && data.counts) || {};
-  return <div data-testid="project-review-desk" style={{ position: "fixed", inset: 0, zIndex: 360, background: T.bg, display: "flex", flexDirection: "column" }}><div style={{ display: "flex", alignItems: "center", gap: 12, padding: "calc(18px + env(safe-area-inset-top, 0px)) 18px 10px" }}><NavBackButton onClick={open ? () => { setOpen(null); load(); } : onClose} /><span style={{ fontSize: 16, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>{open ? "Review" : "GLOOBAL review desk"}</span></div>{open ? <ProjectReviewItem item={open} onPayMilestone={onPayMilestone} onToast={onToast} onChanged={(next) => setOpen(next)} /> : <><div style={{ display: "flex", gap: 6, overflowX: "auto", padding: "0 18px 10px", flexShrink: 0 }}>{PROJECT_DESK_TABS.map(([k, label]) => <button key={k || "todo"} type="button" onClick={() => setTab(k)} style={{ flexShrink: 0, height: 32, padding: "0 12px", borderRadius: 999, border: `1px solid ${tab === k ? T.accent : T.line}`, background: tab === k ? `${T.accent}14` : T.surface, color: tab === k ? T.accent : T.inkSoft, fontSize: 12.5, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>{label}{k && counts[k] ? ` ${counts[k]}` : ""}</button>)}</div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "4px 18px 30px", display: "flex", flexDirection: "column", gap: 10 }}>{error ? <div style={{ ...projectSmall, color: T.negative }}>{error}</div> : null}{data && !data.projects.length ? <div style={{ ...projectSmall, textAlign: "center", padding: 30 }}>Nothing here.</div> : null}{data && data.projects.map((p) => <button key={p.id} type="button" data-testid="desk-row" onClick={() => setOpen(p)} style={{ ...projectCard(), border: "none", textAlign: "left", cursor: "pointer", fontFamily: "inherit", display: "flex", gap: 10, alignItems: "center" }}><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", ...projectTitle }}>{p.title}</span><span style={{ display: "block", ...projectSmall }}>{`${p.category}${p.countryIso ? ` · ${p.countryIso}` : ""}${p.goal ? ` · asks ${projectMoney(p.goal.minor, p.goal.currency)}` : ""}`}</span><span style={{ display: "block", marginTop: 6 }}><ProjectStatusChip review={p.review} small /></span></span><RevChevron size={17} color={T.inkFaint} /></button>)}</div></>}</div>;
+  return <div data-testid="project-review-desk" style={{ position: "fixed", inset: 0, zIndex: 360, background: T.bg, display: "flex", flexDirection: "column" }}><div style={{ display: "flex", alignItems: "center", gap: 12, padding: "calc(18px + env(safe-area-inset-top, 0px)) 18px 10px" }}><NavBackButton onClick={open ? () => { setOpen(null); load(); } : onClose} /><span style={{ fontSize: 16, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>{open ? "Review" : "GLOOBAL review desk"}</span></div>{open ? <ProjectReviewItem item={open} onPayMilestone={onPayMilestone} onToast={onToast} onChanged={(next) => setOpen(next)} /> : <><button type="button" data-testid="desk-name-claims" onClick={() => setNameClaims(true)} className="v2-tap" style={{ flexShrink: 0, margin: "0 18px 10px", display: "flex", alignItems: "center", gap: 10, border: `1px solid ${T.line}`, borderRadius: 14, padding: "10px 12px", background: T.surface, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}><RevShield size={17} color={T.accent} /><span style={{ flex: 1, fontSize: 13, fontWeight: 800, color: T.ink }}>Name claims</span><RevChevron size={15} color={T.inkFaint} /></button><div style={{ display: "flex", gap: 6, overflowX: "auto", padding: "0 18px 10px", flexShrink: 0 }}>{PROJECT_DESK_TABS.map(([k, label]) => <button key={k || "todo"} type="button" onClick={() => setTab(k)} style={{ flexShrink: 0, height: 32, padding: "0 12px", borderRadius: 999, border: `1px solid ${tab === k ? T.accent : T.line}`, background: tab === k ? `${T.accent}14` : T.surface, color: tab === k ? T.accent : T.inkSoft, fontSize: 12.5, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>{label}{k && counts[k] ? ` ${counts[k]}` : ""}</button>)}</div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "4px 18px 30px", display: "flex", flexDirection: "column", gap: 10 }}>{error ? <div style={{ ...projectSmall, color: T.negative }}>{error}</div> : null}{data && !data.projects.length ? <div style={{ ...projectSmall, textAlign: "center", padding: 30 }}>Nothing here.</div> : null}{data && data.projects.map((p) => <button key={p.id} type="button" data-testid="desk-row" onClick={() => setOpen(p)} style={{ ...projectCard(), border: "none", textAlign: "left", cursor: "pointer", fontFamily: "inherit", display: "flex", gap: 10, alignItems: "center" }}><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", ...projectTitle }}>{p.title}</span><span style={{ display: "block", ...projectSmall }}>{`${p.category}${p.countryIso ? ` · ${p.countryIso}` : ""}${p.goal ? ` · asks ${projectMoney(p.goal.minor, p.goal.currency)}` : ""}`}</span><span style={{ display: "block", marginTop: 6 }}><ProjectStatusChip review={p.review} small /></span></span><RevChevron size={17} color={T.inkFaint} /></button>)}</div></>}{nameClaims ? <NameClaimScreen start={{ mode: "desk" }} onClose={() => setNameClaims(false)} onToast={onToast} /> : null}</div>;
 }
 
 function ProjectReviewItem({ item, onPayMilestone, onToast, onChanged }) {
@@ -84591,19 +84907,44 @@ function HellooWaHistoryScreen({ chatId, person, onBack, onRemoved }) {
 //   - the phone's own share sheet (Android, Helloo installed): the
 //     manifest's share_target posts to /share-in, src/sw.js keeps the
 //     text and the picture in a cache and opens "/?share=in";
-//   - GLOOBAL's own "Helloo" button: "/?sharetext=…" with the words only.
+//   - GLOOBAL's own "Helloo" button: "/?sharetext=…&shareqr=…", the words
+//     and which code to draw beside them (hellooShareQrFile).
 // Then: "Send to…", your chats; tap one and it is sent there. Private
 // chats are never listed — they make no sign until opened by name.
 // ─────────────────────────────────────────────────────────────────
 
 var HELLOO_SHARE_CACHE = "helloo-share-in";
 
+// GLOOBAL's "Helloo" button cannot hand a picture across in a link, so it
+// says WHICH code goes with the words — shareqr (the pay link), qrstyle
+// (the animal) and qrcolor — and the same picture is drawn here, with the
+// same drawing code GLOOBAL uses. Only a GLOOBAL pay link is ever drawn:
+// a link somebody crafted cannot make Helloo dress another address up as
+// a GLOOBAL code. No picture is not a failure; the words still go.
+function hellooShareQrValue(params) {
+  const value = String((params && params.get("shareqr")) || "").slice(0, 300);
+  const origin = typeof GLOOBAL_PAY_ORIGIN === "string" ? GLOOBAL_PAY_ORIGIN : "";
+  return value && origin && value.indexOf(`${origin}/`) === 0 && !/\s/.test(value) ? value : "";
+}
+async function hellooShareQrFile(params) {
+  try {
+    const value = hellooShareQrValue(params);
+    if (!value || typeof gloobalQrToPngBlob !== "function" || typeof File === "undefined") return null;
+    const style = String(params.get("qrstyle") || "").slice(0, 24);
+    const color = String(params.get("qrcolor") || "").slice(0, 24);
+    const blob = await gloobalQrToPngBlob(value, { animal: /^[a-z0-9_-]+$/i.test(style) ? style : null, discColor: /^#[0-9a-f]{3,8}$/i.test(color) ? color : undefined });
+    return blob ? new File([blob], "gloobal-qr.png", { type: "image/png" }) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 // What came in, read once and then thrown away. { text, file } or null.
 async function hellooReadShareIn() {
   try {
     const url = new URL(window.location.href);
     const typed = url.searchParams.get("sharetext");
-    if (typed) return { text: typed.slice(0, 2000), file: null };
+    if (typed) return { text: typed.slice(0, 2000), file: await hellooShareQrFile(url.searchParams) };
     if (url.searchParams.get("share") !== "in" || typeof caches === "undefined") return null;
     const cache = await caches.open(HELLOO_SHARE_CACHE);
     const meta = await cache.match("/share-in/meta");
