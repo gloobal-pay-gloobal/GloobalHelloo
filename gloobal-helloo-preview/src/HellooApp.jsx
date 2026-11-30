@@ -76904,6 +76904,9 @@ function GloobalId() {
       if (!gloobalCurrentSymbolId()) return;
       pushSyncedForRef.current = "";
       gloobalPushSyncOnStart().then((r) => setPushState(r && r.ok ? "ok" : (r && r.reason) || ""));
+      // (30 Nov) And the icon's number: whatever arrived while the app was
+      // in the background is counted the moment it comes back to the front.
+      GloobalApi.getUnreadNotificationCount().then(gloobalPushSetAppBadge).catch(() => {});
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
@@ -85941,6 +85944,8 @@ var hellooApi = {
   startCall: (to, video, face, paid) => hellooHttp.post("/api/helloo/calls", Object.assign({ to, video: Boolean(video) }, face ? { face } : {}, paid || {})),
   calls: () => hellooHttp.get("/api/helloo/calls"),
   activeCall: () => hellooHttp.get("/api/helloo/calls/active"),
+  // "I have looked at my calls": the missed ones stop counting on the icon.
+  callsSeen: () => hellooHttp.post("/api/helloo/calls/seen", {}),
   callAction: (id, action) => hellooHttp.post(`/api/helloo/calls/${encodeURIComponent(id)}/${action}`, {}),
   // Groups and announcement groups (server lib/hellooGroups.js). People
   // who know you are added; anyone else is invited.
@@ -86662,6 +86667,30 @@ function hellooTone(kind) {
     // For a check: is the sound engine actually playing?
     playing() { return Boolean(out && hellooAudio.ctx && hellooAudio.ctx.state === "running"); }
   };
+}
+
+// THE NUMBER ON HELLOO'S ICON (30 Nov): unread messages plus missed calls
+// not looked at yet, on the home-screen icon of the installed app. Set by
+// the app while it is open and by the service worker when a push arrives.
+// A phone that does not let an app set it (Android counts the waiting
+// notifications itself) ignores this, which is the correct amount.
+function hellooSetAppBadge(count) {
+  try {
+    const n = Math.max(0, Math.floor(Number(count) || 0));
+    if (typeof navigator === "undefined") return;
+    if (n > 0) navigator.setAppBadge?.(n);
+    else navigator.clearAppBadge?.();
+  } catch (e) { /* never worth a crash */ }
+}
+var HELLOO_CALLS_SEEN_KEY = "helloo.callsSeenAt.v1";
+function hellooCallsSeenLoad() { try { return Number(localStorage.getItem(HELLOO_CALLS_SEEN_KEY)) || 0; } catch (e) { return 0; } }
+function hellooCallsSeenSave(at) { try { localStorage.setItem(HELLOO_CALLS_SEEN_KEY, String(at)); } catch (e) { /* this tab only */ } }
+// Missed calls somebody has not looked at: after they last opened Calls,
+// and a week back at most — the same rule the server counts by.
+function hellooMissedUnseen(calls, seenAt, now = Date.now()) {
+  const since = Math.max(Number(seenAt) || 0, now - 7 * 864e5);
+  // A call they declined themselves is one they saw.
+  return (calls || []).filter((c) => c && c.missed && c.direction === "in" && c.status !== "declined" && new Date(c.at).getTime() > since).length;
 }
 
 
@@ -88220,6 +88249,34 @@ function HellooRoot() {
   const openedOnLatest = useRefH9(false);
   const refreshCalls = useCallbackH9(() => hellooApi.calls().then((r) => setCallLog(r.calls || [])).catch(() => {}), []);
   useEffectH9(() => { if (signedIn) refreshCalls(); }, [signedIn, refreshCalls]);
+  // ── The number on the app's icon (30 Nov) ───────────────────────────────
+  // Unread messages plus missed calls not looked at yet. `iconCount` is
+  // worked out further down, where the chats and calls are in their final
+  // shape; this effect only carries it to the icon when it changes, and
+  // takes it off on signing out. Opening Calls is "I have looked": the
+  // missed ones stop counting, here and on the server.
+  const [callsSeenAt, setCallsSeenAt] = useStateH9(hellooCallsSeenLoad);
+  const iconCount = useRefH9(null);
+  const iconShown = useRefH9(-1);
+  useEffectH9(() => {
+    const n = signedIn ? iconCount.current : 0;
+    if (n === null || n === iconShown.current) return;
+    iconShown.current = n;
+    hellooSetAppBadge(n);
+  });
+  useEffectH9(() => {
+    if (!signedIn || tab !== "calls") return;
+    const at = Date.now();
+    setCallsSeenAt(at); hellooCallsSeenSave(at);
+    hellooApi.callsSeen().catch(() => {});
+  }, [signedIn, tab, callLog ? callLog.length : 0]);
+  // Back to the front: whatever came while the app was hidden is counted.
+  useEffectH9(() => {
+    if (!signedIn) return undefined;
+    const onVisible = () => { if (document.visibilityState === "visible") refreshCalls(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [signedIn, refreshCalls]);
   useEffectH9(() => { if (signedIn) loadInvites(); }, [signedIn, loadInvites]);
   // Open on whatever happened last: a message → Messages, a call → Calls.
   useEffectH9(() => {
@@ -89003,7 +89060,10 @@ function HellooRoot() {
   const unreadOwn = rows.reduce((n, c) => n + (c.private || onCard.has(c.id) ? 0 : (c.unread || 0)), 0);
   const unreadChats = rows.filter((c) => !c.private && !onCard.has(c.id) && c.unread).length;
   const callsAll = (callLog || []).filter((c) => !(c.person && privatePeople.has(c.person.accountId))).map((c) => hellooCallFrom(c, photos));
-  const missedCount = callsAll.filter((c) => c.missed && c.at > new Date(Date.now() - 24 * 3600e3)).length;
+  // Missed calls not looked at yet (it was "any missed call in 24 hours",
+  // which kept the dot on for a day after the person had seen it).
+  const missedCount = hellooMissedUnseen(callsAll, callsSeenAt);
+  iconCount.current = unread + missedCount;
   const banner = loadError
     ? <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, padding: "10px 14px", borderRadius: 16, background: T.surfaceSunk, color: T.inkSoft, fontSize: 12.5, fontWeight: 700 }}><HlRetry size={14} /><span style={{ flex: 1 }}>{loadError}</span><button onClick={refreshChats} style={{ border: "none", background: "none", color: T.accent, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>Retry</button></div>
     : live === "offline" && chatRows !== null ? <div style={{ marginBottom: 10, padding: "8px 14px", borderRadius: 16, background: T.surfaceSunk, color: T.inkSoft, fontSize: 12, fontWeight: 700 }}>Reconnecting… new messages will arrive in a moment</div> : null;
@@ -89179,7 +89239,7 @@ function HellooRoot() {
       return <HellooContactCard p={p} onClose={() => { setSheet(null); setCallCard(null); }} onMessage={(x) => openChatWith(x.accountId, false, true)} onCall={(x) => startCall(x, false)} onVideo={(x) => startCall(x, true)} onShop={(x) => { Promise.resolve(openChatWith(x.accountId)).then(() => openMenu(x)).catch(() => {}); }} shops={(personShops[p.accountId] || []).map((c) => Object.assign({}, hellooPersonFrom(c, photos), { handle: c.handle }))} onOpenShop={(sp) => openChatWith(sp.accountId, true)} onOpen={(x) => openChatWith(x.accountId, true, true)} onSaveName={saveContactName} onSaveToggle={(x) => saveContact(x, !x.saved)} onRemove={known ? (x) => { const name = x.handle || (x.name || "").split(" ")[0]; hellooApi.hideContact(x.accountId, true).then(() => { refreshContacts(); setToast(`${name} is out of your contacts · back if you pay or chat again`); }).catch((err) => setToast(err.message || "Couldn't remove them.")); } : undefined} />;
     })() : null}
     {sheet === "start" && <HellooStartSheet suggested={contacts.slice(0, 8)} onPick={contactPick} onNewGroup={() => startGroup("group")} onNewAnnounce={() => startGroup("announce")} onPad={() => { setDial({ value: "", status: "", match: null }); setSheet("dial"); }} onScan={() => { setSheet(null); setScreen("scan"); }} onContacts={() => { setSheet(null); setContactQuery(""); refreshContacts(); setScreen("contacts"); }} onClose={() => setSheet(null)} />}
-  {tab === "social" && socialView === "explore" ? null : <HellooSideRail social fold={tab === "social" || tab === "earn"} active={tab} onChange={(t) => { setTab(t); setSheet(null); }} badges={{ chats: unread, callsDot: missedCount > 0 }} onBazaar={() => setScreen("bazaar")} onScan={() => setScreen("scan")} plusLabel={tab === "social" ? "New post" : tab === "calls" ? "Dial a GLOOBAL ID" : "New chat or call"} onPlus={tab === "social" ? () => setSocialCompose((n) => n + 1) : tab === "calls" ? () => { setDial({ value: "", status: "", match: null }); setSheet("dial"); } : () => setSheet("start")} />}</div></div>);
+  {tab === "social" && socialView === "explore" ? null : <HellooSideRail social fold={tab === "social" || tab === "earn"} active={tab} onChange={(t) => { setTab(t); setSheet(null); }} badges={{ chats: unread, calls: missedCount }} onBazaar={() => setScreen("bazaar")} onScan={() => setScreen("scan")} plusLabel={tab === "social" ? "New post" : tab === "calls" ? "Dial a GLOOBAL ID" : "New chat or call"} onPlus={tab === "social" ? () => setSocialCompose((n) => n + 1) : tab === "calls" ? () => { setDial({ value: "", status: "", match: null }); setSheet("dial"); } : () => setSheet("start")} />}</div></div>);
 }
 
 export { HellooRoot as default };

@@ -63,7 +63,17 @@ self.addEventListener("push", (event) => {
       ? [{ action: "reply", type: "text", title: "Reply", placeholder: "Reply…" }, { action: "open", title: "Open" }]
       : isCall ? [{ action: "open", title: "Answer" }] : []
   };
-  event.waitUntil(self.registration.showNotification(title, options));
+  // The number on the app's icon (30 Nov): what this account has not seen
+  // yet, counted by the server as it sent this push — so the icon is right
+  // while Helloo is closed. Where the phone does not let an app set it
+  // (Android counts the waiting notifications itself), this does nothing.
+  const badge = typeof data.badge === "number" && isFinite(data.badge) && data.badge >= 0 ? Math.floor(data.badge) : null;
+  let badged = null;
+  try {
+    if (badge !== null && badge > 0 && self.navigator && self.navigator.setAppBadge) badged = self.navigator.setAppBadge(badge).catch(() => {});
+    if (badge === 0 && self.navigator && self.navigator.clearAppBadge) badged = self.navigator.clearAppBadge().catch(() => {});
+  } catch (e) { badged = null; }
+  event.waitUntil(Promise.all([self.registration.showNotification(title, options), badged].filter(Boolean)));
 });
 
 async function hellooOpen(target) {

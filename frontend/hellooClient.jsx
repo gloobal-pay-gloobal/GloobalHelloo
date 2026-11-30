@@ -100,6 +100,8 @@ var hellooApi = {
   startCall: (to, video, face, paid) => hellooHttp.post("/api/helloo/calls", Object.assign({ to, video: Boolean(video) }, face ? { face } : {}, paid || {})),
   calls: () => hellooHttp.get("/api/helloo/calls"),
   activeCall: () => hellooHttp.get("/api/helloo/calls/active"),
+  // "I have looked at my calls": the missed ones stop counting on the icon.
+  callsSeen: () => hellooHttp.post("/api/helloo/calls/seen", {}),
   callAction: (id, action) => hellooHttp.post(`/api/helloo/calls/${encodeURIComponent(id)}/${action}`, {}),
   // Groups and announcement groups (server lib/hellooGroups.js). People
   // who know you are added; anyone else is invited.
@@ -821,4 +823,28 @@ function hellooTone(kind) {
     // For a check: is the sound engine actually playing?
     playing() { return Boolean(out && hellooAudio.ctx && hellooAudio.ctx.state === "running"); }
   };
+}
+
+// THE NUMBER ON HELLOO'S ICON (30 Nov): unread messages plus missed calls
+// not looked at yet, on the home-screen icon of the installed app. Set by
+// the app while it is open and by the service worker when a push arrives.
+// A phone that does not let an app set it (Android counts the waiting
+// notifications itself) ignores this, which is the correct amount.
+function hellooSetAppBadge(count) {
+  try {
+    const n = Math.max(0, Math.floor(Number(count) || 0));
+    if (typeof navigator === "undefined") return;
+    if (n > 0) navigator.setAppBadge?.(n);
+    else navigator.clearAppBadge?.();
+  } catch (e) { /* never worth a crash */ }
+}
+var HELLOO_CALLS_SEEN_KEY = "helloo.callsSeenAt.v1";
+function hellooCallsSeenLoad() { try { return Number(localStorage.getItem(HELLOO_CALLS_SEEN_KEY)) || 0; } catch (e) { return 0; } }
+function hellooCallsSeenSave(at) { try { localStorage.setItem(HELLOO_CALLS_SEEN_KEY, String(at)); } catch (e) { /* this tab only */ } }
+// Missed calls somebody has not looked at: after they last opened Calls,
+// and a week back at most — the same rule the server counts by.
+function hellooMissedUnseen(calls, seenAt, now = Date.now()) {
+  const since = Math.max(Number(seenAt) || 0, now - 7 * 864e5);
+  // A call they declined themselves is one they saw.
+  return (calls || []).filter((c) => c && c.missed && c.direction === "in" && c.status !== "declined" && new Date(c.at).getTime() > since).length;
 }
