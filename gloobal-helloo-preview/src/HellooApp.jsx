@@ -7614,6 +7614,17 @@ var GloobalApi = {
     }
   },
 
+  // Right now: payments in the last second, minute and hour, and when the
+  // last one was. Null when the server does not answer.
+  async getCoverageLive() {
+    try {
+      const result = await gloobalApiClient.get("/api/coverage/live", { timeoutMs: 8000 });
+      return result && result.success ? result : null;
+    } catch (e) {
+      return null;
+    }
+  },
+
   // My impact: this account's own figures, signed in only.
   async getMyImpact(period = "30d", tz = "") {
     try {
@@ -69719,7 +69730,7 @@ function CoverageCard({ children, style, onClick, label }) {
     onClick={onClick}
     aria-label={label}
     className={onClick ? "v2-tap" : undefined}
-    style={{ background: T.surface, borderRadius: 20, boxShadow: T.shadowCard, border: "none", textAlign: "left", width: "100%", fontFamily: "inherit", cursor: onClick ? "pointer" : "default", padding: 0, display: "block", ...style }}
+    style={{ background: T.surface, borderRadius: 20, boxShadow: T.shadowCard, border: "none", textAlign: "left", width: "100%", boxSizing: "border-box", fontFamily: "inherit", cursor: onClick ? "pointer" : "default", padding: 0, display: "block", ...style }}
   >{children}</Tag>;
 }
 function CoverageSection({ title, action, onAction }) {
@@ -69792,6 +69803,48 @@ function ImpactRing({ parts, paid, payments, currency, own = null, size = 184, t
       <span style={{ fontSize: 11.5, fontWeight: 700, color: T.inkFaint, lineHeight: 1.25, whiteSpace: "nowrap" }}>{`${impactCount(n)} payment${n === 1 ? "" : "s"}`}</span>
     </div>
   </div>;
+}
+
+// RIGHT NOW (30 Nov): payments in the last second, minute and hour, asked
+// for every five seconds while this is on screen, with "last payment N s
+// ago" counted up every second in between. Counts only. When the server
+// does not answer it says so instead of showing an old figure as live.
+function coverageAgoShort(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s} s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+function CoverageLive() {
+  const [live, setLive] = useState76(null);        // { second, minute, hour, lastAt, skew }
+  const [down, setDown] = useState76(false);
+  const [tick, setTick] = useState76(0);
+  useEffect71(() => {
+    let alive = true;
+    let timer = 0;
+    const ask = () => {
+      if (typeof document !== "undefined" && document.hidden) { timer = setTimeout(ask, 5000); return; }
+      GloobalApi.getCoverageLive().then((r) => {
+        if (!alive) return;
+        // skew: the server's clock against this phone's, so "N s ago" is right on a phone whose clock is off.
+        if (r) { setLive(Object.assign({}, r, { skew: Date.now() - new Date(r.now).getTime() })); setDown(false); } else setDown(true);
+        timer = setTimeout(ask, Math.max(3, Number(r && r.everySeconds) || 5) * 1000);
+      });
+    };
+    ask();
+    const second = setInterval(() => setTick((t) => t + 1), 1000);
+    return () => { alive = false; clearTimeout(timer); clearInterval(second); };
+  }, []);
+  const cell = (value, label) => <div style={{ flex: 1, minWidth: 0, textAlign: "center" }}><b style={{ display: "block", fontFamily: T.fontDisplay, fontSize: 22, lineHeight: 1.1, color: T.ink }}>{value}</b><span style={{ fontSize: 10.5, fontWeight: 700, color: T.inkSoft }}>{label}</span></div>;
+  const lastAgo = live && live.lastAt ? coverageAgoShort(Date.now() - live.skew - new Date(live.lastAt).getTime()) : "";
+  return <CoverageCard style={{ padding: "11px 14px" }}><div data-testid="coverage-live" data-tick={tick}>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 800, color: T.ink }}><span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: down || !live ? "#B45309" : "#22C55E", animation: down || !live ? "none" : "livePulse 1.6s ease-in-out infinite" }} />Payments right now</span>
+      <span data-testid="coverage-live-last" style={{ fontSize: 11, fontWeight: 700, color: T.inkFaint, whiteSpace: "nowrap" }}>{down ? "not answering · trying again" : !live ? "checking…" : live.lastAt ? `last payment ${lastAgo}` : "no payments yet"}</span>
+    </div>
+    <div style={{ display: "flex", gap: 8 }}>{cell(live ? String(live.second) : "–", "this second")}{cell(live ? String(live.minute) : "–", "this minute")}{cell(live ? String(live.hour) : "–", "this hour")}</div>
+  </div></CoverageCard>;
 }
 
 function CoverageSubScreen({ title, onBack, right, children }) {
@@ -69910,6 +69963,7 @@ function CoverageDashboard({ currency = "INR", signedIn = false, onOpenProjects,
       <CoverageDotMap lit={lit} arcs={arcs} pins={top && top.people ? [{ iso: top.iso, color: "#8B5CF6", label: `${coverageCountryName(top.iso)} ${money(top.money)}` }] : []} onPick={(iso) => { setCountryIso(iso); setScreen("country"); }} />
       <div style={{ padding: "0 16px 14px", display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}><div><div style={{ fontSize: 11.5, color: "#A9A3C9", fontWeight: 600 }}>{`Money paid · ${periodLabel}`}</div><div style={{ fontFamily: T.fontDisplay, fontWeight: 700, fontSize: 32, lineHeight: 1.1 }} data-testid="coverage-money">{moneyFig(k.money.value)}</div></div>{k.money.previous != null ? <div style={{ textAlign: "right" }}><div style={{ fontSize: 12, fontWeight: 800, color: k.money.changePct == null || k.money.changePct >= 0 ? "#86EFAC" : "#FCA5A5" }}>{k.money.changePct == null ? "first time" : `${k.money.changePct >= 0 ? "▲" : "▼"} ${Math.abs(k.money.changePct).toFixed(0)}%`}</div><div style={{ fontSize: 11, color: "#A9A3C9", fontWeight: 600 }}>{`${money(k.money.previous)} the ${period === "today" ? "day" : periodLabel} before`}</div></div> : null}</div>
     </div>
+    <CoverageLive />
     <CoveragePeriodSwitch value={period} onChange={setPeriod} />
     <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>{[
       ["Payments", String(k.payments.value), k.payments.changePct, () => { setMetric("payments"); setScreen("analyse"); }],
@@ -69958,12 +70012,14 @@ function CoverageDashboard({ currency = "INR", signedIn = false, onOpenProjects,
   const b = t.books;
   const trust = screen === "trust" ? <CoverageSubScreen title="Can you trust these numbers?" onBack={() => setScreen("")}>
     <CoverageCard style={{ padding: 14 }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}><b style={{ fontSize: 14, color: T.ink }}>Does the money add up?</b><CoveragePill tone={b.ok ? "ok" : "bad"}>{b.ok ? <><CovCheck size={11} strokeWidth={3.5} />Yes, exactly</> : `${money(Math.abs(b.difference))} ${b.difference < 0 ? "missing" : "extra"}`}</CoveragePill></div>
-      <div style={{ display: "flex", gap: 14, marginTop: 12, alignItems: "flex-end" }}><div style={{ flex: 1 }}><div style={{ fontSize: 11.5, color: T.inkFaint, fontWeight: 600, marginBottom: 5 }}>Should be here</div><div style={{ height: 104, borderRadius: 12, background: "linear-gradient(#C4B5FD,#7C3AED)", display: "flex", alignItems: "flex-end", padding: 8, color: "#fff", fontWeight: 800, fontSize: 12.5 }}>{moneyFig(b.should)}<br />all money in, minus money out</div></div><div style={{ fontFamily: T.fontDisplay, fontWeight: 700, fontSize: 26, color: b.ok ? "#0F8A4F" : "#B42318", paddingBottom: 40 }}>{b.ok ? "=" : "≠"}</div><div style={{ flex: 1 }}><div style={{ fontSize: 11.5, color: T.inkFaint, fontWeight: 600, marginBottom: 5 }}>Is here</div><div style={{ height: Math.max(40, Math.min(104 * (b.should > 0 ? b.does / b.should : 1), 140)), borderRadius: 12, background: "#5B34E6", display: "flex", alignItems: "flex-end", padding: 8, color: "#fff", fontWeight: 800, fontSize: 12.5 }}>{moneyFig(b.does)}</div></div></div>
-      <div style={{ fontSize: 11.5, color: T.inkFaint, fontWeight: 600, marginTop: 8, lineHeight: 1.45 }}>{`"Is here" = ${money(b.parts.balances)} in people's accounts + ${money(b.parts.pools)} in PayLater pools + ${money(b.parts.custody)} Creator Share we are keeping for people. Checked every day, last at ${coverageClock(b.checkedAt).slice(0, 5)}, in ${b.currencies} currenc${b.currencies === 1 ? "y" : "ies"}${b.unconvertible.length ? `; could not convert ${b.unconvertible.join(", ")}` : ""}.${b.unopened ? ` ${b.unopened} corridor${b.unopened === 1 ? "" : "s"} never opened, so ${b.unopened === 1 ? "it is" : "they are"} not counted.` : ""}${b.legacy ? ` "Should be here" includes ${money(Math.abs(b.legacy))} set aside on ${new Date(b.legacySince).toLocaleDateString([], { day: "numeric", month: "short" })}: payments made in rupees before some accounts' countries were known, now read in their own money.` : ""} If the two ever differ, it shows here in red.`}</div>
+      <div style={{ display: "flex", gap: 14, marginTop: 12, alignItems: "flex-end" }}><div style={{ flex: 1 }}><div style={{ fontSize: 11.5, color: T.inkFaint, fontWeight: 600, marginBottom: 5 }}>Should be here</div><div style={{ height: 104, borderRadius: 12, background: "linear-gradient(#C4B5FD,#7C3AED)", display: "flex", flexDirection: "column", justifyContent: "flex-end", padding: 8, color: "#fff", fontWeight: 800, fontSize: 12.5 }}><span>{moneyFig(b.should)}</span><span style={{ fontSize: 10.5, fontWeight: 700, opacity: 0.9, marginTop: 2 }}>all money in, minus money out</span></div></div><div style={{ fontFamily: T.fontDisplay, fontWeight: 700, fontSize: 26, color: b.ok ? "#0F8A4F" : "#B42318", paddingBottom: 40 }}>{b.ok ? "=" : "≠"}</div><div style={{ flex: 1 }}><div style={{ fontSize: 11.5, color: T.inkFaint, fontWeight: 600, marginBottom: 5 }}>Is here</div><div style={{ height: Math.max(40, Math.min(104 * (b.should > 0 ? b.does / b.should : 1), 140)), borderRadius: 12, background: "#5B34E6", display: "flex", alignItems: "flex-end", padding: 8, color: "#fff", fontWeight: 800, fontSize: 12.5 }}>{moneyFig(b.does)}</div></div></div>
+      {/* (30 Nov) Three short rows, not a paragraph: what "Is here" is made of. */}
+      <div data-testid="coverage-is-here" style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 5 }}>{[["People's accounts", b.parts.balances], ["Country pools · test money", b.parts.pools], ["Creator Share kept for people", b.parts.custody]].map(([label, value]) => <div key={label} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, fontSize: 12, fontWeight: 600, color: T.inkSoft }}><span>{label}</span><b style={{ color: T.ink, fontWeight: 800, whiteSpace: "nowrap" }}>{money(value)}</b></div>)}</div>
+      <div style={{ fontSize: 11, color: T.inkFaint, fontWeight: 600, marginTop: 8, lineHeight: 1.45 }}>{`Checked daily · last ${coverageClock(b.checkedAt).slice(0, 5)} · ${b.currencies} currenc${b.currencies === 1 ? "y" : "ies"}${b.unconvertible.length ? ` · could not convert ${b.unconvertible.join(", ")}` : ""}${b.unopened ? ` · ${b.unopened} corridor${b.unopened === 1 ? "" : "s"} never opened, not counted` : ""}${b.legacy ? ` · ${money(Math.abs(b.legacy))} set aside on ${new Date(b.legacySince).toLocaleDateString([], { day: "numeric", month: "short" })}` : ""}`}</div>
       {books.length ? <div style={{ display: "flex", gap: 4, marginTop: 10 }}>{books.slice().reverse().map((d) => <div key={d.day} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}><span style={{ width: 24, height: 24, borderRadius: "50%", display: "grid", placeItems: "center", background: d.ok ? "#E5F4EC" : "#FDE8E8" }}>{d.ok ? <CovCheck size={12} color="#0F8A4F" strokeWidth={3.5} /> : <CovMinus size={12} color="#B42318" strokeWidth={3.5} />}</span><span style={{ fontSize: 10, color: T.inkFaint, fontWeight: 700 }}>{new Date(`${d.day}T12:00:00Z`).toLocaleDateString([], { weekday: "short" })}</span></div>)}</div> : null}
     </CoverageCard>
     <CoverageCard>{[
-      [CovData, t.data.complete ? "#0F8A4F" : "#B45309", "Every payment counted", `${t.data.exact} of ${t.data.rows} payments counted${t.data.unconvertibleCurrencies.length ? ` · could not convert ${t.data.unconvertibleCurrencies.join(", ")}` : " · every currency converted"}`, t.data.complete ? "ok" : "wait", t.data.complete ? "✓" : "!"],
+      [CovData, t.data.complete ? "#0F8A4F" : "#B45309", "Every payment counted", !t.data.rows ? "No payments in this period yet" : `${t.data.exact} of ${t.data.rows} payments counted${t.data.unconvertibleCurrencies.length ? ` · could not convert ${t.data.unconvertibleCurrencies.join(", ")}` : " · every currency converted"}`, t.data.complete ? "ok" : "wait", !t.data.rows ? "—" : t.data.complete ? "✓" : "!"],
       [CovRates, ratesAge != null && ratesAge <= t.rates.maxAgeHours ? "#0F8A4F" : "#B45309", "Currency rates up to date", ratesAge == null ? "No rates yet" : `Last updated at ${coverageClock(t.rates.newestFetchedAt).slice(0, 5)} · we refresh them every ${t.rates.maxAgeHours} hours`, ratesAge != null && ratesAge <= t.rates.maxAgeHours ? "ok" : "wait", ratesAge == null ? "—" : `${ratesAge} h ago`],
       [CovTest, T.inkSoft, "This is test money", "Balances are not real money until a bank partner is connected", "info", "Info"]
     ].map(([Icon, col, title, sub, tone, pill], n) => <div key={title} style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", borderTop: n ? `1px solid ${T.line}` : "none" }}><Icon size={18} color={col} /><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 13.5, color: T.ink }}>{title}</b><span style={{ fontSize: 11.5, color: T.inkFaint, fontWeight: 600 }}>{sub}</span></span><CoveragePill tone={tone}>{pill}</CoveragePill></div>)}</CoverageCard>
