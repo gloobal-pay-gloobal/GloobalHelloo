@@ -51,7 +51,7 @@ export default defineConfig({
       includeAssets: ["icons/helloo.svg", "icons/helloo-180.png", "icons/helloo-32.png"],
       manifest: {
         id: "/",
-        name: "Helloo by GLOOBAL",
+        name: "Helloo",
         short_name: "Helloo",
         description: "Free calls and messages with your GLOOBAL ID. Strangers pay your price, or ask.",
         lang: "en",
