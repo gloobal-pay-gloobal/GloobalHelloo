@@ -240,6 +240,7 @@ import { useState as useState114, useEffect as useEffect114, useRef as useRef113
 import { Smartphone as EntryPhoneIcon, ChevronDown as EntryChevronIcon, Delete as EntryDeleteIcon, Check as EntryCheckIcon } from "lucide-react";
 import { useState as useState91, useEffect as useEffect88, useRef as useRef50, useMemo as useMemo22 } from "react";
 import { X as PsCloseIcon, ReceiptText as PsReceiptIcon, Plane as PsPlane, PlaneTakeoff as PsPlaneTakeoff, TrainFront as PsTrain, Bus as PsBus, Ship as PsShip, Car as PsCar, CableCar as PsCableCar, Globe as PsGlobe, MountainSnow as PsMountain, TreePalm as PsPalm, Landmark as PsLandmark } from "lucide-react";
+import { useState as useStatePk, useEffect as useEffectPk } from "react";
 import { useState as useState72, useEffect as useEffect68, useRef as useRef41 } from "react";
 import {
   UserX as CpWrongPersonIcon,
@@ -7455,9 +7456,23 @@ var GloobalApi = {
   // tell a 404 ("nothing enrolled") and a 409 ("already enrolled") apart
   // from a genuine failure, which it does by reading GloobalApiError.status.
 
-  // POST /api/passkey/status → { hasPasskey, user }
+  // POST /api/passkey/status → { hasPasskey, passkeys: [{ deviceType, backedUp, addedAt }], user }
   async passkeyStatus(symbolId) {
     return gloobalApiClient.post("/api/passkey/status", { symbolId });
+  },
+
+  // POST /api/sessions/sign-out-others → every other session of this account
+  // ends; this device keeps going on the fresh token handed back.
+  async signOutOthers(symbolId) {
+    const result = await gloobalApiClient.post("/api/sessions/sign-out-others", { symbolId });
+    if (result && result.token) gloobalAuthTokenSave(result.token);
+    return result;
+  },
+
+  // POST /api/passkey/remove → { success, removed, hasPasskey, paymentCheck }
+  // Takes fingerprint / Face ID off the account; needs the PIN typed now.
+  async passkeyRemove(symbolId, pin) {
+    return gloobalApiClient.post("/api/passkey/remove", { symbolId, pin });
   },
 
   // POST /api/passkey/register/options → PublicKeyCredentialCreationOptions
@@ -8839,7 +8854,15 @@ var GloobalApi = {
     return result && result.listing;
   },
   // A chat with the owner (Helloo), text only, read and sent from Rent.
-  async hellooOpenChat(withId) { const r = await gloobalApiClient.post("/api/helloo/chats", { with: withId }); return r && r.chat; },
+  // GLOOBAL is the person's own app, so the chat is on their personal side
+  // (as=self) even when they also run a shop. `face: "self"` opens the other
+  // person rather than their shop — for a used thing or a need, as Helloo
+  // does; without it a shop owner's shop is opened (a shop page, the map).
+  // Before this a shop owner using GLOOBAL spoke as their shop, and the same
+  // used thing opened two different chats in the two apps (audit C2).
+  async hellooOpenChat(withId, { face = "" } = {}) { const r = await gloobalApiClient.post("/api/helloo/chats?as=self", face === "self" ? { with: withId, face: "self" } : { with: withId }); return r && r.chat; },
+  // Read in GLOOBAL counts as read in Helloo and on the icon (audit C9).
+  async hellooRead(chatId) { try { await gloobalApiClient.post(`/api/helloo/chats/${encodeURIComponent(chatId)}/read?as=self`, {}); } catch (e) { /* a missed read mark costs nothing */ } },
   async hellooMessages(chatId) { const r = await gloobalApiClient.get(`/api/helloo/chats/${encodeURIComponent(chatId)}/messages?limit=50`); return (r && r.messages) || []; },
   // Someone who hasn't saved you: a message request instead (Helloo's Requests).
   async hellooAsk(toAccountId, text) { const r = await gloobalApiClient.post("/api/helloo/asks", { to: toAccountId, kind: "message", text }); return r && r.ask; },
@@ -9353,6 +9376,21 @@ var GloobalApi = {
       };
     } catch (e) {
       return { shops: [], items: [], categories: [] };
+    }
+  },
+
+  // Shop setup's "Tell us what you do": the Bazaar kinds the server's AI
+  // picks for a description, [{ category, sub, why }]. An empty list when
+  // no AI is connected, it is slow, or the server cannot be reached — the
+  // screen then uses its own word matcher (shopKindSuggest), so a person
+  // is never kept waiting more than a few seconds.
+  async suggestShopKind(text) {
+    try {
+      const r = await gloobalApiClient.post("/api/bazaar/suggest-kind", { text: String(text || "").slice(0, 300) }, { timeoutMs: 9000 });
+      const picks = r && r.source === "ai" && Array.isArray(r.picks) ? r.picks : [];
+      return picks.filter((p) => p && typeof p.category === "string" && typeof p.sub === "string").slice(0, 3);
+    } catch (e) {
+      return [];
     }
   },
 
@@ -11274,7 +11312,18 @@ async function gloobalEnrolBiometric(symbolId) {
     return { ok: false, reason: "This device has no Face ID or fingerprint sensor.", unsupported: true };
   }
   try {
-    const options = await GloobalApi.passkeyRegisterOptions(id);
+    let options;
+    try {
+      options = await GloobalApi.passkeyRegisterOptions(id);
+    } catch (err) {
+      // The server now asks for a PIN typed in the last few minutes before
+      // fingerprint / Face ID can be added (audit S2). Ask for it here, once,
+      // and go on; a person who just chose or typed their PIN never sees this.
+      if (!(err instanceof GloobalApiError && err.status === 403 && err.body && err.body.code === "recent_check_required")) throw err;
+      const confirmed = await gloobalRunPinFallback({ symbolId: id, pinReason: "Confirm it's you with your PIN to turn on fingerprint / Face ID." });
+      if (!confirmed) return { ok: false, reason: "Fingerprint / Face ID was not turned on. Enter your PIN to turn it on." };
+      options = await GloobalApi.passkeyRegisterOptions(id);
+    }
     const credential = await navigator.credentials.create({ publicKey: gloobalDecodeCreationOptions(options) });
     if (!credential) return { ok: false, reason: "Setup was cancelled." };
     await GloobalApi.passkeyRegisterVerify(id, gloobalEncodeRegistrationCredential(credential));
@@ -42403,6 +42452,128 @@ function PassportStampsScreen({ stamps, onClose, ownCurrency, canOpenReceipt, on
 }
 
 
+// frontend/features/identity/passkeyRow.jsx
+//
+// Profile → Security: whether fingerprint / Face ID is on for this account,
+// and a way to take it off (audit S2, 3 Dec 2026). Before this there was no
+// way to remove one, so a passkey added by somebody else who had got into
+// the account could never be taken away. Removing needs the PIN, typed on
+// GLOOBAL's own PIN screen; payments that were confirmed with the phone go
+// back to the PIN.
+
+function gloobalPasskeyDate(at) {
+  if (!at) return "";
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+function GloobalPasskeyRow({ symbolId, onRemoved }) {
+  // null while asking; { has, addedAt } once known; { unknown: true } if the
+  // server could not be asked — then the row says so and offers nothing.
+  const [status, setStatus] = useStatePk(null);
+  const [asking, setAsking] = useStatePk(false);
+  const [pin, setPin] = useStatePk("");
+  const [busy, setBusy] = useStatePk(false);
+  const [error, setError] = useStatePk("");
+  const [note, setNote] = useStatePk("");
+  useEffectPk(() => {
+    let live = true;
+    if (!symbolId) { setStatus({ unknown: true }); return undefined; }
+    GloobalApi.passkeyStatus(symbolId)
+      .then((r) => { if (live) setStatus({ has: Boolean(r && r.hasPasskey), addedAt: r && r.passkeys && r.passkeys[0] ? r.passkeys[0].addedAt : null }); })
+      .catch(() => { if (live) setStatus({ unknown: true }); });
+    return () => { live = false; };
+  }, [symbolId]);
+  const close = () => { setAsking(false); setPin(""); setError(""); setBusy(false); };
+  const requestClose = useBackClose(asking, close);
+  const submit = async () => {
+    if (pin.length !== 6 || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const r = await GloobalApi.passkeyRemove(symbolId, pin);
+      gloobalSessionMarkBiometricEnrolled(false);
+      setStatus({ has: false, addedAt: null });
+      setNote("Removed. Payments that used fingerprint / Face ID now ask for your PIN.");
+      close();
+      if (onRemoved) onRemoved(r || {});
+    } catch (err) {
+      setError(gloobalApiIsUnreachable(err) ? "Couldn't reach the server. Try again." : (err && err.message) || "That didn't work. Try again.");
+      setPin("");
+      setBusy(false);
+    }
+  };
+  const has = Boolean(status && status.has);
+  const line = !status
+    ? "Checking…"
+    : status.unknown
+      ? "Couldn't check right now."
+      : has
+        ? `On for this account${gloobalPasskeyDate(status.addedAt) ? ` · added ${gloobalPasskeyDate(status.addedAt)}` : ""}`
+        : "Off. You can turn it on the next time you sign in with your PIN.";
+  return <div data-testid="security-passkey" style={{ padding: "15px 18px", borderTop: `1px solid ${T.line}` }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+      <span style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 13.5, fontWeight: 700, color: T.ink }}>Fingerprint / Face ID</div>
+        <div data-testid="security-passkey-line" style={{ fontSize: 11.5, color: T.inkFaint, marginTop: 1, lineHeight: 1.4 }}>{line}</div>
+      </span>
+      {has ? <button
+        type="button"
+        data-testid="security-passkey-remove"
+        onClick={() => { setNote(""); setAsking(true); }}
+        className="v2-tap"
+        style={{ flexShrink: 0, height: 34, padding: "0 14px", borderRadius: 12, border: `1.5px solid ${T.line}`, background: T.surface, color: T.ink, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}
+      >Remove</button> : null}
+    </div>
+    {note ? <div data-testid="security-passkey-note" style={{ fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 8, lineHeight: 1.45 }}>{note}</div> : null}
+    {has ? <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 8, lineHeight: 1.45 }}>If you didn't turn this on yourself, remove it and change your PIN.</div> : null}
+    {asking ? <div
+      data-testid="security-passkey-pin"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Remove fingerprint / Face ID"
+      style={{ position: "fixed", inset: 0, zIndex: 620, background: T.bg, display: "flex", flexDirection: "column", fontFamily: T.fontBody, padding: "calc(14px + env(safe-area-inset-top, 0px)) 18px calc(22px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box", overflowY: "auto" }}
+    ><GloobalPinPanel title="Remove fingerprint / Face ID" note="Enter your PIN to take it off this account." length={6} value={pin} onChange={(v) => { setError(""); setPin(v); }} onSubmit={submit} onBack={requestClose} backLabel="Cancel" busy={busy} error={error} /></div> : null}
+  </div>;
+}
+
+// Profile → Security: sign out of every other phone and browser (audit C6).
+// Signing out on one phone used to leave the account signed in everywhere
+// else, Helloo included, for up to seven days. This phone stays signed in.
+function GloobalSignOutOthersRow({ symbolId, onDone }) {
+  const [sure, setSure] = useStatePk(false);
+  const [busy, setBusy] = useStatePk(false);
+  const [note, setNote] = useStatePk("");
+  const go = async () => {
+    if (busy) return;
+    setBusy(true);
+    setNote("");
+    try {
+      await GloobalApi.signOutOthers(symbolId);
+      setNote("Done. Every other phone and browser has to sign in again, Helloo too.");
+      setSure(false);
+      if (onDone) onDone();
+    } catch (err) {
+      setNote(gloobalApiIsUnreachable(err) ? "Couldn't reach the server. Try again." : (err && err.message) || "That didn't work. Try again.");
+    }
+    setBusy(false);
+  };
+  const btn = (label, onClick, primary, testId) => <button type="button" data-testid={testId} onClick={onClick} disabled={busy} className="v2-tap" style={{ flexShrink: 0, height: 34, padding: "0 14px", borderRadius: 12, border: primary ? "none" : `1.5px solid ${T.line}`, background: primary ? T.ink : T.surface, color: primary ? T.surface : T.ink, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>{label}</button>;
+  return <div data-testid="security-signout-others" style={{ padding: "15px 18px", borderTop: `1px solid ${T.line}` }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+      <span style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 13.5, fontWeight: 700, color: T.ink }}>Other phones and browsers</div>
+        <div style={{ fontSize: 11.5, color: T.inkFaint, marginTop: 1, lineHeight: 1.4 }}>{sure ? "Sign out everywhere except this phone?" : "Sign them out. This phone stays signed in."}</div>
+      </span>
+      {sure ? null : btn("Sign out", () => { setNote(""); setSure(true); }, false, "security-signout-others-open")}
+    </div>
+    {sure ? <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 10 }}>{btn("Cancel", () => setSure(false), false, "security-signout-cancel")}{btn(busy ? "…" : "Sign out the others", go, true, "security-signout-confirm")}</div> : null}
+    {note ? <div data-testid="security-signout-note" style={{ fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 8, lineHeight: 1.45 }}>{note}</div> : null}
+  </div>;
+}
+
+
 // src/features/complaints/complaints.jsx
 
 // ── COMPLAINTS: A WRONG PAYMENT, BETWEEN THE TWO PEOPLE IT CONCERNS ─────
@@ -44849,6 +45020,36 @@ function CreatorSetupScreen({
       setKindQuery("");
     }
   };
+  // "Tell us what you do" (25 Nov): what the business is, in their own
+  // words and any language, and the two or three kinds that fit it. The
+  // server's AI picks when one is connected (only ever from the Bazaar's
+  // own list); otherwise, or when it is slow, shopKindSuggest matches the
+  // words here on the phone. Nothing is chosen until a suggestion is tapped.
+  const [describe, setDescribe] = useState53("");
+  const [suggested, setSuggested] = useState53(null);
+  const [suggestBusy, setSuggestBusy] = useState53(false);
+  const kindLabel = (cat, sub) => {
+    const info = BAZAAR_CATEGORY_INFO.find((c) => c.key === cat);
+    const row = info && (BAZAAR_SUBCATEGORY_INFO[cat] || []).find(([k]) => k === sub);
+    return row ? { category: cat, sub, label: row[1], catLabel: info.label } : null;
+  };
+  const askSuggest = async () => {
+    const text = describe.replace(/\s+/g, " ").trim();
+    if (text.length < 3 || suggestBusy) return;
+    setSuggestBusy(true);
+    const local = shopKindSuggest(text, BAZAAR_CATEGORY_INFO, BAZAAR_SUBCATEGORY_INFO);
+    let fromAi = [];
+    try { fromAi = await GloobalApi.suggestShopKind(text); } catch (e) { fromAi = []; }
+    const picks = [];
+    const has = (p) => picks.some((x) => x.category === p.category && x.sub === p.sub);
+    for (const p of fromAi) {
+      const l = kindLabel(p.category, p.sub);
+      if (l && !has(l)) picks.push(Object.assign(l, { why: String(p.why || ""), ai: true }));
+    }
+    for (const p of local) if (picks.length < 3 && !has(p)) picks.push(p);
+    setSuggested({ text, picks: picks.slice(0, 3), ai: picks.some((p) => p.ai) });
+    setSuggestBusy(false);
+  };
   // The starter items ticked for this kind: { title: "the price typed" }.
   // A title is in here when its box is ticked, with "" until a price is.
   const [starterPicks, setStarterPicks] = useState53({});
@@ -45337,11 +45538,59 @@ function CreatorSetupScreen({
 
   /* ── 2. WHAT YOU SELL ─────────────────────────────────────────────── */
   /* ── 2. PAGE TYPE ─────────────────────────────────────────────────── */
-  step === "type" ? <><div style={{ margin: "16px 2px 2px" }}><div style={{ fontSize: 20, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay, lineHeight: 1.25 }}>What do people come to you for?</div><div style={{ fontSize: 12.5, fontWeight: 600, color: T.inkSoft, lineHeight: 1.45, marginTop: 4 }}>One tap shapes your page: the layout, the button and the words. You can change any of it after.</div></div><input
+  step === "type" ? <><div style={{ margin: "16px 2px 2px" }}><div style={{ fontSize: 20, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay, lineHeight: 1.25 }}>What do people come to you for?</div><div style={{ fontSize: 12.5, fontWeight: 600, color: T.inkSoft, lineHeight: 1.45, marginTop: 4 }}>One tap shapes your page: the layout, the button and the words. You can change any of it after.</div></div>{
+    /* Tell us what you do: a sentence, and the kinds that fit it. A tap on
+       one is the same as tapping it in the search results below — it sets
+       the page type and the kind together. */
+    section("Tell us what you do", SparklesSu, <div data-testid="page-describe" style={{ marginTop: -3 }}><div style={{ fontSize: 12, fontWeight: 600, color: T.inkSoft, lineHeight: 1.45, marginBottom: 9 }}>In your own words, in any language. We’ll suggest where your shop fits.</div><textarea
+      data-testid="page-describe-text"
+      value={describe}
+      onChange={(e) => setDescribe(e.target.value.slice(0, 300))}
+      onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); askSuggest(); } }}
+      rows={2}
+      maxLength={300}
+      aria-label="What your business does, in your own words"
+      placeholder="e.g. I make tiffin and achaar at home and deliver in my colony"
+      style={fieldBox}
+    /><button
+      type="button"
+      data-testid="page-describe-go"
+      disabled={describe.trim().length < 3 || suggestBusy}
+      onClick={askSuggest}
+      style={{
+        marginTop: 10, width: "100%", height: 44, border: "none", borderRadius: 14, fontFamily: "inherit", fontSize: 14, fontWeight: 800,
+        display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+        cursor: describe.trim().length < 3 || suggestBusy ? "default" : "pointer",
+        background: describe.trim().length < 3 ? T.bg : T.accent, color: describe.trim().length < 3 ? T.inkFaint : "#fff",
+        boxShadow: describe.trim().length < 3 ? `inset 0 0 0 1px ${T.line}` : "none"
+      }}
+    >{suggestBusy ? <Loader5 size={16} style={{ animation: "spin 0.9s linear infinite" }} /> : <SparklesSu size={16} />}{suggestBusy ? "Finding your best match…" : suggested ? "Suggest again" : "Suggest my category"}</button>{suggested && !suggestBusy ? <div data-testid="page-suggestions" aria-live="polite" style={{ marginTop: 14 }}><div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}><span style={{ flex: 1, fontSize: 10.5, fontWeight: 800, letterSpacing: 0.6, textTransform: "uppercase", color: T.inkFaint }}>{suggested.picks.length ? "Best matches" : "No match yet"}</span>{suggested.picks.length ? <span data-testid="page-suggest-source" style={{
+      fontSize: 10.5, fontWeight: 800, borderRadius: 999, padding: "3px 8px", display: "inline-flex", alignItems: "center", gap: 4,
+      background: suggested.ai ? T.accentSoft : T.bg, color: suggested.ai ? T.accent : T.inkSoft
+    }}>{suggested.ai ? <><SparklesSu size={11} />Suggested by AI</> : "Matched from your words"}</span> : null}</div>{suggested.picks.length ? suggested.picks.map((p, i) => {
+      const on = category === p.category && subcategory === p.sub;
+      const info = BAZAAR_CATEGORY_INFO.find((c) => c.key === p.category);
+      const Icon = info && info.Icon;
+      const type = SHOP_PAGE_TYPES[shopPageTypeForKind(p.category, p.sub)];
+      return <button
+        key={`${p.category}.${p.sub}`}
+        type="button"
+        data-testid={`page-suggest-${p.category}-${p.sub}`}
+        aria-pressed={on}
+        onClick={() => pickKind(p.category, p.sub, true)}
+        className="v2-tap"
+        style={{
+          display: "flex", alignItems: "center", gap: 11, width: "100%", marginTop: i ? 8 : 0, padding: "11px 12px", border: "none", borderRadius: 16,
+          cursor: "pointer", fontFamily: "inherit", textAlign: "left",
+          background: on ? T.accentSoft : T.surface, boxShadow: on ? `inset 0 0 0 2px ${T.accent}` : `inset 0 0 0 1px ${T.line}`
+        }}
+      ><span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 12, flexShrink: 0, background: type ? type.color : T.accent, display: "flex", alignItems: "center", justifyContent: "center" }}>{Icon ? <Icon size={19} color="#fff" /> : <Store3 size={19} color="#fff" />}</span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 800, letterSpacing: 0.4, textTransform: "uppercase", color: T.inkFaint }}>{p.catLabel}{i === 0 ? <span style={{ textTransform: "none", letterSpacing: 0, fontSize: 10, fontWeight: 800, color: "#178A4C", background: "#EAF7EE", borderRadius: 999, padding: "1px 7px" }}>Best match</span> : null}</span><span style={{ display: "block", fontSize: 15, fontWeight: 800, color: T.ink, marginTop: 1 }}>{p.label}</span>{p.why ? <span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkSoft, lineHeight: 1.35, marginTop: 2 }}>{p.why}</span> : null}</span>{on ? <span style={{ width: 26, height: 26, borderRadius: 999, background: T.accent, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Check9 size={15} color="#fff" strokeWidth={3} /></span> : <span style={{ fontSize: 12.5, fontWeight: 800, color: T.accent, borderRadius: 999, padding: "6px 12px", background: T.accentSoft, flexShrink: 0 }}>Use</span>}</button>;
+    }) : <div style={{ fontSize: 12.5, fontWeight: 600, color: T.inkSoft, lineHeight: 1.5 }}>We couldn’t tell from that. Try naming what you sell or do — like <b style={{ color: T.ink }}>tiffin</b>, <b style={{ color: T.ink }}>tailor</b> or <b style={{ color: T.ink }}>taxi</b> — or pick from the list below.</div>}{suggested.picks.length ? <div style={{ fontSize: 11.5, color: T.inkFaint, lineHeight: 1.45, margin: "10px 2px 0" }}>Not quite? Search or pick from the list below. You can change it any time.</div> : null}</div> : null}</div>)
+  }<input
     data-testid="page-kind-search"
     value={kindQuery}
     onChange={(e) => setKindQuery(e.target.value)}
-    placeholder="Search what you do — hair, taxi, tuition…"
+    placeholder="Or search one word — hair, taxi, tuition…"
     maxLength={30}
     style={{ ...fieldBox, padding: "11px 14px", fontSize: 14, marginTop: 12 }}
   />{kindQuery.trim() ? (() => {
@@ -49002,6 +49251,56 @@ function shopKindGroups(pageType, query, cats, subs) {
     if (rows.length) groups.push({ category: info.key, label: info.label, kinds: rows.map(([k, label]) => ({ sub: k, label: label })) });
   }
   return groups;
+}
+
+// ── "TELL US WHAT YOU DO" — WITHOUT THE AI ─────────────────────────────
+//
+// Somebody describes their business in a sentence; these are the kinds
+// whose name or other words appear in it, best first, at most three. The
+// server's AI (POST /api/bazaar/suggest-kind) understands whole sentences
+// and any language better; this is what answers when no AI is connected,
+// the server is slow, or the phone is offline — so the box always works.
+//
+// Each word counts for less the more kinds share it ("home" is in a dozen,
+// "tiffin" in one), and a kind needs a word of its OWN to be offered —
+// "food" alone names a category, not which kind.
+var SHOP_SUGGEST_SKIP = ("i me my mine we our us you your a an the and or of in on at to for from with by is are am was be "
+  + "do does sell sells selling make makes making run runs running have has own my shop business work works small big "
+  + "main mai mera meri mere hum hamara hamari hoon hu hun hai hain aur ka ki ke ko se me mein par pe bhi wala wali wale "
+  + "karta karti karte karna banata banati banate bechta bechti bechte apna apni apne ghar").split(" ");
+function shopSuggestKey(w) { return String(w || "").toLowerCase().replace(/(.)\1+/g, "$1"); }
+function shopKindSuggest(text, cats, subs) {
+  const typed = String(text || "").toLowerCase().split(/[^\p{L}\p{M}]+/u).filter((w) => w.length >= 2 && SHOP_SUGGEST_SKIP.indexOf(w) < 0);
+  if (!typed.length) return [];
+  const kinds = [];
+  for (const info of cats || []) {
+    for (const [sub, label] of (subs || {})[info.key] || []) {
+      const own = `${label} ${sub} ${SHOP_KIND_WORDS[`${info.key}.${sub}`] || ""}`.toLowerCase().split(/[^\p{L}\p{M}]+/u).filter((w) => w.length >= 2);
+      kinds.push({ category: info.key, sub, label, catLabel: info.label, own: Array.from(new Set(own.map(shopSuggestKey))) });
+    }
+  }
+  const df = {};
+  for (const k of kinds) for (const w of k.own) df[w] = (df[w] || 0) + 1;
+  // The same word with an ending: "phones" and "phone", "tailoring" and
+  // "tailor" — not a word inside a longer one ("home" in "homekitchen").
+  const near = (t, h) => t === h || (t.length >= 4 && h.length >= 4 && Math.abs(t.length - h.length) <= 3 && (h.startsWith(t) || t.startsWith(h)));
+  const scored = [];
+  kinds.forEach((k, order) => {
+    let score = 0;
+    const hits = [];
+    for (const raw of typed) {
+      const t = shopSuggestKey(raw);
+      let best = 0;
+      for (const h of k.own) if (near(t, h)) best = Math.max(best, 1 / df[h]);
+      if (best > 0 && hits.indexOf(raw) < 0) { score += best; hits.push(raw); }
+    }
+    if (score > 0) scored.push({ category: k.category, sub: k.sub, label: k.label, catLabel: k.catLabel, score, order, why: `From “${hits.slice(0, 3).join("”, “")}”` });
+  });
+  scored.sort((a, b) => (b.score - a.score) || (a.order - b.order));
+  // Far weaker than the best is not offered: "home" alone should not put
+  // a pickle maker beside a home baker.
+  const top = scored.length ? scored[0].score : 0;
+  return scored.filter((p) => p.score >= top * 0.35).slice(0, 3).map(({ category, sub, label, catLabel, why }) => ({ category, sub, label, catLabel, why }));
 }
 
 // ── A FIRST LIST FOR EACH KIND ──────────────────────────────────────────
@@ -53487,20 +53786,21 @@ function RentFind({ q, type, filters, onCount, onToast }) {
 function RentWhereSearch({ onPick }) {
   const [q, setQ] = useState92("");
   const [rows, setRows] = useState92(null);
+  // Searched when Search (or Enter) is pressed, not as the person types:
+  // the place search's rules forbid searching on every letter.
+  const [asked, setAsked] = useState92("");
   const term = q.trim();
   useEffect89(() => {
-    if (term.length < 3) { setRows(null); return undefined; }
+    if (asked.length < 3) { setRows(null); return undefined; }
     let live = true;
     setRows(null);
-    const t = setTimeout(async () => {
-      const r = await GloobalApi.geoSearch(term);
-      if (live) setRows(r);
-    }, 600);
-    return () => { live = false; clearTimeout(t); };
-  }, [term]);
+    GloobalApi.geoSearch(asked).then((r) => { if (live) setRows(r); });
+    return () => { live = false; };
+  }, [asked]);
+  const go = () => { if (term.length >= 3) setAsked(term); };
   return <div data-testid="rent-where" style={{ marginTop: 8 }}>
-    <input data-testid="rent-where-input" autoFocus value={q} onChange={(e) => setQ(e.target.value.slice(0, 80))} placeholder="Pin code, city or nearby place" style={{ width: "100%", boxSizing: "border-box", border: `1px solid ${T.line}`, borderRadius: 14, padding: "11px 13px", fontSize: 14.5, fontWeight: 700, color: T.ink, background: T.surface, fontFamily: "inherit", outline: "none" }} />
-    {term.length >= 3 ? <div style={{ maxHeight: 176, overflowY: "auto", marginTop: 6 }}>
+    <form onSubmit={(e) => { e.preventDefault(); go(); }} style={{ display: "flex", gap: 6 }}><input data-testid="rent-where-input" autoFocus enterKeyHint="search" value={q} onChange={(e) => { setQ(e.target.value.slice(0, 80)); if (asked) setAsked(""); }} placeholder="Pin code, city or nearby place" style={{ flex: 1, minWidth: 0, boxSizing: "border-box", border: `1px solid ${T.line}`, borderRadius: 14, padding: "11px 13px", fontSize: 14.5, fontWeight: 700, color: T.ink, background: T.surface, fontFamily: "inherit", outline: "none" }} /><button type="submit" data-testid="rent-where-go" disabled={term.length < 3} style={{ flexShrink: 0, border: "none", borderRadius: 14, padding: "0 14px", background: term.length >= 3 ? T.accent : T.line, color: "#fff", fontSize: 13, fontWeight: 800, fontFamily: "inherit", cursor: term.length >= 3 ? "pointer" : "default" }}>Search</button></form>
+    {asked.length >= 3 ? <div style={{ maxHeight: 176, overflowY: "auto", marginTop: 6 }}>
       {rows === null ? <div style={{ padding: 10, fontSize: 12.5, fontWeight: 700, color: T.inkFaint }}>Looking…</div> : null}
       {rows && !rows.length ? <div data-testid="rent-where-empty" style={{ padding: 10, fontSize: 12.5, fontWeight: 700, color: T.inkSoft }}>No place found. Try a pin code or the city's name.</div> : null}
       {(rows || []).map((p, i) => <button key={`${p.lat},${p.lng},${i}`} type="button" data-testid="rent-where-row" onClick={() => onPick(p)} style={{ width: "100%", display: "block", border: "none", borderTop: i ? `1px solid ${T.line}` : "none", background: "transparent", padding: "9px 4px", textAlign: "left", cursor: "pointer", fontFamily: "inherit" }}><b style={{ display: "block", fontSize: 13.5, color: T.ink }}>{p.name}</b>{p.detail ? <span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 1 }}>{p.detail}</span> : null}</button>)}
@@ -53572,7 +53872,7 @@ var GLOOBAL_HELLOO_SITE = "https://gloobalhelloo.netlify.app";
 // The Helloo chat with a shop or a person, opened right inside GLOOBAL (a
 // shop page's Message, the Bazaar map, a rent listing, a used thing). The
 // very same chat as in Helloo: what is sent here is there, and back.
-function RentChatSheet({ withSymbolId, name, opening, onClose }) {
+function RentChatSheet({ withSymbolId, name, opening, face = "", onClose }) {
   const [chat, setChat] = useState92(null);
   const [msgs, setMsgs] = useState92([]);
   const [text, setText] = useState92(opening || "");
@@ -53582,10 +53882,21 @@ function RentChatSheet({ withSymbolId, name, opening, onClose }) {
   const [gate, setGate] = useState92(null);
   const [busy, setBusy] = useState92(false);
   const listRef = useRef51(null);
-  const refresh = async (c) => { try { setMsgs(await GloobalApi.hellooMessages(c.id)); } catch (e) { /* keep what is shown */ } };
+  // Each fetch that brings a message from them marks the chat read, so it
+  // stops counting as unread in Helloo and on the app's icon.
+  const lastSeen = useRef51("");
+  const refresh = async (c) => {
+    try {
+      const list = await GloobalApi.hellooMessages(c.id);
+      setMsgs(list);
+      const last = list && list.length ? list[list.length - 1] : null;
+      const lastKey = last ? String(last.id || last._id || last.at || list.length) : "";
+      if (lastKey && lastKey !== lastSeen.current) { lastSeen.current = lastKey; GloobalApi.hellooRead(c.id); }
+    } catch (e) { /* keep what is shown */ }
+  };
   useEffect89(() => {
     let live = true; let poll = null;
-    GloobalApi.hellooOpenChat(withSymbolId).then((c) => { if (!live) return; setChat(c); refresh(c); poll = setInterval(() => refresh(c), 4000); }).catch((e) => { if (live) setErr((e && e.message) || "Couldn't open the chat."); });
+    GloobalApi.hellooOpenChat(withSymbolId, { face }).then((c) => { if (!live) return; setChat(c); refresh(c); poll = setInterval(() => refresh(c), 4000); }).catch((e) => { if (live) setErr((e && e.message) || "Couldn't open the chat."); });
     return () => { live = false; if (poll) clearInterval(poll); };
   }, [withSymbolId]);
   useEffect89(() => { if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight; }, [msgs]);
@@ -54387,7 +54698,8 @@ function GloobalMapMarker({ map, lat, lng, anchor = "bottom", z = 1, children })
 // found", which reads as the app being broken. Until that route exists the
 // buttons that open the search are not drawn. Set this to true in the same
 // change that adds GET /api/geo/search and they come back as they were.
-var GLOOBAL_PLACE_SEARCH_READY = false;
+// Turned on with update 74, which adds GET /api/geo/search (audit C3).
+var GLOOBAL_PLACE_SEARCH_READY = true;
 
 function GloobalPinScreen({ start, typed, countryIso, onCancel, onConfirm, onToast }) {
   const [at, setAt] = useState96(start && Number.isFinite(Number(start.lat)) ? { lat: Number(start.lat), lng: Number(start.lng), zoom: GLOOBAL_MAP_PIN_ZOOM } : null);
@@ -54553,21 +54865,26 @@ function BazaarMapDetails({ shop, placeName, onClose, onOpen, onPay, onChat, onT
 function BazaarMapPlaceSearch({ onPick, onClose }) {
   const [q, setQ] = useState66("");
   const [rows, setRows] = useState66(null);
+  // Searched when Search (or Enter) is pressed, not on every letter — the
+  // place search's rules forbid searching as somebody types.
+  const [asked, setAsked] = useState66("");
   const term = q.trim();
   useEffect63(() => {
-    if (term.length < 3) { setRows(null); return undefined; }
+    if (asked.length < 3) { setRows(null); return undefined; }
     let live = true;
     setRows(null);
-    const t = setTimeout(async () => { const r = await GloobalApi.geoSearch(term); if (live) setRows(r); }, 600);
-    return () => { live = false; clearTimeout(t); };
-  }, [term]);
+    GloobalApi.geoSearch(asked).then((r) => { if (live) setRows(r); });
+    return () => { live = false; };
+  }, [asked]);
+  const go = () => { if (term.length >= 3) setAsked(term); };
   return <div data-testid="map-place-search" style={{ position: "absolute", inset: 0, zIndex: 7, background: T.bg, padding: "calc(14px + env(safe-area-inset-top, 0px)) 16px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
     <div style={{ display: "flex", alignItems: "center", gap: 10 }}><NavBackButton onClick={onClose} /><b style={{ fontSize: 16, color: T.ink, fontFamily: T.fontDisplay }}>Search another place</b></div>
-    <div style={{ display: "flex", alignItems: "center", gap: 8, background: T.surface, borderRadius: 15, padding: "0 13px", boxShadow: T.shadowCard }}><BmFind size={17} color={T.inkFaint} /><input data-testid="map-place-input" autoFocus value={q} onChange={(e) => setQ(e.target.value.slice(0, 80))} placeholder="Pin code, city or nearby place" style={{ flex: 1, minWidth: 0, border: "none", outline: "none", padding: "13px 0", fontSize: 14.5, fontWeight: 650, background: "transparent", color: T.ink, fontFamily: "inherit" }} /></div>
+    <form onSubmit={(e) => { e.preventDefault(); go(); }} style={{ display: "flex", alignItems: "center", gap: 8, background: T.surface, borderRadius: 15, padding: "0 6px 0 13px", boxShadow: T.shadowCard }}><BmFind size={17} color={T.inkFaint} /><input data-testid="map-place-input" autoFocus enterKeyHint="search" value={q} onChange={(e) => { setQ(e.target.value.slice(0, 80)); if (asked) setAsked(""); }} placeholder="Pin code, city or nearby place" style={{ flex: 1, minWidth: 0, border: "none", outline: "none", padding: "13px 0", fontSize: 14.5, fontWeight: 650, background: "transparent", color: T.ink, fontFamily: "inherit" }} /><button type="submit" data-testid="map-place-go" disabled={term.length < 3} style={{ flexShrink: 0, border: "none", borderRadius: 11, padding: "8px 12px", background: term.length >= 3 ? T.accent : T.line, color: "#fff", fontSize: 12.5, fontWeight: 800, fontFamily: "inherit", cursor: term.length >= 3 ? "pointer" : "default" }}>Search</button></form>
     <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
-      {term.length >= 3 && rows === null ? <div style={{ padding: 12, fontSize: 13, fontWeight: 700, color: T.inkFaint }}>Looking…</div> : null}
+      {asked.length >= 3 && rows === null ? <div style={{ padding: 12, fontSize: 13, fontWeight: 700, color: T.inkFaint }}>Looking…</div> : null}
       {rows && !rows.length ? <div data-testid="map-place-empty" style={{ padding: 12, fontSize: 13, fontWeight: 700, color: T.inkSoft }}>No place found. Try a pin code or the city's name.</div> : null}
       {(rows || []).map((p, i) => <button key={`${p.lat},${p.lng},${i}`} type="button" data-testid="map-place-row" onClick={() => onPick(p)} style={{ width: "100%", display: "block", border: "none", borderTop: i ? `1px solid ${T.line}` : "none", background: "transparent", padding: "11px 4px", textAlign: "left", cursor: "pointer", fontFamily: "inherit" }}><b style={{ display: "block", fontSize: 14, color: T.ink }}>{p.name}</b>{p.detail ? <span style={{ display: "block", fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 2 }}>{p.detail}</span> : null}</button>)}
+      {rows && rows.length ? <div style={{ fontSize: 10, color: T.inkFaint, padding: "6px 4px" }}>Places © OpenStreetMap</div> : null}
     </div>
   </div>;
 }
@@ -64010,7 +64327,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
         const found = await GloobalApi.resolveCreatorHandle(shop.handle || "");
         if (found) { setPayUses(recordPayUse(myGloobalId, found.symbolId)); setOpenCreatorPay(Boolean(intent && intent.pay)); setOpenCreator(found); } else showToast2("Could not open that shop just now.");
       }}
-    />{usedChat && typeof RentChatSheet === "function" ? <RentChatSheet withSymbolId={usedChat.id} name={usedChat.name} opening={usedChat.opening} onClose={() => setUsedChat(null)} /> : null}{
+    />{usedChat && typeof RentChatSheet === "function" ? <RentChatSheet withSymbolId={usedChat.id} name={usedChat.name} opening={usedChat.opening} face="self" onClose={() => setUsedChat(null)} /> : null}{
       /* ── ONLINE BRANDS ─────────────────────────────────────────────────
          The fixed list of big brands. Shown when a typed name matches one;
          otherwise folded into one line at the end, so it is reachable
@@ -65038,7 +65355,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       onClick={() => choosePaymentCheck(key)}
       style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, textAlign: "left", padding: "10px 12px", marginTop: 6, borderRadius: 14, border: `1.5px solid ${on ? T.accent : T.line}`, background: on ? T.accentSoft : T.surface, cursor: "pointer", fontFamily: "inherit" }}
     ><span style={{ width: 18, height: 18, borderRadius: "50%", border: `2px solid ${on ? T.accent : T.inkFaint}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{on && <span style={{ width: 8, height: 8, borderRadius: "50%", background: T.accent }} />}</span><span><span style={{ display: "block", fontSize: 13, fontWeight: 800, color: T.ink }}>{title}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 1 }}>{sub}</span></span></button>;
-  })}<div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 10, lineHeight: 1.45 }}>₹1 lakh or more always needs your PIN and a face check. Money to an outside bank always needs your PIN.</div></div><button
+  })}<div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 10, lineHeight: 1.45 }}>₹1 lakh or more always needs your PIN and a face check. Money to an outside bank always needs your PIN.</div></div><GloobalPasskeyRow symbolId={currentSymbolId || myGloobalId} onRemoved={(r) => { if (paymentCheckNow === "device" && onUpdateSecuritySettings) onUpdateSecuritySettings({ paymentCheck: "pin" }); showToast2("Fingerprint / Face ID removed"); }} /><GloobalSignOutOthersRow symbolId={currentSymbolId || myGloobalId} /><button
     onClick={() => setShowChangePin(true)}
     className="v2-row"
     style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "15px 18px", border: "none", borderTop: `1px solid ${T.line}`, background: "none", cursor: "pointer", textAlign: "left" }}
@@ -70136,7 +70453,7 @@ function CoverageDashboard({ currency = "INR", signedIn = false, onOpenProjects,
     <CoverageCard style={{ padding: 14 }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}><b style={{ fontSize: 14, color: T.ink }}>Does the money add up?</b><CoveragePill tone={b.ok ? "ok" : "bad"}>{b.ok ? <><CovCheck size={11} strokeWidth={3.5} />Yes, exactly</> : `${money(Math.abs(b.difference))} ${b.difference < 0 ? "missing" : "extra"}`}</CoveragePill></div>
       <div style={{ display: "flex", gap: 14, marginTop: 12, alignItems: "flex-end" }}><div style={{ flex: 1 }}><div style={{ fontSize: 11.5, color: T.inkFaint, fontWeight: 600, marginBottom: 5 }}>Should be here</div><div style={{ height: 104, borderRadius: 12, background: "linear-gradient(#C4B5FD,#7C3AED)", display: "flex", flexDirection: "column", justifyContent: "flex-end", padding: 8, color: "#fff", fontWeight: 800, fontSize: 12.5 }}><span>{moneyFig(b.should)}</span><span style={{ fontSize: 10.5, fontWeight: 700, opacity: 0.9, marginTop: 2 }}>all money in, minus money out</span></div></div><div style={{ fontFamily: T.fontDisplay, fontWeight: 700, fontSize: 26, color: b.ok ? "#0F8A4F" : "#B42318", paddingBottom: 40 }}>{b.ok ? "=" : "≠"}</div><div style={{ flex: 1 }}><div style={{ fontSize: 11.5, color: T.inkFaint, fontWeight: 600, marginBottom: 5 }}>Is here</div><div style={{ height: Math.max(40, Math.min(104 * (b.should > 0 ? b.does / b.should : 1), 140)), borderRadius: 12, background: "#5B34E6", display: "flex", alignItems: "flex-end", padding: 8, color: "#fff", fontWeight: 800, fontSize: 12.5 }}>{moneyFig(b.does)}</div></div></div>
       {/* (30 Nov) Three short rows, not a paragraph: what "Is here" is made of. */}
-      <div data-testid="coverage-is-here" style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 5 }}>{[["People's accounts", b.parts.balances], ["Country pools · test money", b.parts.pools], ["Creator Share kept for people", b.parts.custody]].map(([label, value]) => <div key={label} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, fontSize: 12, fontWeight: 600, color: T.inkSoft }}><span>{label}</span><b style={{ color: T.ink, fontWeight: 800, whiteSpace: "nowrap" }}>{money(value)}</b></div>)}</div>
+      <div data-testid="coverage-is-here" style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 5 }}>{[["People's accounts", b.parts.balances], ["Country pools · test money", b.parts.pools], ["Creator Share kept for people", b.parts.custody], ...(b.parts.feesHeld ? [["PayLater fees for the partner bank", b.parts.feesHeld]] : [])].map(([label, value]) => <div key={label} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, fontSize: 12, fontWeight: 600, color: T.inkSoft }}><span>{label}</span><b style={{ color: T.ink, fontWeight: 800, whiteSpace: "nowrap" }}>{money(value)}</b></div>)}</div>
       <div style={{ fontSize: 11, color: T.inkFaint, fontWeight: 600, marginTop: 8, lineHeight: 1.45 }}>{`Checked daily · last ${coverageClock(b.checkedAt).slice(0, 5)} · ${b.currencies} currenc${b.currencies === 1 ? "y" : "ies"}${b.unconvertible.length ? ` · could not convert ${b.unconvertible.join(", ")}` : ""}${b.unopened ? ` · ${b.unopened} corridor${b.unopened === 1 ? "" : "s"} never opened, not counted` : ""}${b.legacy ? ` · ${money(Math.abs(b.legacy))} set aside on ${new Date(b.legacySince).toLocaleDateString([], { day: "numeric", month: "short" })}` : ""}`}</div>
       {books.length ? <div style={{ display: "flex", gap: 4, marginTop: 10 }}>{books.slice().reverse().map((d) => <div key={d.day} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}><span style={{ width: 24, height: 24, borderRadius: "50%", display: "grid", placeItems: "center", background: d.ok ? "#E5F4EC" : "#FDE8E8" }}>{d.ok ? <CovCheck size={12} color="#0F8A4F" strokeWidth={3.5} /> : <CovMinus size={12} color="#B42318" strokeWidth={3.5} />}</span><span style={{ fontSize: 10, color: T.inkFaint, fontWeight: 700 }}>{new Date(`${d.day}T12:00:00Z`).toLocaleDateString([], { weekday: "short" })}</span></div>)}</div> : null}
     </CoverageCard>
@@ -85945,7 +86262,11 @@ var hellooApi = {
   calls: () => hellooHttp.get("/api/helloo/calls"),
   activeCall: () => hellooHttp.get("/api/helloo/calls/active"),
   // "I have looked at my calls": the missed ones stop counting on the icon.
-  callsSeen: () => hellooHttp.post("/api/helloo/calls/seen", {}),
+  // Both asked without a side: the icon counts every side of the person
+  // (personal and each shop), and "calls looked at" is the person's, so
+  // the server and this phone count the same way (audit C4).
+  callsSeen: () => gloobalApiClient.post("/api/helloo/calls/seen", {}),
+  badge: () => gloobalApiClient.get("/api/helloo/badge"),
   callAction: (id, action) => hellooHttp.post(`/api/helloo/calls/${encodeURIComponent(id)}/${action}`, {}),
   // Groups and announcement groups (server lib/hellooGroups.js). People
   // who know you are added; anyone else is invited.
@@ -86377,7 +86698,11 @@ function useHellooLive(enabled, onEvent, sendRef) {
         ws = null;
         if (stopped) return;
         setStatus("offline");
-        if (e && e.code === 4401) return; // token refused: the session-expired path takes over
+        // Token refused. Nothing used to follow: the person stayed on screen,
+        // signed in to nothing, until their next tap (audit). One ordinary
+        // request now runs the app's own session-expired path if the token
+        // really is dead, and costs nothing if it is not.
+        if (e && e.code === 4401) { hellooApi.faces().catch(() => {}); return; }
         schedule();
       };
       ws.onerror = () => {};
@@ -86682,6 +87007,32 @@ function hellooSetAppBadge(count) {
     else navigator.clearAppBadge?.();
   } catch (e) { /* never worth a crash */ }
 }
+// ── An order paid for but not yet placed (audit C7, 3 Dec 2026) ─────────
+// Helloo pays first and then places the order. If the app closed or the
+// network dropped in between, the paid reference lived only in memory, so
+// the shop had the money and no order. It is now kept on the phone until
+// the order is placed, and placed again the next time Helloo opens — within
+// the hour the server accepts a payment for an order.
+var HELLOO_PENDING_ORDERS_KEY = "helloo.pendingOrders.v1";
+var HELLOO_PENDING_ORDER_MS = 60 * 60 * 1000;
+function hellooPendingOrdersLoad() {
+  try { const v = JSON.parse(localStorage.getItem(HELLOO_PENDING_ORDERS_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+}
+function hellooPendingOrdersSave(list) {
+  try { localStorage.setItem(HELLOO_PENDING_ORDERS_KEY, JSON.stringify(list.slice(-20))); } catch (e) { /* this session only */ }
+}
+function hellooPendingOrderAdd(entry) {
+  hellooPendingOrdersSave(hellooPendingOrdersLoad().filter((p) => p.clientId !== entry.clientId).concat([entry]));
+}
+function hellooPendingOrderDrop(clientId) {
+  hellooPendingOrdersSave(hellooPendingOrdersLoad().filter((p) => p.clientId !== clientId));
+}
+// Placed on the side it was paid from, whatever side is open now.
+function hellooPendingOrderSend(p) {
+  const path = `/api/helloo/chats/${encodeURIComponent(p.chatId)}/messages${p.as ? `?as=${encodeURIComponent(p.as)}` : ""}`;
+  return gloobalApiClient.post(path, { kind: "order", clientId: p.clientId, referenceId: p.referenceId, order: { items: p.items, note: p.note || "" } });
+}
+
 var HELLOO_CALLS_SEEN_KEY = "helloo.callsSeenAt.v1";
 function hellooCallsSeenLoad() { try { return Number(localStorage.getItem(HELLOO_CALLS_SEEN_KEY)) || 0; } catch (e) { return 0; } }
 function hellooCallsSeenSave(at) { try { localStorage.setItem(HELLOO_CALLS_SEEN_KEY, String(at)); } catch (e) { /* this tab only */ } }
@@ -88033,6 +88384,7 @@ function HellooRoot() {
   const menuBump = (it, by) => setMenu((m) => { const n = Math.max(0, Math.min(50, (m.basket[it.id] || 0) + by)); const basket = Object.assign({}, m.basket, { [it.id]: n }); if (!n) delete basket[it.id]; return Object.assign({}, m, { basket, error: "" }); });
   const placeOrder = async (chatId, referenceId, clientId) => {
     await sendMessage(chatId, { kind: "order", clientId, referenceId, order: { items: menuLines.map((l) => ({ id: l.it.id, qty: l.qty })), note: menu.note.trim() } });
+    hellooPendingOrderDrop(clientId);
     setMenu(MENU_EMPTY);
     setSheet(null);
     setToast("Order placed · the shop will answer here");
@@ -88060,6 +88412,8 @@ function HellooRoot() {
         referenceId = result && result.transaction && result.transaction.referenceId;
         if (!referenceId) throw new Error("The payment did not go through. Nothing was taken.");
         setMenu((m) => Object.assign({}, m, { paidRef: referenceId, clientId }));
+        // Kept on the phone until the order is placed (hellooPendingOrderAdd).
+        hellooPendingOrderAdd({ account: user.symbolId, as: hellooFaceNow.as || "", chatId, clientId, referenceId, items: menuLines.map((l) => ({ id: l.it.id, qty: l.qty })), note: menu.note.trim(), at: Date.now() });
       }
     } catch (err) {
       setMenu((m) => Object.assign({}, m, { busy: false, error: gloobalApiIsUnreachable(err) ? "The GLOOBAL server is waking up. Nothing was taken; try again in a moment." : err.message }));
@@ -88071,6 +88425,35 @@ function HellooRoot() {
       setMenu((m) => Object.assign({}, m, { busy: false, paidRef: referenceId, clientId, error: `You paid, but the order did not reach the chat${err && err.message ? ` (${err.message})` : ""}. Tap the button to place it; you will not be charged again.` }));
     }
   };
+  // An order paid for when Helloo last ran but never placed: place it now,
+  // once, when the chats have loaded. Too old, or the prices changed, and
+  // the person is told plainly what to do; the money is never left unsaid.
+  const pendingTried = useRefH9(false);
+  useEffectH9(() => {
+    if (!signedIn || !user || !chatRows || pendingTried.current) return;
+    pendingTried.current = true;
+    const mine = hellooPendingOrdersLoad().filter((p) => p.account === user.symbolId);
+    if (!mine.length) return;
+    (async () => {
+      for (const p of mine) {
+        if (Date.now() - Number(p.at || 0) > HELLOO_PENDING_ORDER_MS) {
+          hellooPendingOrderDrop(p.clientId);
+          setToast("An order you paid for could not be placed in time. Ask the shop to send the money back from the chat.");
+          continue;
+        }
+        try {
+          await hellooPendingOrderSend(p);
+          hellooPendingOrderDrop(p.clientId);
+          refreshChats();
+          setToast("Your paid order has now reached the shop");
+        } catch (err) {
+          if (gloobalApiIsUnreachable(err)) continue; // kept; tried again next time
+          hellooPendingOrderDrop(p.clientId);
+          setToast(`Your paid order could not be placed${err && err.message ? `: ${err.message}` : ""}. Ask the shop to send the money back from the chat.`);
+        }
+      }
+    })();
+  }, [signedIn, user && user.symbolId, chatRows ? 1 : 0]);
   const answerOrder = async (messageId, status) => {
     setOrderBusy(messageId);
     try {
@@ -88258,12 +88641,33 @@ function HellooRoot() {
   const [callsSeenAt, setCallsSeenAt] = useStateH9(hellooCallsSeenLoad);
   const iconCount = useRefH9(null);
   const iconShown = useRefH9(-1);
+  // The number itself is the server's (GET /api/helloo/badge): every side
+  // of the person, the same rule a push uses, so the icon no longer changes
+  // between a push arriving and the app opening (audit C4, 3 Dec 2026).
+  // What this phone counted only says WHEN to ask again, and stands in if
+  // the server cannot be asked.
+  const iconAsk = useRefH9(-1);
+  const iconTimer = useRefH9(0);
   useEffectH9(() => {
-    const n = signedIn ? iconCount.current : 0;
-    if (n === null || n === iconShown.current) return;
-    iconShown.current = n;
-    hellooSetAppBadge(n);
+    if (!signedIn) {
+      if (iconShown.current !== 0) { iconShown.current = 0; hellooSetAppBadge(0); }
+      return;
+    }
+    const local = iconCount.current;
+    if (local === null || local === iconAsk.current) return;
+    iconAsk.current = local;
+    // One question at a time, a moment after the count settles. The timer
+    // lives in a ref, not in this effect's cleanup: this effect runs on
+    // every render, and a cleanup would cancel it before it ever fired.
+    clearTimeout(iconTimer.current);
+    iconTimer.current = setTimeout(() => {
+      hellooApi.badge()
+        .then((r) => (r && Number.isFinite(Number(r.total)) ? Number(r.total) : local))
+        .catch(() => local)
+        .then((n) => { if (n !== iconShown.current) { iconShown.current = n; hellooSetAppBadge(n); } });
+    }, 800);
   });
+  useEffectH9(() => () => clearTimeout(iconTimer.current), []);
   useEffectH9(() => {
     if (!signedIn || tab !== "calls") return;
     const at = Date.now();
@@ -88273,7 +88677,7 @@ function HellooRoot() {
   // Back to the front: whatever came while the app was hidden is counted.
   useEffectH9(() => {
     if (!signedIn) return undefined;
-    const onVisible = () => { if (document.visibilityState === "visible") refreshCalls(); };
+    const onVisible = () => { if (document.visibilityState === "visible") { iconAsk.current = -1; refreshCalls(); } };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [signedIn, refreshCalls]);

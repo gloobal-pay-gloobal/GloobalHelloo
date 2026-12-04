@@ -1337,6 +1337,7 @@ function HellooRoot() {
   const menuBump = (it, by) => setMenu((m) => { const n = Math.max(0, Math.min(50, (m.basket[it.id] || 0) + by)); const basket = Object.assign({}, m.basket, { [it.id]: n }); if (!n) delete basket[it.id]; return Object.assign({}, m, { basket, error: "" }); });
   const placeOrder = async (chatId, referenceId, clientId) => {
     await sendMessage(chatId, { kind: "order", clientId, referenceId, order: { items: menuLines.map((l) => ({ id: l.it.id, qty: l.qty })), note: menu.note.trim() } });
+    hellooPendingOrderDrop(clientId);
     setMenu(MENU_EMPTY);
     setSheet(null);
     setToast("Order placed · the shop will answer here");
@@ -1364,6 +1365,8 @@ function HellooRoot() {
         referenceId = result && result.transaction && result.transaction.referenceId;
         if (!referenceId) throw new Error("The payment did not go through. Nothing was taken.");
         setMenu((m) => Object.assign({}, m, { paidRef: referenceId, clientId }));
+        // Kept on the phone until the order is placed (hellooPendingOrderAdd).
+        hellooPendingOrderAdd({ account: user.symbolId, as: hellooFaceNow.as || "", chatId, clientId, referenceId, items: menuLines.map((l) => ({ id: l.it.id, qty: l.qty })), note: menu.note.trim(), at: Date.now() });
       }
     } catch (err) {
       setMenu((m) => Object.assign({}, m, { busy: false, error: gloobalApiIsUnreachable(err) ? "The GLOOBAL server is waking up. Nothing was taken; try again in a moment." : err.message }));
@@ -1375,6 +1378,35 @@ function HellooRoot() {
       setMenu((m) => Object.assign({}, m, { busy: false, paidRef: referenceId, clientId, error: `You paid, but the order did not reach the chat${err && err.message ? ` (${err.message})` : ""}. Tap the button to place it; you will not be charged again.` }));
     }
   };
+  // An order paid for when Helloo last ran but never placed: place it now,
+  // once, when the chats have loaded. Too old, or the prices changed, and
+  // the person is told plainly what to do; the money is never left unsaid.
+  const pendingTried = useRefH9(false);
+  useEffectH9(() => {
+    if (!signedIn || !user || !chatRows || pendingTried.current) return;
+    pendingTried.current = true;
+    const mine = hellooPendingOrdersLoad().filter((p) => p.account === user.symbolId);
+    if (!mine.length) return;
+    (async () => {
+      for (const p of mine) {
+        if (Date.now() - Number(p.at || 0) > HELLOO_PENDING_ORDER_MS) {
+          hellooPendingOrderDrop(p.clientId);
+          setToast("An order you paid for could not be placed in time. Ask the shop to send the money back from the chat.");
+          continue;
+        }
+        try {
+          await hellooPendingOrderSend(p);
+          hellooPendingOrderDrop(p.clientId);
+          refreshChats();
+          setToast("Your paid order has now reached the shop");
+        } catch (err) {
+          if (gloobalApiIsUnreachable(err)) continue; // kept; tried again next time
+          hellooPendingOrderDrop(p.clientId);
+          setToast(`Your paid order could not be placed${err && err.message ? `: ${err.message}` : ""}. Ask the shop to send the money back from the chat.`);
+        }
+      }
+    })();
+  }, [signedIn, user && user.symbolId, chatRows ? 1 : 0]);
   const answerOrder = async (messageId, status) => {
     setOrderBusy(messageId);
     try {
@@ -1562,12 +1594,33 @@ function HellooRoot() {
   const [callsSeenAt, setCallsSeenAt] = useStateH9(hellooCallsSeenLoad);
   const iconCount = useRefH9(null);
   const iconShown = useRefH9(-1);
+  // The number itself is the server's (GET /api/helloo/badge): every side
+  // of the person, the same rule a push uses, so the icon no longer changes
+  // between a push arriving and the app opening (audit C4, 3 Dec 2026).
+  // What this phone counted only says WHEN to ask again, and stands in if
+  // the server cannot be asked.
+  const iconAsk = useRefH9(-1);
+  const iconTimer = useRefH9(0);
   useEffectH9(() => {
-    const n = signedIn ? iconCount.current : 0;
-    if (n === null || n === iconShown.current) return;
-    iconShown.current = n;
-    hellooSetAppBadge(n);
+    if (!signedIn) {
+      if (iconShown.current !== 0) { iconShown.current = 0; hellooSetAppBadge(0); }
+      return;
+    }
+    const local = iconCount.current;
+    if (local === null || local === iconAsk.current) return;
+    iconAsk.current = local;
+    // One question at a time, a moment after the count settles. The timer
+    // lives in a ref, not in this effect's cleanup: this effect runs on
+    // every render, and a cleanup would cancel it before it ever fired.
+    clearTimeout(iconTimer.current);
+    iconTimer.current = setTimeout(() => {
+      hellooApi.badge()
+        .then((r) => (r && Number.isFinite(Number(r.total)) ? Number(r.total) : local))
+        .catch(() => local)
+        .then((n) => { if (n !== iconShown.current) { iconShown.current = n; hellooSetAppBadge(n); } });
+    }, 800);
   });
+  useEffectH9(() => () => clearTimeout(iconTimer.current), []);
   useEffectH9(() => {
     if (!signedIn || tab !== "calls") return;
     const at = Date.now();
@@ -1577,7 +1630,7 @@ function HellooRoot() {
   // Back to the front: whatever came while the app was hidden is counted.
   useEffectH9(() => {
     if (!signedIn) return undefined;
-    const onVisible = () => { if (document.visibilityState === "visible") refreshCalls(); };
+    const onVisible = () => { if (document.visibilityState === "visible") { iconAsk.current = -1; refreshCalls(); } };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [signedIn, refreshCalls]);

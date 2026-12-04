@@ -101,7 +101,11 @@ var hellooApi = {
   calls: () => hellooHttp.get("/api/helloo/calls"),
   activeCall: () => hellooHttp.get("/api/helloo/calls/active"),
   // "I have looked at my calls": the missed ones stop counting on the icon.
-  callsSeen: () => hellooHttp.post("/api/helloo/calls/seen", {}),
+  // Both asked without a side: the icon counts every side of the person
+  // (personal and each shop), and "calls looked at" is the person's, so
+  // the server and this phone count the same way (audit C4).
+  callsSeen: () => gloobalApiClient.post("/api/helloo/calls/seen", {}),
+  badge: () => gloobalApiClient.get("/api/helloo/badge"),
   callAction: (id, action) => hellooHttp.post(`/api/helloo/calls/${encodeURIComponent(id)}/${action}`, {}),
   // Groups and announcement groups (server lib/hellooGroups.js). People
   // who know you are added; anyone else is invited.
@@ -533,7 +537,11 @@ function useHellooLive(enabled, onEvent, sendRef) {
         ws = null;
         if (stopped) return;
         setStatus("offline");
-        if (e && e.code === 4401) return; // token refused: the session-expired path takes over
+        // Token refused. Nothing used to follow: the person stayed on screen,
+        // signed in to nothing, until their next tap (audit). One ordinary
+        // request now runs the app's own session-expired path if the token
+        // really is dead, and costs nothing if it is not.
+        if (e && e.code === 4401) { hellooApi.faces().catch(() => {}); return; }
         schedule();
       };
       ws.onerror = () => {};
@@ -838,6 +846,32 @@ function hellooSetAppBadge(count) {
     else navigator.clearAppBadge?.();
   } catch (e) { /* never worth a crash */ }
 }
+// ── An order paid for but not yet placed (audit C7, 3 Dec 2026) ─────────
+// Helloo pays first and then places the order. If the app closed or the
+// network dropped in between, the paid reference lived only in memory, so
+// the shop had the money and no order. It is now kept on the phone until
+// the order is placed, and placed again the next time Helloo opens — within
+// the hour the server accepts a payment for an order.
+var HELLOO_PENDING_ORDERS_KEY = "helloo.pendingOrders.v1";
+var HELLOO_PENDING_ORDER_MS = 60 * 60 * 1000;
+function hellooPendingOrdersLoad() {
+  try { const v = JSON.parse(localStorage.getItem(HELLOO_PENDING_ORDERS_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+}
+function hellooPendingOrdersSave(list) {
+  try { localStorage.setItem(HELLOO_PENDING_ORDERS_KEY, JSON.stringify(list.slice(-20))); } catch (e) { /* this session only */ }
+}
+function hellooPendingOrderAdd(entry) {
+  hellooPendingOrdersSave(hellooPendingOrdersLoad().filter((p) => p.clientId !== entry.clientId).concat([entry]));
+}
+function hellooPendingOrderDrop(clientId) {
+  hellooPendingOrdersSave(hellooPendingOrdersLoad().filter((p) => p.clientId !== clientId));
+}
+// Placed on the side it was paid from, whatever side is open now.
+function hellooPendingOrderSend(p) {
+  const path = `/api/helloo/chats/${encodeURIComponent(p.chatId)}/messages${p.as ? `?as=${encodeURIComponent(p.as)}` : ""}`;
+  return gloobalApiClient.post(path, { kind: "order", clientId: p.clientId, referenceId: p.referenceId, order: { items: p.items, note: p.note || "" } });
+}
+
 var HELLOO_CALLS_SEEN_KEY = "helloo.callsSeenAt.v1";
 function hellooCallsSeenLoad() { try { return Number(localStorage.getItem(HELLOO_CALLS_SEEN_KEY)) || 0; } catch (e) { return 0; } }
 function hellooCallsSeenSave(at) { try { localStorage.setItem(HELLOO_CALLS_SEEN_KEY, String(at)); } catch (e) { /* this tab only */ } }
