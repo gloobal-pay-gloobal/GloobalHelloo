@@ -33,3 +33,7 @@ test("New post: the Say something box is bigger than the picture box", () => {
   assert.match(src, /data-testid="social-caption" style=\{\{[^}]*minHeight: status \? undefined : 200/);
   assert.match(src, /className="v2-tap" style=\{\{ height: status \? 240 : 150/);
 });
+
+test("feed media: smooth corners, a square for pictures, an upright rectangle for reels and videos", () => {
+  assert.match(src, /data-testid="social-post-media" onClick=\{onTap\} style=\{\{ position: "relative", width: "calc\(100% - 24px\)", margin: "0 12px", aspectRatio: video \? "4 \/ 5" : "1 \/ 1",[^}]*borderRadius: 24/);
+});
