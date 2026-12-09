@@ -1,0 +1,30 @@
+// A post reads: name once at the top, then what they wrote, then the
+// picture. Hashtags still place the post but are not shown. (10 Dec 2026)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const src = readFileSync(new URL("../frontend/screens/Social.jsx", import.meta.url), "utf8");
+const shown = new Function(src.slice(src.indexOf("function socialCaptionShown("), src.indexOf("\n}\n", src.indexOf("function socialCaptionShown(")) + 3) + "; return socialCaptionShown;")();
+
+test("hashtags are taken out of what a post shows", () => {
+  assert.equal(shown("Closing a sale #sales #training"), "Closing a sale");
+  assert.equal(shown("#food #delhi"), "");
+  assert.equal(shown("Momos 🥟 #food\n#delhi"), "Momos 🥟");
+  assert.equal(shown("a#b stays"), "a#b stays");
+  assert.equal(shown("Part 1\n\n\n\n#x1\nPart 2"), "Part 1\n\nPart 2");
+});
+
+test("comments keep their hashtags as written", () => {
+  assert.match(src, /<SocialCaption text=\{c\.text\} mentions=\{c\.mentions\} onMention=\{onMention\} showTags \/>/);
+});
+
+test("the feed card: caption before the picture, the name not repeated", () => {
+  const card = src.slice(src.indexOf("function SocialPostCard("), src.indexOf("function SocialPostCard(") + 9000);
+  assert.ok(card.indexOf('data-testid="social-post-caption"') < card.indexOf("aspectRatio: video"));
+  assert.doesNotMatch(card, /<b>\{a\.handle \|\| a\.name\}<\/b> <HellooBadge/);
+});
+
+test("New post: Say something comes before the pictures", () => {
+  const c = src.slice(src.indexOf("function SocialComposer("));
+  assert.ok(c.indexOf('data-testid="social-caption"') < c.indexOf("files.length === 0 ? <button"));
+});
