@@ -7,7 +7,7 @@
 // button that opens that shop's menu in a chat — the same order flow as
 // everywhere else in Helloo.
 import { useState as useStateH40, useEffect as useEffectH40, useRef as useRefH40, useCallback as useCallbackH40 } from "react";
-import { BarChart2 as SxViews, Users as SxVisitors, Heart as SxHeart, MessageCircle as SxComment, Coins as SxCoins, Grid3x3 as SxGrid, Clapperboard as SxReels, PlaySquare as SxVideo, CircleDashed as SxStory, Images as SxPost, MoreHorizontal as SxMore, Volume2 as SxSound, VolumeX as SxMute, ImagePlus as SxAddPic, Tag as SxTag, TrendingUp as SxTrend, SlidersHorizontal as SxFilter, Hash as SxHash, Copy as SxCopy, Clock as SxClock, Eye as SxEye, EyeOff as SxEyeOff, Repeat2 as SxRepost, Bookmark as SxSave, AtSign as SxAt, History as SxMine, Menu as SxLines, Library as SxSaved, FolderPlus as SxNewFolder, Globe2 as SxGlobe, Lock as SxLock } from "lucide-react";
+import { BarChart2 as SxViews, Users as SxVisitors, Heart as SxHeart, MessageCircle as SxComment, Coins as SxCoins, Grid3x3 as SxGrid, Clapperboard as SxReels, PlaySquare as SxVideo, CircleDashed as SxStory, Images as SxPost, MoreHorizontal as SxMore, Volume2 as SxSound, VolumeX as SxMute, ImagePlus as SxAddPic, Tag as SxTag, TrendingUp as SxTrend, SlidersHorizontal as SxFilter, Hash as SxHash, Copy as SxCopy, Clock as SxClock, Eye as SxEye, EyeOff as SxEyeOff, Repeat2 as SxRepost, Bookmark as SxSave, AtSign as SxAt, History as SxMine, Menu as SxLines, Library as SxSaved, FolderPlus as SxNewFolder, Globe2 as SxGlobe, Lock as SxLock, Play as SxPlay, Pause as SxPause, RotateCcw as SxReplay, ChevronsDown as SxAutoNext } from "lucide-react";
 
 // Who you are on Social — yourself or a shop you run — is chosen here, apart
 // from who you are in chats. It starts as yourself and is kept on the phone.
@@ -256,16 +256,61 @@ function SocialGrid({ posts, onOpen, masonry }) {
   return <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gridAutoRows: masonry ? 124 : 150, gap: 3, padding: "0 3px" }}>{posts.map((p, i) => <div key={p.id} style={{ gridRow: masonry && i % 5 === 0 ? "span 2" : undefined }}><SocialTile post={p} onOpen={onOpen} /></div>)}</div>;
 }
 // A video that plays while it is on screen, muted until tapped.
-function SocialVideo({ src, fill, muted, onMuted }) {
+//
+// (9 Dec) Full screen (`controls`, the reels and the post viewer): one tap
+// on the video opens the controls in the middle — sound, pause or play,
+// start again, and Auto scroll when there is a next one to scroll to. A
+// tap anywhere else, or 3 seconds of playing, puts them away. Pausing puts
+// them away too and leaves a small play mark; tap again for the controls.
+// A quick second tap is still a like (the viewer handles that), so one tap
+// waits a moment before it opens anything.
+// Auto scroll: the video plays once instead of looping, then the next one
+// comes up. The choice is kept on this phone.
+var socialAutoScrollKey = "helloo.reelsAutoScroll";
+function socialAutoScrollSaved() { try { return localStorage.getItem(socialAutoScrollKey) === "1"; } catch (e) { return false; } }
+function SocialVideo({ src, fill, muted, onMuted, controls = false, autoScroll = false, onAutoScroll = null, onEnded = null }) {
   const ref = useRefH40(null);
+  const userPaused = useRefH40(false);
+  const [paused, setPaused] = useStateH40(false);
+  const [open, setOpen] = useStateH40(false);
+  const tapTimer = useRefH40(null);
+  const hideTimer = useRefH40(null);
   useEffectH40(() => {
     const v = ref.current;
     if (!v || typeof IntersectionObserver === "undefined") return undefined;
-    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting && e.intersectionRatio > 0.6) v.play().catch(() => {}); else v.pause(); }, { threshold: [0, 0.6, 1] });
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting && e.intersectionRatio > 0.6) { if (!userPaused.current) v.play().catch(() => {}); } else { v.pause(); setOpen(false); } }, { threshold: [0, 0.6, 1] });
     io.observe(v);
     return () => io.disconnect();
   }, [src]);
-  return <div style={{ position: "relative", width: "100%", height: "100%", background: "#000" }}><video ref={ref} src={src} muted={muted} loop playsInline preload="metadata" onClick={() => onMuted(!muted)} style={{ width: "100%", height: "100%", objectFit: fill ? "cover" : "contain", display: "block" }} /><button onClick={() => onMuted(!muted)} aria-label={muted ? "Sound on" : "Sound off"} className="v2-tap" style={{ position: "absolute", right: 12, bottom: 12, width: 34, height: 34, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>{muted ? <SxMute size={16} color="#fff" /> : <SxSound size={16} color="#fff" />}</button></div>;
+  useEffectH40(() => () => { clearTimeout(tapTimer.current); clearTimeout(hideTimer.current); }, []);
+  // Open while playing: put away after 3 seconds. Open while paused: stays.
+  useEffectH40(() => { clearTimeout(hideTimer.current); if (open && !paused) hideTimer.current = setTimeout(() => setOpen(false), 3000); return () => clearTimeout(hideTimer.current); }, [open, paused, muted, autoScroll]);
+  const playPause = () => { const v = ref.current; if (!v) return; if (v.paused) { userPaused.current = false; v.play().catch(() => {}); } else { userPaused.current = true; v.pause(); setOpen(false); } };
+  const replay = () => { const v = ref.current; if (!v) return; userPaused.current = false; try { v.currentTime = 0; } catch (e) { /* fine */ } v.play().catch(() => {}); };
+  const onTap = () => {
+    if (!controls) { onMuted(!muted); return; }
+    if (tapTimer.current) { clearTimeout(tapTimer.current); tapTimer.current = null; return; } // a double tap: a like
+    tapTimer.current = setTimeout(() => { tapTimer.current = null; setOpen((o) => !o); }, 300);
+  };
+  const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
+  const round = (big) => ({ width: big ? 72 : 52, height: big ? 72 : 52, borderRadius: "50%", border: "1px solid rgba(255,255,255,0.18)", background: "rgba(0,0,0,0.42)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, flexShrink: 0 });
+  const ended = () => { if (autoScroll && onEnded) onEnded(); };
+  return <div onClick={onTap} style={{ position: "relative", width: "100%", height: "100%", background: "#000" }}>
+    <video ref={ref} src={src} muted={muted} loop={!(controls && autoScroll && onEnded)} playsInline preload="metadata" onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onEnded={ended} style={{ width: "100%", height: "100%", objectFit: fill ? "cover" : "contain", display: "block" }} />
+    {!controls ? <button onClick={stop(() => onMuted(!muted))} aria-label={muted ? "Sound on" : "Sound off"} className="v2-tap" style={{ position: "absolute", right: 12, bottom: 12, width: 34, height: 34, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>{muted ? <SxMute size={16} color="#fff" /> : <SxSound size={16} color="#fff" />}</button> : null}
+    {controls && paused && !open ? <span data-testid="social-video-paused" aria-hidden="true" style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", zIndex: 4, width: 64, height: 64, borderRadius: "50%", background: "rgba(0,0,0,0.32)", display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}><SxPlay size={30} color="#fff" fill="#fff" style={{ marginLeft: 3 }} /></span> : null}
+    {controls && open ? <div data-testid="social-video-controls" onClick={(e) => { e.stopPropagation(); setOpen(false); }} style={{ position: "absolute", inset: 0, zIndex: 4, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 18, background: "rgba(0,0,0,0.18)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 22 }}>
+        <button type="button" data-testid="social-video-sound" onClick={stop(() => onMuted(!muted))} aria-label={muted ? "Sound on" : "Sound off"} className="v2-tap" style={round(false)}>{muted ? <SxMute size={22} color="#fff" /> : <SxSound size={22} color="#fff" />}</button>
+        <button type="button" data-testid="social-video-play" onClick={stop(playPause)} aria-label={paused ? "Play" : "Pause"} className="v2-tap" style={round(true)}>{paused ? <SxPlay size={32} color="#fff" fill="#fff" style={{ marginLeft: 4 }} /> : <SxPause size={32} color="#fff" fill="#fff" />}</button>
+        <button type="button" data-testid="social-video-replay" onClick={stop(replay)} aria-label="Start again" className="v2-tap" style={round(false)}><SxReplay size={22} color="#fff" /></button>
+      </div>
+      {onAutoScroll && onEnded ? <button type="button" role="switch" aria-checked={autoScroll} data-testid="social-video-autoscroll" onClick={stop(() => onAutoScroll(!autoScroll))} className="v2-tap" style={{ display: "inline-flex", alignItems: "center", gap: 10, height: 40, padding: "0 8px 0 14px", borderRadius: 999, border: "1px solid rgba(255,255,255,0.18)", background: "rgba(0,0,0,0.42)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", color: "#fff", fontSize: 13.5, fontWeight: 800, fontFamily: T.fontBody, cursor: "pointer" }}>
+        <SxAutoNext size={17} color="#fff" />Auto scroll
+        <span aria-hidden="true" style={{ position: "relative", width: 38, height: 22, borderRadius: 999, background: autoScroll ? "#22C55E" : "rgba(255,255,255,0.28)", transition: "background 160ms" }}><span style={{ position: "absolute", top: 2, left: autoScroll ? 18 : 2, width: 18, height: 18, borderRadius: "50%", background: "#fff", transition: "left 160ms" }} /></span>
+      </button> : null}
+    </div> : null}
+  </div>;
 }
 // The item a post is selling. Its CEL button is the one way to pay from a
 // post: it opens the shop with this item picked. Sold out (or taken off
@@ -979,7 +1024,7 @@ function SocialProfile({ state, me, photos, act, onBack, onOpen, onMessage, onCa
 }
 
 // ── One post, full screen ───────────────────────────────────────────────
-function SocialViewer({ post, photos, act, muted, onMuted, onBack, embedded = false, top = null, chip = null }) {
+function SocialViewer({ post, photos, act, muted, onMuted, onBack, embedded = false, top = null, chip = null, autoScroll = false, onAutoScroll = null, onNext = null }) {
   // A reel with its full video: swipe across (either way) to watch all of it.
   const across = useRefH40(null);
   const onAcrossStart = (e) => { const t = e.touches && e.touches[0]; across.current = t ? { x: t.clientX, y: t.clientY } : null; };
@@ -1013,7 +1058,7 @@ function SocialViewer({ post, photos, act, muted, onMuted, onBack, embedded = fa
   return <div data-testid="social-viewer" onTouchStart={onAcrossStart} onTouchEnd={onAcrossEnd} style={{ position: "absolute", inset: 0, zIndex: embedded ? 1 : 50, background: "#000", overflow: "hidden", fontFamily: T.fontBody }}>
     {/* No picture without "Confirm it's you": say so here, not a black screen. */}
     <div style={{ position: "absolute", left: 10, right: 10, top: "34%", zIndex: 6 }}><GloobalSealedGate onSetup={() => { try { window.open("https://gloobalv3.netlify.app/", "_blank", "noopener"); } catch (e) { /* fine */ } }} /></div>
-    <div data-testid="social-viewer-media" onClick={onTap} style={{ position: "absolute", inset: 0 }}>{video ? <SocialVideo src={socialMediaSrc(m[0])} muted={muted} onMuted={onMuted} /> : <div style={{ display: "flex", width: "100%", height: "100%", overflowX: "auto", scrollSnapType: "x mandatory", scrollbarWidth: "none" }}>{m.map((x) => <img key={x.id} src={socialMediaSrc(x)} alt="" style={{ flex: "0 0 100%", width: "100%", height: "100%", objectFit: "contain", scrollSnapAlign: "start" }} />)}</div>}</div>
+    <div data-testid="social-viewer-media" onClick={onTap} style={{ position: "absolute", inset: 0 }}>{video ? <SocialVideo src={socialMediaSrc(m[0])} muted={muted} onMuted={onMuted} controls autoScroll={autoScroll} onAutoScroll={onAutoScroll} onEnded={onNext} /> : <div style={{ display: "flex", width: "100%", height: "100%", overflowX: "auto", scrollSnapType: "x mandatory", scrollbarWidth: "none" }}>{m.map((x) => <img key={x.id} src={socialMediaSrc(x)} alt="" style={{ flex: "0 0 100%", width: "100%", height: "100%", objectFit: "contain", scrollSnapAlign: "start" }} />)}</div>}</div>
     {burst ? <span data-testid="social-viewer-burst" style={{ position: "absolute", inset: 0, zIndex: 2, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}><SxHeart size={110} color="#fff" fill="#fff" style={{ filter: "drop-shadow(0 8px 24px rgba(0,0,0,0.45))" }} /></span> : null}
     <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0.4) 0%, transparent 20%, transparent 55%, rgba(0,0,0,0.75) 100%)", pointerEvents: "none" }} />
     {top}
@@ -1078,6 +1123,10 @@ function SocialReels({ format, onFormat, list, setList, photos, act, muted, onMu
   useEffectH40(() => { if (!list || list.format !== format) { setAt(0); if (box.current) box.current.scrollTop = 0; load(false); } }, [format]);
   const posts = list && list.format === format ? list.posts : null;
   const pager = useSocialPager(box, posts ? posts.length : 0);
+  // Auto scroll (9 Dec): when a reel ends, the next one comes up.
+  const [autoScroll, setAutoScroll] = useStateH40(socialAutoScrollSaved);
+  const changeAutoScroll = (on) => { setAutoScroll(on); try { localStorage.setItem(socialAutoScrollKey, on ? "1" : "0"); } catch (e) { /* private window */ } };
+  const goNext = (i) => { const el = box.current; if (!el || !posts || i + 1 >= posts.length) return; const h = Math.max(1, el.clientHeight); try { el.scrollTo({ top: (i + 1) * h, behavior: "smooth" }); } catch (e) { el.scrollTop = (i + 1) * h; } };
   const onScroll = () => {
     const el = box.current; if (!el) return;
     const i = Math.round(el.scrollTop / Math.max(1, el.clientHeight));
@@ -1091,7 +1140,7 @@ function SocialReels({ format, onFormat, list, setList, photos, act, muted, onMu
     <div ref={box} onScroll={onScroll} {...pager} data-testid="social-reels-scroll" style={{ position: "absolute", inset: 0, overflowY: "auto", scrollSnapType: "y mandatory", scrollbarWidth: "none", overscrollBehavior: "contain" }}>
       {posts === null ? <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", opacity: 0.7, fontSize: 14 }}>{err || "Loading…"}</div>
         : posts.length === 0 ? <div style={{ height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, color: "#fff", padding: 30, textAlign: "center" }}>{format === "reel" ? <SxReels size={40} color="#fff" /> : <SxVideo size={40} color="#fff" />}<b style={{ fontSize: 17 }}>{format === "reel" ? "No reels yet" : "No videos yet"}</b><span style={{ fontSize: 13.5, opacity: 0.75 }}>{format === "reel" ? "Short videos people share show up here, one after another." : "Longer videos people share show up here."}</span></div>
-          : posts.map((p, i) => <div key={p.id} data-testid="social-reels-page" style={{ position: "relative", height: "100%", scrollSnapAlign: "start", scrollSnapStop: "always" }}>{Math.abs(i - at) <= 1 ? <SocialViewer post={p} photos={photos} act={act} muted={muted} onMuted={onMuted} onBack={onBack} embedded /> : null}</div>)}
+          : posts.map((p, i) => <div key={p.id} data-testid="social-reels-page" style={{ position: "relative", height: "100%", scrollSnapAlign: "start", scrollSnapStop: "always" }}>{Math.abs(i - at) <= 1 ? <SocialViewer post={p} photos={photos} act={act} muted={muted} onMuted={onMuted} onBack={onBack} embedded autoScroll={autoScroll} onAutoScroll={changeAutoScroll} onNext={i + 1 < posts.length ? () => goNext(i) : null} /> : null}</div>)}
     </div>
   </div>;
 }
