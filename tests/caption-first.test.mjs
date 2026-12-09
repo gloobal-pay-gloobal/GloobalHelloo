@@ -28,3 +28,8 @@ test("New post: Say something comes before the pictures", () => {
   const c = src.slice(src.indexOf("function SocialComposer("));
   assert.ok(c.indexOf('data-testid="social-caption"') < c.indexOf("files.length === 0 ? <button"));
 });
+
+test("New post: the Say something box is bigger than the picture box", () => {
+  assert.match(src, /data-testid="social-caption" style=\{\{[^}]*minHeight: status \? undefined : 200/);
+  assert.match(src, /className="v2-tap" style=\{\{ height: status \? 240 : 150/);
+});
