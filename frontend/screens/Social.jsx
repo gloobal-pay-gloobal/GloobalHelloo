@@ -31,6 +31,12 @@ var socialHttp = {
 };
 var socialApi = {
   feed: (q) => socialHttp.get(`/api/social/feed${q || ""}`),
+  // Paying to watch a long video (server lib/socialPay.js).
+  watchQuote: (id) => socialHttp.get(`/api/social/posts/${encodeURIComponent(id)}/watch`),
+  watchStart: (id, body) => socialHttp.post(`/api/social/posts/${encodeURIComponent(id)}/watch`, body),
+  watchBeat: (watchId, seconds) => socialHttp.post(`/api/social/watch/${encodeURIComponent(watchId)}/beat`, { seconds }),
+  watchStop: (watchId, seconds) => socialHttp.post(`/api/social/watch/${encodeURIComponent(watchId)}/stop`, { seconds }),
+  setPrice: (id, pay) => socialHttp.put(`/api/social/posts/${encodeURIComponent(id)}/price`, { pay }),
   explore: (topics, tag) => socialHttp.get(`/api/social/explore?plain=1&topics=${encodeURIComponent((topics || []).join(","))}${tag ? `&tag=${encodeURIComponent(tag)}` : ""}`),
   stories: () => socialHttp.get("/api/social/stories"),
   hashtags: (q) => socialHttp.get(`/api/social/hashtags?q=${encodeURIComponent(q || "")}`),
@@ -255,6 +261,116 @@ function SocialTile({ post, onOpen, tall }) {
 function SocialGrid({ posts, onOpen, masonry }) {
   return <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gridAutoRows: masonry ? 124 : 150, gap: 3, padding: "0 3px" }}>{posts.map((p, i) => <div key={p.id} style={{ gridRow: masonry && i % 5 === 0 ? "span 2" : undefined }}><SocialTile post={p} onOpen={onOpen} /></div>)}</div>;
 }
+// ── PAYING TO WATCH A LONG VIDEO (10 Dec 2026) ─────────────────────────
+// A maker prices a long video: free, per second (shown a minute at a time,
+// never more than their "most"), or one price for a while or for good.
+// The viewer sees what it costs and what their balance covers, says yes
+// once with their PIN, and pays ONCE: for the seconds played when they
+// stop, or the one price. The maker's Creator Share comes back to them.
+function socialClock(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
+  const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const r = s % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
+}
+function socialLong(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
+  const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60);
+  if (h) return m ? `${h} hr ${m} min` : `${h} hr`;
+  if (m) return `${m} min`;
+  return `${s} sec`;
+}
+function socialCostOf(seconds, perMinute, cap) {
+  const raw = Math.round(((Math.max(0, seconds) * perMinute) / 60) * 100) / 100;
+  return cap > 0 ? Math.min(raw, cap) : raw;
+}
+function socialAccessText(hours) {
+  const h = Number(hours) || 0;
+  if (!h) return "yours for good";
+  if (h % 24 === 0) return `for ${h / 24} day${h === 24 ? "" : "s"}`;
+  return `for ${h} hours`;
+}
+// The short price on a video: "₹0.50/min" or "₹49".
+function socialPriceLabel(pay) {
+  if (!pay || !pay.mode || pay.mode === "free") return "";
+  return pay.mode === "second" ? `${hellooMoneyText(pay.perMinute, pay.currency)}/min` : hellooMoneyText(pay.price, pay.currency);
+}
+function SocialPriceChip({ pay, dark = false }) {
+  const label = socialPriceLabel(pay);
+  if (!label) return null;
+  return <span data-testid="social-price-chip" style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 26, padding: "0 10px", borderRadius: 999, background: dark ? "rgba(0,0,0,0.5)" : "#FEF3C7", color: dark ? "#fff" : "#92400E", fontSize: 12, fontWeight: 800, whiteSpace: "nowrap", backdropFilter: dark ? "blur(10px)" : undefined, WebkitBackdropFilter: dark ? "blur(10px)" : undefined }}><SxCoins size={13} color={dark ? "#FACC15" : "#B45309"} />{label}</span>;
+}
+
+// Posting a long video: its price.
+var SOCIAL_ACCESS_CHOICES = [[0, "For good"], [24, "1 day"], [48, "2 days"], [168, "7 days"], [720, "30 days"]];
+function SocialPriceEditor({ value, onChange }) {
+  const v = value || { mode: "free" };
+  const set = (patch) => onChange(Object.assign({}, v, patch));
+  const field = (label, key, hint) => <label style={{ display: "flex", flexDirection: "column", gap: 5, flex: 1, minWidth: 0 }}><span style={{ fontSize: 12, fontWeight: 800, color: T.inkSoft }}>{label}</span><input inputMode="decimal" value={v[key] || ""} onChange={(e) => set({ [key]: e.target.value.replace(/[^0-9.]/g, "").slice(0, 9) })} placeholder={hint} data-testid={`social-price-${key}`} style={{ height: 44, boxSizing: "border-box", borderRadius: 12, border: `1px solid ${T.line}`, background: HT.cardBg || T.surface, padding: "0 12px", fontSize: 16, fontWeight: 800, color: T.ink, fontFamily: T.fontBody, outline: "none", width: "100%" }} /></label>;
+  const per = Number(v.perMinute) || 0; const cap = Number(v.cap) || 0;
+  return <HellooCard style={{ padding: 14 }}><div data-testid="social-price-editor">
+    <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 800, color: T.inkSoft, marginBottom: 10 }}><SxCoins size={14} color={T.inkSoft} />Price to watch</div>
+    <div role="radiogroup" aria-label="Price to watch" style={{ display: "flex", gap: 6, padding: 4, borderRadius: 16, background: T.surfaceAlt }}>{[["free", "Free"], ["second", "Per second"], ["once", "One price"]].map(([k, l]) => { const on = (v.mode || "free") === k; return <button key={k} type="button" role="radio" aria-checked={on} data-testid={`social-price-mode-${k}`} onClick={() => set({ mode: k })} className="v2-tap" style={{ flex: 1, height: 38, borderRadius: 12, border: "none", background: on ? (HT.cardBg || T.surface) : "transparent", boxShadow: on ? "0 1px 4px rgba(0,0,0,0.12)" : "none", color: on ? T.ink : T.inkSoft, fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>{l}</button>; })}</div>
+    {v.mode === "second" ? <>
+      <div style={{ display: "flex", gap: 10, marginTop: 12 }}>{field("A minute", "perMinute", "0.50")}{field("Most for the whole video", "cap", "30")}</div>
+      <div style={{ marginTop: 10, fontSize: 12.5, color: T.inkSoft, lineHeight: 1.45 }}>{per > 0 ? `Viewers pay by the second, only while it plays — 10 sec is ${socialCostOf(10, per, 0).toFixed(2)}.` : "Viewers pay by the second, only while it plays."} {cap > 0 ? `Nobody pays more than ${cap} for it in all; after that it's theirs.` : "Set the most anyone pays in all."}</div>
+    </> : null}
+    {v.mode === "once" ? <>
+      <div style={{ display: "flex", gap: 10, marginTop: 12 }}>{field("Price", "price", "49")}</div>
+      <div style={{ fontSize: 12, fontWeight: 800, color: T.inkSoft, margin: "12px 0 6px" }}>They can watch it</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{SOCIAL_ACCESS_CHOICES.map(([h, l]) => <SocialChip key={h} on={(Number(v.accessHours) || 0) === h} onClick={() => set({ accessHours: h })} testid={`social-access-${h}`}>{l}</SocialChip>)}</div>
+    </> : null}
+    {v.mode === "free" ? <div style={{ marginTop: 10, fontSize: 12.5, color: T.inkSoft, lineHeight: 1.45 }}>Anyone can watch. Put a free reel in front of a paid video as its trailer.</div> : <div style={{ display: "flex", alignItems: "flex-start", gap: 8, marginTop: 10, fontSize: 12, color: T.inkSoft, lineHeight: 1.45 }}><HlShield size={14} color={HT.free} style={{ flexShrink: 0, marginTop: 1 }} />The money comes straight to you. Your Creator Share, if you set one, goes back to the viewer.</div>}
+  </div></HellooCard>;
+}
+function socialPayFromEditor(v) {
+  if (!v || v.mode === "free") return { mode: "free" };
+  if (v.mode === "second") return { mode: "second", perMinute: Number(v.perMinute) || 0, cap: Number(v.cap) || 0 };
+  return { mode: "once", price: Number(v.price) || 0, accessHours: Number(v.accessHours) || 0 };
+}
+function socialPayEditorError(v) {
+  if (!v || v.mode === "free") return "";
+  if (v.mode === "second") { if (!(Number(v.perMinute) > 0)) return "Set what a minute costs."; if (!(Number(v.cap) > 0)) return "Set the most anyone pays for the whole video."; return ""; }
+  return Number(v.price) > 0 ? "" : "Set the price.";
+}
+
+// Before a priced video plays: what it costs and what your balance covers.
+function SocialWatchGate({ post, quote, access, busy = false, err = "", onWatch, onBack }) {
+  const a = post.author || {};
+  const q = quote || {};
+  const w = q.wallet || {};
+  const per = q.mode === "second";
+  const cur = q.currency || (post.pay && post.pay.currency);
+  const ended = access && access.why === "ended";
+  const short = w.sameMoney === false ? "Paid videos work between people with the same money for now." : per ? (!(w.seconds >= 1) ? "Your balance is empty. Add money to watch." : "") : (w.enough === false ? "Your balance is less than the price. Add money to watch." : "");
+  const title = String(post.caption || "").split("\n")[0].slice(0, 80);
+  const row = (label, value, testid, strong) => <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, padding: "9px 0", borderTop: `1px solid rgba(255,255,255,0.12)` }}><span style={{ fontSize: 13, color: "rgba(255,255,255,0.72)" }}>{label}</span><span data-testid={testid} style={{ fontSize: strong ? 17 : 14, fontWeight: 900, color: "#fff", textAlign: "right" }}>{value}</span></div>;
+  return <div data-testid="social-watch-gate" onClick={(e) => e.stopPropagation()} style={{ position: "absolute", inset: 0, zIndex: 5, display: "flex", flexDirection: "column", justifyContent: "flex-end", background: "radial-gradient(120% 80% at 50% 0%, #1f2a44 0%, #05070d 70%)", color: "#fff", fontFamily: T.fontBody }}>
+    <div style={{ padding: "0 18px calc(22px + env(safe-area-inset-bottom, 0px))" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}><HellooAvatar person={a} size={40} flag={false} /><span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 14.5, fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.handle || a.name}</span><span style={{ display: "block", fontSize: 12, color: "rgba(255,255,255,0.65)" }}>{q.duration ? `Video · ${socialLong(q.duration)}` : "Video"}</span></span></div>
+      {title ? <div style={{ fontSize: 22, fontWeight: 900, fontFamily: T.fontDisplay, lineHeight: 1.2, marginBottom: 14 }}>{title}</div> : null}
+      <div data-testid="social-watch-price" style={{ padding: "4px 14px", borderRadius: 18, background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.12)" }}>
+        {per ? <>
+          {row("Price", `${hellooMoneyText(q.perMinute, cur)} a minute`, "social-watch-rate", true)}
+          {row(q.duration ? "Whole video" : "Most you'll pay", hellooMoneyText(q.paidSoFar > 0 ? q.mostLeft : q.wholeCost, cur), "social-watch-whole")}
+          {q.paidSoFar > 0 ? row("Paid already", hellooMoneyText(q.paidSoFar, cur), "social-watch-paid") : null}
+          {row("Your balance", hellooMoneyText(w.balance || 0, w.currency || cur), "social-watch-balance")}
+          {!short ? row("You can watch", w.coversWhole ? "the whole video" : socialLong(w.seconds), "social-watch-covers") : null}
+        </> : <>
+          {row("Price", hellooMoneyText(q.price, cur), "social-watch-rate", true)}
+          {row("Yours", socialAccessText(q.accessHours), "social-watch-access")}
+          {row("Your balance", hellooMoneyText(w.balance || 0, w.currency || cur), "social-watch-balance")}
+        </>}
+      </div>
+      <div style={{ fontSize: 12.5, color: "rgba(255,255,255,0.7)", lineHeight: 1.45, margin: "12px 2px 14px" }}>{per ? "Paid by the second, only while it plays. One payment when you stop — never more than the whole video." : ended ? "Your time to watch this has ended. Buy again to watch." : "One payment now. Nothing more after that."}{" "}Paid to {a.handle || (a.name || "").split(" ")[0] || "the maker"} straight from your GLOOBAL balance.</div>
+      {short || err ? <div role="alert" style={{ fontSize: 13.5, fontWeight: 800, color: "#FCD34D", marginBottom: 12 }}>{err || short}</div> : null}
+      <div style={{ display: "flex", gap: 10 }}>
+        <button type="button" onClick={onBack} className="v2-tap" style={{ height: 52, padding: "0 18px", borderRadius: 16, border: "1px solid rgba(255,255,255,0.22)", background: "transparent", color: "#fff", fontSize: 15, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>Not now</button>
+        <button type="button" data-testid="social-watch-go" disabled={busy || Boolean(short) || !quote} onClick={onWatch} className="v2-tap" style={{ flex: 1, height: 52, borderRadius: 16, border: "none", background: busy || short || !quote ? "rgba(255,255,255,0.25)" : "#FACC15", color: "#111", fontSize: 15.5, fontWeight: 900, cursor: busy || short ? "default" : "pointer", fontFamily: T.fontBody, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}><SxPlay size={18} color="#111" fill="#111" />{busy ? "One moment…" : per ? "Watch" : `Buy · ${hellooMoneyText(q.price, cur).split(" | ")[0]}`}</button>
+      </div>
+    </div>
+  </div>;
+}
+
 // A video that plays while it is on screen, muted until tapped.
 //
 // (9 Dec) Full screen (`controls`, the reels and the post viewer): one tap
@@ -268,7 +384,7 @@ function SocialGrid({ posts, onOpen, masonry }) {
 // comes up. The choice is kept on this phone.
 var socialAutoScrollKey = "helloo.reelsAutoScroll";
 function socialAutoScrollSaved() { try { return localStorage.getItem(socialAutoScrollKey) === "1"; } catch (e) { return false; } }
-function SocialVideo({ src, fill, muted, onMuted, controls = false, autoScroll = false, onAutoScroll = null, onEnded = null }) {
+function SocialVideo({ src, fill, muted, onMuted, controls = false, autoScroll = false, onAutoScroll = null, onEnded = null, onPlayed = null, stopNow = false }) {
   const ref = useRefH40(null);
   const userPaused = useRefH40(false);
   const [paused, setPaused] = useStateH40(false);
@@ -283,6 +399,11 @@ function SocialVideo({ src, fill, muted, onMuted, controls = false, autoScroll =
     return () => io.disconnect();
   }, [src]);
   useEffectH40(() => () => { clearTimeout(tapTimer.current); clearTimeout(hideTimer.current); }, []);
+  // A paid video: count only the seconds that actually play (a jump by
+  // seeking is not watching), and stop when told (the balance ran out).
+  const lastT = useRefH40(null);
+  const onTime = () => { const v = ref.current; if (!v || !onPlayed) return; const t = v.currentTime; const prev = lastT.current; lastT.current = t; if (prev === null || v.paused) return; const d = t - prev; if (d > 0 && d < 1.5) onPlayed(d); };
+  useEffectH40(() => { if (stopNow && ref.current) { userPaused.current = true; ref.current.pause(); } }, [stopNow]);
   // Open while playing: put away after 3 seconds. Open while paused: stays.
   useEffectH40(() => { clearTimeout(hideTimer.current); if (open && !paused) hideTimer.current = setTimeout(() => setOpen(false), 3000); return () => clearTimeout(hideTimer.current); }, [open, paused, muted, autoScroll]);
   const playPause = () => { const v = ref.current; if (!v) return; if (v.paused) { userPaused.current = false; v.play().catch(() => {}); } else { userPaused.current = true; v.pause(); setOpen(false); } };
@@ -296,7 +417,7 @@ function SocialVideo({ src, fill, muted, onMuted, controls = false, autoScroll =
   const round = (big) => ({ width: big ? 72 : 52, height: big ? 72 : 52, borderRadius: "50%", border: "1px solid rgba(255,255,255,0.18)", background: "rgba(0,0,0,0.42)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, flexShrink: 0 });
   const ended = () => { if (autoScroll && onEnded) onEnded(); };
   return <div onClick={onTap} style={{ position: "relative", width: "100%", height: "100%", background: "#000" }}>
-    <video ref={ref} src={src} muted={muted} loop={!(controls && autoScroll && onEnded)} playsInline preload="metadata" onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onEnded={ended} style={{ width: "100%", height: "100%", objectFit: fill ? "cover" : "contain", display: "block" }} />
+    <video ref={ref} src={src} muted={muted} loop={!(controls && autoScroll && onEnded)} playsInline preload="metadata" onPlay={() => { setPaused(false); lastT.current = ref.current ? ref.current.currentTime : null; }} onPause={() => setPaused(true)} onEnded={ended} onTimeUpdate={onTime} onSeeked={() => { lastT.current = ref.current ? ref.current.currentTime : null; }} style={{ width: "100%", height: "100%", objectFit: fill ? "cover" : "contain", display: "block" }} />
     {!controls ? <button onClick={stop(() => onMuted(!muted))} aria-label={muted ? "Sound on" : "Sound off"} className="v2-tap" style={{ position: "absolute", right: 12, bottom: 12, width: 34, height: 34, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>{muted ? <SxMute size={16} color="#fff" /> : <SxSound size={16} color="#fff" />}</button> : null}
     {controls && paused && !open ? <span data-testid="social-video-paused" aria-hidden="true" style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", zIndex: 4, width: 64, height: 64, borderRadius: "50%", background: "rgba(0,0,0,0.32)", display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}><SxPlay size={30} color="#fff" fill="#fff" style={{ marginLeft: 3 }} /></span> : null}
     {controls && open ? <div data-testid="social-video-controls" onClick={(e) => { e.stopPropagation(); setOpen(false); }} style={{ position: "absolute", inset: 0, zIndex: 4, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 18, background: "rgba(0,0,0,0.18)" }}>
@@ -341,7 +462,8 @@ function SocialPostCard({ post, photos, act, muted, onMuted }) {
       <button onClick={() => act.more(post)} aria-label="More" className="v2-tap" style={{ border: "none", background: "none", padding: 4, cursor: "pointer" }}><SxMore size={20} color={T.inkSoft} /></button>
     </div>
     <div onClick={onTap} style={{ position: "relative", width: "100%", aspectRatio: video ? "4 / 5" : "1 / 1", background: T.surfaceAlt, overflow: "hidden" }}>
-      {video ? <SocialVideo src={socialMediaSrc(media[0])} fill muted={muted} onMuted={onMuted} /> : <div onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))} style={{ display: "flex", width: "100%", height: "100%", overflowX: media.length > 1 ? "auto" : "hidden", scrollSnapType: "x mandatory", scrollbarWidth: "none" }}>{media.map((m) => <img key={m.id} src={socialMediaSrc(m)} alt="" loading="lazy" style={{ flex: "0 0 100%", width: "100%", height: "100%", objectFit: "cover", scrollSnapAlign: "start", display: "block" }} />)}</div>}
+      {video && post.pay && post.pay.mode && post.pay.mode !== "free" && !post.mine ? <button type="button" data-testid="social-priced-tile" onClick={(e) => { e.stopPropagation(); act.open(post); }} className="v2-tap" style={{ position: "absolute", inset: 0, border: "none", padding: 0, cursor: "pointer", background: "radial-gradient(120% 80% at 50% 0%, #1f2a44 0%, #05070d 75%)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, color: "#fff", fontFamily: T.fontBody }}><span style={{ width: 64, height: 64, borderRadius: "50%", background: "rgba(255,255,255,0.12)", display: "flex", alignItems: "center", justifyContent: "center" }}><SxPlay size={28} color="#fff" fill="#fff" style={{ marginLeft: 3 }} /></span><SocialPriceChip pay={post.pay} dark /><span style={{ fontSize: 12.5, color: "rgba(255,255,255,0.7)" }}>{post.duration ? `${socialLong(post.duration)} · ` : ""}{post.pay.mode === "second" ? "pay only for what you watch" : socialAccessText(post.pay.accessHours)}</span></button>
+        : video ? <SocialVideo src={socialMediaSrc(media[0])} fill muted={muted} onMuted={onMuted} /> : <div onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))} style={{ display: "flex", width: "100%", height: "100%", overflowX: media.length > 1 ? "auto" : "hidden", scrollSnapType: "x mandatory", scrollbarWidth: "none" }}>{media.map((m) => <img key={m.id} src={socialMediaSrc(m)} alt="" loading="lazy" style={{ flex: "0 0 100%", width: "100%", height: "100%", objectFit: "cover", scrollSnapAlign: "start", display: "block" }} />)}</div>}
       {media.length > 1 ? <span style={{ position: "absolute", right: 14, top: 14, fontSize: 11.5, fontWeight: 800, color: "#fff", background: "rgba(0,0,0,0.35)", borderRadius: 999, padding: "4px 9px" }}>{at + 1} / {media.length}</span> : null}
       {tag ? <span style={{ position: "absolute", left: 14, right: video ? 56 : 14, bottom: 14 }}><SocialTagCard tag={tag} onShopItem={act.shopItem} /></span> : null}
       {burst ? <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}><SxHeart size={96} color="#fff" fill="#fff" style={{ filter: "drop-shadow(0 8px 24px rgba(0,0,0,0.35))" }} /></span> : null}
@@ -634,6 +756,7 @@ function HellooSocialHome({ me, faces, photos, chats = [], onSendPost, openPost 
     comments: (post) => setTalk(post),
     more: (post) => setMore(post),
     tip: (card) => onTip(card),
+    toast: (t) => onToast(t),
     shopItem: (item) => onShopItem(item),
     tag: (t) => { setProfile(null); setOpen(null); setQ(""); setTag(t); setView("explore"); },
     // Share: to people in Helloo (a card that opens the post for a signed-in
@@ -1024,7 +1147,65 @@ function SocialProfile({ state, me, photos, act, onBack, onOpen, onMessage, onCa
 }
 
 // ── One post, full screen ───────────────────────────────────────────────
-function SocialViewer({ post, photos, act, muted, onMuted, onBack, embedded = false, top = null, chip = null, autoScroll = false, onAutoScroll = null, onNext = null }) {
+// A priced long video in the viewer: the gate first, then (per second) a
+// meter while it plays, and one payment when it stops.
+function useSocialWatch(post, act, active) {
+  const priced = Boolean(post && post.pay && post.pay.mode && post.pay.mode !== "free" && !post.mine);
+  const [state, setState] = useStateH40(priced ? { loading: true } : { ok: true });
+  const [pin, setPin] = useStateH40(false);
+  const played = useRefH40(0);
+  const watchRef = useRefH40(null);
+  const [tick, setTick] = useStateH40(0);
+  const [out, setOut] = useStateH40(false);
+  const load = useCallbackH40(() => {
+    if (!priced) return;
+    socialApi.watchQuote(post.id).then((r) => { const a = r.access || {}; if (a.ok && a.watchId) watchRef.current = { id: a.watchId, start: 0 }; setState({ ok: Boolean(a.ok), access: a, quote: r.quote || null }); })
+      .catch((e) => setState({ ok: false, err: (e && e.message) || "Couldn't check the price." }));
+  }, [post && post.id, priced]);
+  useEffectH40(() => { if (priced && active) load(); }, [load, active]);
+  // Every 15 s while watching: tell the server what has played.
+  useEffectH40(() => {
+    if (!priced || !state.ok || !watchRef.current) return undefined;
+    const t = setInterval(() => { const w = watchRef.current; if (!w) return; setTick((n) => n + 1); socialApi.watchBeat(w.id, Math.floor(played.current)).then((r) => { if (r && r.ended) { setOut(true); stop(); } }).catch(() => {}); }, 15000);
+    const ui = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => { clearInterval(t); clearInterval(ui); };
+  }, [priced, state.ok, watchRef.current && watchRef.current.id]);
+  const stop = useCallbackH40(() => {
+    const w = watchRef.current;
+    if (!w) return;
+    watchRef.current = null;
+    const seconds = Math.floor(played.current);
+    socialApi.watchStop(w.id, seconds).then((r) => {
+      const wt = r && r.watch;
+      if (wt && wt.charged > 0 && act && act.toast) act.toast(`Paid ${hellooMoneyText(wt.charged, wt.currency)} for ${socialClock(wt.seconds)} watched`);
+    }).catch(() => {});
+    setState((st) => Object.assign({}, st, { ok: false, access: { ok: false, why: "pay" } }));
+    load();
+  }, [act, load]);
+  // Leaving the video (back, swipe away): the one payment.
+  useEffectH40(() => () => { if (watchRef.current) stop(); }, []);
+  useEffectH40(() => { if (!active && watchRef.current) stop(); }, [active]);
+  const start = (pinValue) => {
+    const q = state.quote;
+    if (!q) return;
+    if (!pinValue) { setPin(true); return; }
+    setPin(false);
+    setState((st) => Object.assign({}, st, { busy: true, err: "" }));
+    socialApi.watchStart(post.id, { pin: pinValue, saw: q.mode === "once" ? { price: q.price } : { perMinute: q.perMinute } }).then((r) => {
+      const a = r.access || {};
+      played.current = 0; setOut(false);
+      if (a.watchId) watchRef.current = { id: a.watchId };
+      if (a.why === "bought" && act && act.toast) act.toast(`Bought · ${socialAccessText(q.accessHours)}`);
+      setState({ ok: Boolean(a.ok), access: a, quote: q, watch: r.watch || null });
+    }).catch((e) => { const b = e && e.body; setState((st) => Object.assign({}, st, { busy: false, err: (e && e.message) || "Couldn't start.", quote: (b && b.quote) || st.quote })); });
+  };
+  const q = state.quote;
+  const meter = priced && state.ok && watchRef.current && q && q.mode === "second" ? { seconds: played.current, cost: socialCostOf(played.current, q.perMinute, Math.max(0, (q.cap || 0) - (q.paidSoFar || 0))), currency: q.currency, perMinute: q.perMinute } : null;
+  return { priced, state, pin, setPin, start, stop, meter, onPlayed: priced ? (d) => { played.current += d; } : null, out, tick };
+}
+
+function SocialViewer({ post, photos, act, muted, onMuted, onBack, embedded = false, top = null, chip = null, autoScroll = false, onAutoScroll = null, onNext = null, active = true }) {
+  const watch = useSocialWatch(post, act, active);
   // A reel with its full video: swipe across (either way) to watch all of it.
   const across = useRefH40(null);
   const onAcrossStart = (e) => { const t = e.touches && e.touches[0]; across.current = t ? { x: t.clientX, y: t.clientY } : null; };
@@ -1058,7 +1239,7 @@ function SocialViewer({ post, photos, act, muted, onMuted, onBack, embedded = fa
   return <div data-testid="social-viewer" onTouchStart={onAcrossStart} onTouchEnd={onAcrossEnd} style={{ position: "absolute", inset: 0, zIndex: embedded ? 1 : 50, background: "#000", overflow: "hidden", fontFamily: T.fontBody }}>
     {/* No picture without "Confirm it's you": say so here, not a black screen. */}
     <div style={{ position: "absolute", left: 10, right: 10, top: "34%", zIndex: 6 }}><GloobalSealedGate onSetup={() => { try { window.open("https://gloobalv3.netlify.app/", "_blank", "noopener"); } catch (e) { /* fine */ } }} /></div>
-    <div data-testid="social-viewer-media" onClick={onTap} style={{ position: "absolute", inset: 0 }}>{video ? <SocialVideo src={socialMediaSrc(m[0])} muted={muted} onMuted={onMuted} controls autoScroll={autoScroll} onAutoScroll={onAutoScroll} onEnded={onNext} /> : <div style={{ display: "flex", width: "100%", height: "100%", overflowX: "auto", scrollSnapType: "x mandatory", scrollbarWidth: "none" }}>{m.map((x) => <img key={x.id} src={socialMediaSrc(x)} alt="" style={{ flex: "0 0 100%", width: "100%", height: "100%", objectFit: "contain", scrollSnapAlign: "start" }} />)}</div>}</div>
+    <div data-testid="social-viewer-media" onClick={onTap} style={{ position: "absolute", inset: 0 }}>{video ? (watch.state.ok ? <SocialVideo src={socialMediaSrc(m[0])} muted={muted} onMuted={onMuted} controls autoScroll={autoScroll} onAutoScroll={onAutoScroll} onEnded={onNext} onPlayed={watch.onPlayed} stopNow={watch.out} /> : <div style={{ width: "100%", height: "100%", background: "#05070d" }} />) : <div style={{ display: "flex", width: "100%", height: "100%", overflowX: "auto", scrollSnapType: "x mandatory", scrollbarWidth: "none" }}>{m.map((x) => <img key={x.id} src={socialMediaSrc(x)} alt="" style={{ flex: "0 0 100%", width: "100%", height: "100%", objectFit: "contain", scrollSnapAlign: "start" }} />)}</div>}</div>
     {burst ? <span data-testid="social-viewer-burst" style={{ position: "absolute", inset: 0, zIndex: 2, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}><SxHeart size={110} color="#fff" fill="#fff" style={{ filter: "drop-shadow(0 8px 24px rgba(0,0,0,0.45))" }} /></span> : null}
     <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0.4) 0%, transparent 20%, transparent 55%, rgba(0,0,0,0.75) 100%)", pointerEvents: "none" }} />
     {top}
@@ -1076,6 +1257,12 @@ function SocialViewer({ post, photos, act, muted, onMuted, onBack, embedded = fa
     </div>
     <div style={{ position: "absolute", left: 16, right: 80, bottom: `calc(${tag ? 100 : 30}px + env(safe-area-inset-bottom, 0px))`, color: "#fff" }}>{chip}{post.fullVideo ? <button type="button" data-testid="social-viewer-fullvideo" onClick={() => act.fullVideo(post)} aria-label="Watch the full video" className="v2-tap" style={{ display: "inline-flex", alignItems: "center", gap: 7, height: 32, padding: "0 12px 0 10px", marginBottom: 10, borderRadius: 10, border: "none", background: "rgba(255,255,255,0.22)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", color: "#fff", fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody, textShadow: "0 1px 3px rgba(0,0,0,0.4)" }}><SxVideo size={16} color="#fff" />Full video<HlChevron size={15} color="#fff" /></button> : null}<div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}><button onClick={() => { onBack(); act.profile(post.author); }} className="v2-tap" style={{ display: "flex", alignItems: "center", gap: 8, border: "none", background: "none", padding: 0, cursor: "pointer", minWidth: 0, flexShrink: 1 }}><SocialFace card={post.author} photos={photos} size={34} /><SocialName card={post.author} size={14.5} color="#fff" /></button>{!post.mine && !act.isFollowing(post.author) ? <span style={{ display: "inline-flex", flexShrink: 0 }}><SocialFollowButton card={post.author} act={act} kind="glass" testid="social-viewer-follow" /></span> : null}</div>{post.caption ? <div style={{ fontSize: 14, marginTop: 9, lineHeight: 1.4, maxHeight: 80, overflowY: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><SocialCaption text={post.caption} onTag={(t) => { onBack(); act.tag(t); }} mentions={post.mentions} onMention={(c) => { onBack(); act.profile(c); }} color="#fff" /></div> : null}</div>
     {tag ? <div style={{ position: "absolute", left: 12, right: 12, bottom: "calc(22px + env(safe-area-inset-bottom, 0px))" }}><SocialTagCard tag={tag} onShopItem={act.shopItem} /></div> : null}
+    {/* A priced video: its price at the top; while it plays, what it has cost
+        so far. Before it may play: what it costs and what your balance covers. */}
+    {watch.priced && !watch.meter ? <span style={{ position: "absolute", zIndex: 3, right: 12, top: "calc(16px + env(safe-area-inset-top, 0px))" }}><SocialPriceChip pay={post.pay} dark /></span> : null}
+    {watch.meter ? <span data-testid="social-watch-meter" aria-live="polite" style={{ position: "absolute", zIndex: 3, right: 12, top: "calc(14px + env(safe-area-inset-top, 0px))", display: "inline-flex", alignItems: "center", gap: 8, height: 34, padding: "0 12px", borderRadius: 999, background: "rgba(0,0,0,0.55)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", color: "#fff", fontSize: 13, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}><span style={{ width: 8, height: 8, borderRadius: "50%", background: "#FACC15" }} />{socialClock(watch.meter.seconds)}<span style={{ opacity: 0.5 }}>·</span>{hellooMoneyText(watch.meter.cost, watch.meter.currency).split(" | ")[0]}</span> : null}
+    {watch.priced && !watch.state.ok && !watch.state.loading ? <SocialWatchGate post={post} quote={watch.state.quote} access={watch.state.access} busy={Boolean(watch.state.busy)} err={watch.state.err || (watch.out ? "Your balance ran out, so it stopped. Add money to keep watching." : "")} onWatch={() => watch.start()} onBack={onBack} /> : null}
+    {watch.pin && typeof PayPinModal === "function" ? <PayPinModal open onClose={() => watch.setPin(false)} amountLabel={watch.state.quote && watch.state.quote.mode === "second" ? `${hellooMoneyText(watch.state.quote.perMinute, watch.state.quote.currency)}/min` : hellooMoneyText((watch.state.quote || {}).price, (watch.state.quote || {}).currency)} onVerified={(pinValue) => watch.start(pinValue)} /> : null}
   </div>;
 }
 
@@ -1140,7 +1327,7 @@ function SocialReels({ format, onFormat, list, setList, photos, act, muted, onMu
     <div ref={box} onScroll={onScroll} {...pager} data-testid="social-reels-scroll" style={{ position: "absolute", inset: 0, overflowY: "auto", scrollSnapType: "y mandatory", scrollbarWidth: "none", overscrollBehavior: "contain" }}>
       {posts === null ? <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", opacity: 0.7, fontSize: 14 }}>{err || "Loading…"}</div>
         : posts.length === 0 ? <div style={{ height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, color: "#fff", padding: 30, textAlign: "center" }}>{format === "reel" ? <SxReels size={40} color="#fff" /> : <SxVideo size={40} color="#fff" />}<b style={{ fontSize: 17 }}>{format === "reel" ? "No reels yet" : "No videos yet"}</b><span style={{ fontSize: 13.5, opacity: 0.75 }}>{format === "reel" ? "Short videos people share show up here, one after another." : "Longer videos people share show up here."}</span></div>
-          : posts.map((p, i) => <div key={p.id} data-testid="social-reels-page" style={{ position: "relative", height: "100%", scrollSnapAlign: "start", scrollSnapStop: "always" }}>{Math.abs(i - at) <= 1 ? <SocialViewer post={p} photos={photos} act={act} muted={muted} onMuted={onMuted} onBack={onBack} embedded autoScroll={autoScroll} onAutoScroll={changeAutoScroll} onNext={i + 1 < posts.length ? () => goNext(i) : null} /> : null}</div>)}
+          : posts.map((p, i) => <div key={p.id} data-testid="social-reels-page" style={{ position: "relative", height: "100%", scrollSnapAlign: "start", scrollSnapStop: "always" }}>{Math.abs(i - at) <= 1 ? <SocialViewer post={p} photos={photos} act={act} muted={muted} onMuted={onMuted} onBack={onBack} embedded active={i === at} autoScroll={autoScroll} onAutoScroll={changeAutoScroll} onNext={i + 1 < posts.length ? () => goNext(i) : null} /> : null}</div>)}
     </div>
   </div>;
 }
@@ -1437,6 +1624,8 @@ function SocialComposer({ me, asName, status, kind: kindIn, onKind, onClose, onP
   // A reel: the full video it was cut from (optional).
   const [fullVid, setFullVid] = useStateH40(null);
   const [pickFull, setPickFull] = useStateH40(false);
+  // A long video: its price (10 Dec).
+  const [price, setPrice] = useStateH40({ mode: "free", perMinute: "", cap: "", price: "", accessHours: 0 });
   const kind = kindIn || (status ? "story" : "post");
   status = kind === "story";
   const [files, setFiles] = useStateH40([]);
@@ -1481,6 +1670,8 @@ function SocialComposer({ me, asName, status, kind: kindIn, onKind, onClose, onP
   const share = async () => {
     if (!files.length || busy) return;
     setErr("");
+    const priceErr = kind === "video" ? socialPayEditorError(price) : "";
+    if (priceErr) { setErr(priceErr); return; }
     try {
       const ids = [];
       for (let i = 0; i < files.length; i += 1) {
@@ -1491,7 +1682,9 @@ function SocialComposer({ me, asName, status, kind: kindIn, onKind, onClose, onP
         ids.push(r.id);
       }
       setBusy("Posting…");
-      const r = await socialApi.post(status ? { media: ids, caption: caption.trim(), story: true } : Object.assign({ media: ids, caption: caption.trim(), topic, tags, mentions: socialMentionsFor(mentionsPicked, caption) }, kind === "reel" || kind === "video" ? Object.assign({ format: kind }, kind === "reel" && fullVid ? { fullVideo: fullVid.id } : {}) : {}));
+      const vfile = kind === "video" ? (files.find((f) => f.kind === "video") || {}).file : null;
+      const duration = vfile ? Math.round(await socialVideoSeconds(vfile)) || 0 : 0;
+      const r = await socialApi.post(status ? { media: ids, caption: caption.trim(), story: true } : Object.assign({ media: ids, caption: caption.trim(), topic, tags, mentions: socialMentionsFor(mentionsPicked, caption) }, kind === "reel" || kind === "video" ? Object.assign({ format: kind }, kind === "reel" && fullVid ? { fullVideo: fullVid.id } : {}, kind === "video" ? { pay: socialPayFromEditor(price), duration } : {}) : {}));
       onPosted(r.post);
     } catch (e) {
       setErr((e && e.message) || "Couldn't post that. Try again.");
@@ -1509,6 +1702,7 @@ function SocialComposer({ me, asName, status, kind: kindIn, onKind, onClose, onP
       {status ? <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: T.inkSoft, lineHeight: 1.4 }}><HlShield size={15} color={HT.free} style={{ flexShrink: 0 }} />Only the people who follow you and the people you follow see your status.</div> : null}
       {kind === "reel" ? <button type="button" data-testid="social-compose-fullvideo" onClick={() => setPickFull(true)} className="v2-tap" style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderRadius: 16, border: "none", background: HT.cardBg || T.surface, boxShadow: HT.cardShadow ?? T.shadowCard, cursor: "pointer", textAlign: "left", fontFamily: T.fontBody }}><SxVideo size={20} color={T.accent} /><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 14, color: T.ink }}>{fullVid ? "Full video connected" : "Connect the full video"}</b><span style={{ display: "block", fontSize: 12.5, color: T.inkSoft, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fullVid ? (fullVid.caption || "Your video") : "If this reel is from a longer video of yours"}</span></span><HlChevron size={17} color={T.inkFaint} /></button> : null}
       {pickFull ? <SocialFullVideoPick current={fullVid ? fullVid.id : ""} onPick={(v) => { setFullVid(v); setPickFull(false); }} onClose={() => setPickFull(false)} /> : null}
+      {kind === "video" ? <SocialPriceEditor value={price} onChange={setPrice} /> : null}
       {status ? null : <><div><div style={{ fontSize: 13, fontWeight: 800, color: T.inkSoft, marginBottom: 8 }}>Topic</div><div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{SOCIAL_TOPICS.map(([k, e, l]) => <button key={k} onClick={() => setTopic((t) => (t === k ? "" : k))} aria-pressed={topic === k} className="v2-tap" style={{ padding: "8px 12px", borderRadius: 14, border: "none", background: topic === k ? T.accentSoft : T.surfaceAlt, color: topic === k ? T.accent : T.inkSoft, boxShadow: topic === k ? `inset 0 0 0 1.5px ${T.accent}` : "none", fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>{e} {l}</button>)}</div></div>
       <div data-testid="social-hashtags"><div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 800, color: T.inkSoft, marginBottom: 2 }}><SxHash size={14} color={T.inkSoft} />Hashtags<span style={{ flex: 1 }} /><span style={{ fontWeight: 700, color: T.inkFaint }}>{used.length} of 10</span></div><div style={{ fontSize: 12, color: T.inkSoft, marginBottom: 8, lineHeight: 1.4 }}>People find your post by these. Tap to add, or type your own with # in the text.</div>
         {used.length ? <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>{used.map((t) => <SocialChip key={t} on onClick={() => dropTag(t)} label={`Remove #${t}`}>#{t}<HlX size={13} color={T.accent} /></SocialChip>)}</div> : null}
