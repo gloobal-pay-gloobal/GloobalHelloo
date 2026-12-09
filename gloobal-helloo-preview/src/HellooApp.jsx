@@ -87402,13 +87402,10 @@ function HellooRoot() {
     if (!base || !activeFace || activeFace.kind !== "shop") return base;
     return Object.assign({}, base, { accountId: activeFace.accountId, id: activeFace.gloobalId, gloobalId: activeFace.gloobalId, name: activeFace.name, handle: activeFace.handle, photo: activeFace.primary ? base.photo : null });
   }, [user, photos, faces]);
-  // The people on the other end of your PRIVATE chats. They are left out of
-  // every list Helloo draws — contacts, suggestions, call history — because
-  // a name in any of them is the same glance a chat list would give.
-  const privatePeople = useMemoH9(() => new Set((chatRows || []).filter((c) => c.private && c.person).map((c) => c.person.accountId)), [chatRows]);
-  const privatePeopleRef = useRefH9(privatePeople);
-  privatePeopleRef.current = privatePeople;
-  const contacts = useMemoH9(() => (contactCards || []).filter((c) => !privatePeople.has(c.accountId)).map((c) => hellooPersonFrom(c, photos)), [contactCards, photos, privatePeople]);
+  // (9 Dec) Someone you keep a private chat with stays in your contacts,
+  // under their own name and number: the private chat has its own place,
+  // and tapping them opens the everyday chat, new and empty the first time.
+  const contacts = useMemoH9(() => (contactCards || []).map((c) => hellooPersonFrom(c, photos)), [contactCards, photos]);
 
   // ── Navigation ───────────────────────────────────────────────────────
   const [tab, setTab] = useStateH9("chats");
@@ -88979,9 +88976,9 @@ function HellooRoot() {
   };
   const onIncomingCall = (c) => {
     if (callRef.current) return; // already on a call: the server marks it missed/busy
-    // A call from someone whose chat you keep private rings without a
-    // name or a face: the ring is on the screen for anyone to see.
-    const hush = privatePeopleRef.current.has(c.person && c.person.accountId);
+    // (9 Dec) A call is on the everyday chat, never the private one, so it
+    // rings with their name like any contact's.
+    const hush = false;
     const person = hush ? Object.assign(hellooPersonFrom(c.person, null), { name: "Helloo call", photo: null, hasPhoto: false, gloobalId: "", handle: null }) : hellooPersonFrom(c.person, photos);
     if (!hush) askPhotos([c.person]);
     earlySignals.current = [];
@@ -89503,7 +89500,10 @@ function HellooRoot() {
   const unread = rows.reduce((n, c) => n + (c.private ? 0 : (c.unread || 0)), 0);
   const unreadOwn = rows.reduce((n, c) => n + (c.private || onCard.has(c.id) ? 0 : (c.unread || 0)), 0);
   const unreadChats = rows.filter((c) => !c.private && !onCard.has(c.id) && c.unread).length;
-  const callsAll = (callLog || []).filter((c) => !(c.person && privatePeople.has(c.person.accountId))).map((c) => hellooCallFrom(c, photos));
+  // A call on a chat you keep private is left out (the server leaves it
+  // out too); a call on the everyday chat shows like anyone's.
+  const privateChatIds = new Set((chatRows || []).filter((c) => c.private).map((c) => c.id));
+  const callsAll = (callLog || []).filter((c) => !(c.chatId && privateChatIds.has(c.chatId))).map((c) => hellooCallFrom(c, photos));
   // Missed calls not looked at yet (it was "any missed call in 24 hours",
   // which kept the dot on for a day after the person had seen it).
   const missedCount = hellooMissedUnseen(callsAll, callsSeenAt);
@@ -89612,12 +89612,13 @@ function HellooRoot() {
   // For Contacts and the i on a call in Recents.
   // Names you saved for people (a chat's saved name). A private chat's name
   // is never shown here: it opens only when its whole name is typed.
-  const chatOf = (accountId) => (chatRows || []).find((c) => c.person && c.person.accountId === accountId && !c.group);
+  // The everyday chat with someone, never a private one: saving their
+  // name from Contacts must not even hint that a private chat exists.
+  const chatOf = (accountId) => (chatRows || []).find((c) => c.person && c.person.accountId === accountId && !c.group && !c.private);
   const savedNames = {};
   for (const c of chatRows || []) if (c.person && c.person.accountId && c.savedName && !c.private) savedNames[c.person.accountId] = c.savedName;
   const saveContactName = async (p) => {
     let chat = chatOf(p.accountId);
-    if (chat && chat.private) { setToast("That chat is private · open it by its name to change it"); return; }
     try {
       if (!chat) { const r = await hellooApi.open(p.accountId); chat = r && r.chat; if (chat) setChatRows((rowsNow) => [chat, ...(rowsNow || []).filter((c) => c.id !== chat.id)]); }
       if (!chat) { setToast("Couldn't open them right now"); return; }
