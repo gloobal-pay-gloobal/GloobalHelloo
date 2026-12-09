@@ -237,7 +237,7 @@ import { ChevronRight as ChevronRight7, ChevronLeft as ChevronLeft5, Camera as C
 import { useState as useState97, useEffect as useEffect94, useRef as useRef56 } from "react";
 import { Camera as Camera7, Smile as LiveSmile, Laugh as LiveLaugh, RotateCw as LiveTilt, Lock as Lock9, Check as Check13, ArrowLeft as ArrowLeft9, ArrowRight as LiveArrowRight, ArrowUp as LiveArrowUp, ArrowDown as LiveArrowDown, Loader as Loader9 } from "lucide-react";
 import { useState as useState114, useEffect as useEffect114, useRef as useRef113 } from "react";
-import { Smartphone as EntryPhoneIcon, ChevronDown as EntryChevronIcon, Delete as EntryDeleteIcon, Check as EntryCheckIcon } from "lucide-react";
+import { ChevronDown as EntryChevronIcon, Delete as EntryDeleteIcon, Check as EntryCheckIcon } from "lucide-react";
 import { useState as useState91, useEffect as useEffect88, useRef as useRef50, useMemo as useMemo22 } from "react";
 import { X as PsCloseIcon, ReceiptText as PsReceiptIcon, Plane as PsPlane, PlaneTakeoff as PsPlaneTakeoff, TrainFront as PsTrain, Bus as PsBus, Ship as PsShip, Car as PsCar, CableCar as PsCableCar, Globe as PsGlobe, MountainSnow as PsMountain, TreePalm as PsPalm, Landmark as PsLandmark } from "lucide-react";
 import { useState as useStatePk, useEffect as useEffectPk } from "react";
@@ -416,7 +416,7 @@ import { useState as useState112 } from "react";
 import { useEffect as useEffect112 } from "react";
 import { useRef as useRef112 } from "react";
 import { Send as TalkSend, Sparkles as TalkSpark, ShieldCheck as TalkShield, AlertTriangle as TalkWarn, HelpCircle as TalkAsk, ListChecks as TalkSteps, CheckCircle2 as TalkOk, Circle as TalkTodo } from "lucide-react";
-import { useState as useState76, useEffect as useEffect71, useMemo as useMemo18 } from "react";
+import { useState as useState76, useEffect as useEffect71, useMemo as useMemo18, useRef as useRef114 } from "react";
 import {
   Scale as CovScale, Database as CovData, RefreshCw as CovRates, FlaskConical as CovTest, ChevronRight as CovChevron,
   Download as CovDownload, FileSpreadsheet as CovSheet, ShieldCheck as CovShield, Info as CovInfo, CalendarDays as CovCal,
@@ -9379,21 +9379,6 @@ var GloobalApi = {
     }
   },
 
-  // Shop setup's "Tell us what you do": the Bazaar kinds the server's AI
-  // picks for a description, [{ category, sub, why }]. An empty list when
-  // no AI is connected, it is slow, or the server cannot be reached — the
-  // screen then uses its own word matcher (shopKindSuggest), so a person
-  // is never kept waiting more than a few seconds.
-  async suggestShopKind(text) {
-    try {
-      const r = await gloobalApiClient.post("/api/bazaar/suggest-kind", { text: String(text || "").slice(0, 300) }, { timeoutMs: 9000 });
-      const picks = r && r.source === "ai" && Array.isArray(r.picks) ? r.picks : [];
-      return picks.filter((p) => p && typeof p.category === "string" && typeof p.sub === "string").slice(0, 3);
-    } catch (e) {
-      return [];
-    }
-  },
-
   // The words three or more Other creators share near the searcher (0186).
   // Never an error worth showing: no words means no "Made near you" row.
   async bazaarWords(near = null, country = "") {
@@ -13119,25 +13104,31 @@ function ReceiveIcon({ size = 20 }) {
 function SendIcon({ size = 20 }) {
   return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke={T.accent} strokeWidth="2"><path d="M22 2L11 13" strokeLinecap="round" strokeLinejoin="round" /><path d="M22 2l-7 20-4-9-9-4 20-7z" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
-function HomeTabIcon({ active }) {
+// ── THE BOTTOM BAR'S FOUR (9 Dec, the founder) ─────────────────────────
+// One set, drawn alike: 24-unit box, 1.9 strokes, round joins. The tab you
+// are on fills softly with the accent behind its outline and keeps a solid
+// detail (the door, the card's stripe, the tag's hole, the head); the
+// others are plain outlines in the faint ink.
+var GLOOBAL_TAB_FILL = 0.2;
+function HomeTabIcon({ active, size = 22 }) {
   const c = active ? T.accent : T.inkFaint;
-  return <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke={c} strokeWidth="2"><path d="M4 11.5L12 4l8 7.5" strokeLinecap="round" strokeLinejoin="round" /><path d="M6 10v9a1 1 0 001 1h4v-6h2v6h4a1 1 0 001-1v-9" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+  return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" aria-hidden="true" focusable="false"><path d="M4.2 10.6L11.2 4.4a1.2 1.2 0 011.6 0l7 6.2v8.2a1.8 1.8 0 01-1.8 1.8H6a1.8 1.8 0 01-1.8-1.8z" fill={c} fillOpacity={active ? GLOOBAL_TAB_FILL : 0} stroke={c} strokeWidth="1.9" strokeLinejoin="round" /><path d="M9.8 20.6v-4.4a2.2 2.2 0 014.4 0v4.4" fill={active ? c : "none"} stroke={c} strokeWidth="1.9" strokeLinejoin="round" /></svg>;
 }
-function ProfileTabIcon({ active }) {
+function AccountsTabIcon({ active, size = 22 }) {
   const c = active ? T.accent : T.inkFaint;
-  return <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke={c} strokeWidth="2"><circle cx="12" cy="8" r="4" /><path d="M4 20c1.6-3.8 5-5.5 8-5.5s6.4 1.7 8 5.5" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+  return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" aria-hidden="true" focusable="false"><rect x="3" y="5.6" width="18" height="13.6" rx="2.8" fill={c} fillOpacity={active ? GLOOBAL_TAB_FILL : 0} stroke={c} strokeWidth="1.9" /><path d="M3 10.2h18" stroke={c} strokeWidth={active ? 2.6 : 1.9} /><path d="M7 15h3.6" stroke={c} strokeWidth="1.9" strokeLinecap="round" /></svg>;
 }
-function AccountsTabIcon({ active }) {
+function ProfileTabIcon({ active, size = 22 }) {
   const c = active ? T.accent : T.inkFaint;
-  return <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke={c} strokeWidth="2"><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10.5h18" strokeLinecap="round" /><path d="M7 15h4" strokeLinecap="round" /></svg>;
+  return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" aria-hidden="true" focusable="false"><circle cx="12" cy="8.2" r="3.9" fill={active ? c : "none"} stroke={c} strokeWidth="1.9" /><path d="M4.4 20.2c1.5-3.7 4.6-5.5 7.6-5.5s6.1 1.8 7.6 5.5z" fill={c} fillOpacity={active ? GLOOBAL_TAB_FILL : 0} stroke={c} strokeWidth="1.9" strokeLinejoin="round" /></svg>;
 }
 // My Choices. A luggage tag rather than a folder or a pie slice: the
 // feature labels payments, it does not file them away and it does not
 // divide a total up. Drawn in the same 24-box, 2-weight, two-colour idiom
 // as the three tabs beside it so the row reads as one set.
-function ChoicesTabIcon({ active }) {
+function ChoicesTabIcon({ active, size = 22 }) {
   const c = active ? T.accent : T.inkFaint;
-  return <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke={c} strokeWidth="2"><path d="M12.6 3.5H19a1.5 1.5 0 011.5 1.5v6.4a2 2 0 01-.6 1.4l-7 7a2 2 0 01-2.8 0l-5.9-5.9a2 2 0 010-2.8l7-7a2 2 0 011.4-.6z" strokeLinecap="round" strokeLinejoin="round" /><circle cx="16" cy="8" r="1.6" /></svg>;
+  return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" aria-hidden="true" focusable="false"><path d="M12.6 3.5H19a1.5 1.5 0 011.5 1.5v6.4a2 2 0 01-.6 1.4l-7 7a2 2 0 01-2.8 0l-5.9-5.9a2 2 0 010-2.8l7-7a2 2 0 011.4-.6z" fill={c} fillOpacity={active ? GLOOBAL_TAB_FILL : 0} stroke={c} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" /><circle cx="16" cy="8" r="1.7" fill={active ? c : "none"} stroke={c} strokeWidth="1.9" /></svg>;
 }
 function LogoutIcon() {
   return <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke={T.negative} strokeWidth="2"><path d="M9 21H5a1 1 0 01-1-1V4a1 1 0 011-1h4" strokeLinecap="round" strokeLinejoin="round" /><path d="M16 17l5-5-5-5M21 12H9" strokeLinecap="round" strokeLinejoin="round" /></svg>;
@@ -28646,7 +28637,7 @@ function ReceiptModal({ receipt, onClose, onDone, onRevealShare, shareTabRequest
     label={<GloobalWordmark suffix=" ID" />}
     value={<ColoredGloobalId id={receipt.id} />}
     mono
-  />}{
+  />}{receipt.sides && <ReceiptRow label="Side" value={receipt.sides} testId="receipt-sides" />}{
     /* The holder, and the other leg of a coin exchange.
 
        Only on a coin receipt, and it carries the three facts a coin buy
@@ -34696,11 +34687,24 @@ function receiptForRow(t, direction, ctx) {
   // leg, which was not "for" anything.
   const receipt = built && Array.isArray(t.items) && t.items.length && t.kind !== "share"
     ? Object.assign({}, built, { items: t.items }) : built;
+  // (9 Dec, the founder) Which side each end was, in one plain line:
+  // "Personal → Shop". The payer's end is the shop when it was paid from
+  // their Creator side; the payee's end is the shop when it was paid at a
+  // creator name. Not on a Creator Share leg or a coin receipt.
+  const sides = receipt && t.kind !== "share" ? receiptSides(t, direction) : "";
+  const withSides = sides ? Object.assign({}, receipt, { sides }) : receipt;
   // Paid at a shop: the receipt offers the way into its store (0138).
-  if (receipt && t.creatorHandle && direction !== "received" && t.kind !== "share") {
-    return Object.assign({}, receipt, { creatorHandle: t.creatorHandle });
+  if (withSides && t.creatorHandle && direction !== "received" && t.kind !== "share") {
+    return Object.assign({}, withSides, { creatorHandle: t.creatorHandle });
   }
-  return receipt;
+  return withSides;
+}
+
+function receiptSides(t, direction) {
+  const mineIsShop = t.role === "merchant";
+  const from = direction === "received" ? (t.fromCreator ? "Shop" : "Personal") : (mineIsShop ? "Shop" : "Personal");
+  const to = direction === "received" ? (mineIsShop ? "Shop" : "Personal") : (t.creatorHandle ? "Shop" : "Personal");
+  return `${from} → ${to}`;
 }
 
 // The account holder, as the four fields a coin receipt needs.
@@ -41632,6 +41636,17 @@ function gloobalMobileRange(country) {
 }
 
 // The round dial as an icon: eight keys around a centre, like the pad.
+// (7 Dec, the founder) The mobile-number side is a phone's number pad,
+// three by three and a 0 under the middle, drawn in dots like the ID's own
+// round pad beside it.
+function GloobalNumberPadIcon({ size = 24, color = "#fff" }) {
+  const k = size * 0.085, step = size * 0.24, x0 = size / 2 - step, y0 = size * 0.15;
+  const dots = [];
+  for (let row = 0; row < 3; row += 1) for (let col = 0; col < 3; col += 1) dots.push(<circle key={`${row}${col}`} cx={x0 + col * step} cy={y0 + row * step} r={k} fill={color} />);
+  dots.push(<circle key="0" cx={size / 2} cy={y0 + 3 * step} r={k} fill={color} />);
+  return <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">{dots}</svg>;
+}
+
 function GloobalDialIcon({ size = 24, color = "#fff" }) {
   const r = size / 2, k = size * 0.11, ring = size * 0.33;
   const dots = Array.from({ length: 8 }, (_, i) => { const a = (i / 8) * Math.PI * 2 - Math.PI / 2; return <circle key={i} cx={r + Math.cos(a) * ring} cy={r + Math.sin(a) * ring} r={k} fill={color} />; });
@@ -41639,8 +41654,11 @@ function GloobalDialIcon({ size = 24, color = "#fff" }) {
 }
 
 // Mobile number or GLOOBAL ID: a round switch, two icons.
-function GloobalEntryModes({ mode, onMode, label = "Find by", testid = "gloobal-entry-mode", card = T.surface }) {
-  return <div role="tablist" aria-label={label} style={{ display: "flex", gap: 4, padding: 4, borderRadius: 999, background: T.surfaceAlt, flexShrink: 0, marginTop: 14 }}>{[["mobile", EntryPhoneIcon, "Mobile number"], ["id", GloobalDialIcon, "GLOOBAL ID"]].map(([k, Icon, name]) => <button key={k} type="button" role="tab" onClick={() => onMode && onMode(k)} aria-pressed={mode === k} aria-selected={mode === k} aria-label={name} title={name} data-testid={`${testid}-${k}`} className="v2-tap" style={{ width: 64, height: 44, borderRadius: 999, border: "none", background: mode === k ? card : "transparent", boxShadow: mode === k ? T.shadowCard : "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, transition: "background 0.2s ease" }}><Icon size={22} color={mode === k ? T.accent : T.inkSoft} /></button>)}</div>;
+// (7 Dec, the founder) On the Log in screen the switch is small and sits
+// in the open space between the field and the keys, instead of a row under
+// the header.
+function GloobalEntryModes({ mode, onMode, label = "Find by", testid = "gloobal-entry-mode", card = T.surface, compact = false }) {
+  return <div role="tablist" aria-label={label} data-testid={`${testid}-switch`} style={{ display: "flex", gap: compact ? 2 : 4, padding: compact ? 3 : 4, borderRadius: 999, background: T.surfaceAlt, flexShrink: 0, marginTop: compact ? 0 : 14 }}>{[["mobile", GloobalNumberPadIcon, "Mobile number"], ["id", GloobalDialIcon, "GLOOBAL ID"]].map(([k, Icon, name]) => <button key={k} type="button" role="tab" onClick={() => onMode && onMode(k)} aria-pressed={mode === k} aria-selected={mode === k} aria-label={name} title={name} data-testid={`${testid}-${k}`} className="v2-tap" style={{ width: compact ? 46 : 64, height: compact ? 34 : 44, borderRadius: 999, border: "none", background: mode === k ? card : "transparent", boxShadow: mode === k ? T.shadowCard : "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, transition: "background 0.2s ease" }}><Icon size={compact ? 17 : 22} color={mode === k ? T.accent : T.inkSoft} /></button>)}</div>;
 }
 
 // The country as a round flag (tap to change), then the number with a caret.
@@ -41672,7 +41690,7 @@ function GloobalSlotsBox({ value = "", length = 12, done = false, bad = false, t
   };
   const groups = [];
   for (let g = 0; g < length; g += group) groups.push(g);
-  return <div data-testid={testid} aria-label={label || `${chars.length} of ${length}`} style={{ width: "100%", display: "flex", justifyContent: "center", gap: length === 12 ? 10 : 18, padding: "12px 10px", borderRadius: 20, background: card, boxShadow: T.shadowCard, boxSizing: "border-box", flexShrink: 0 }}><style>{"@keyframes gloobalEntryCaret{0%{opacity:1}50%{opacity:0}}"}</style>{groups.map((g) => <span key={g} style={{ flex: length === 12 ? 1 : "0 1 auto", minWidth: 0, display: "flex", gap: length === 12 ? 3 : 8, width: length === 12 ? undefined : 156 }}>{Array.from({ length: Math.min(group, length - g) }, (_, k) => slot(g + k))}</span>)}</div>;
+  return <div data-testid={testid} aria-label={label || `${chars.length} of ${length}`} style={{ width: "100%", display: "flex", justifyContent: "center", gap: length === 12 ? 10 : 18, padding: "12px 2px", boxSizing: "border-box", flexShrink: 0 }}><style>{"@keyframes gloobalEntryCaret{0%{opacity:1}50%{opacity:0}}"}</style>{groups.map((g) => <span key={g} style={{ flex: length === 12 ? 1 : "0 1 auto", minWidth: 0, display: "flex", gap: length === 12 ? 3 : 8, width: length === 12 ? undefined : 156 }}>{Array.from({ length: Math.min(group, length - g) }, (_, k) => slot(g + k))}</span>)}</div>;
 }
 
 // A keyboard works too (a laptop, or a phone with one): digits, delete, Enter.
@@ -41705,9 +41723,11 @@ function GloobalEntryLink({ children, onClick, testid, label }) {
 // (29 Nov) The number sits in a card, the same box the code and the twelve
 // symbols sit in, so the three steps read as one set and the field is
 // plainly the thing to fill. A quiet ring says when it is right or wrong.
+// (7 Dec, the founder) No white box round the mobile number, like the
+// twelve places: the number itself turns green when it is complete and red
+// when something is wrong.
 function GloobalFieldCard({ children, card = T.surface, tone = "" }) {
-  const ring = tone === "bad" ? T.negative : tone === "ok" ? T.positive : null;
-  return <div data-testid="gloobal-field-card" style={{ width: "100%", padding: "8px 14px", borderRadius: 20, background: card, boxShadow: ring ? `${T.shadowCard}, inset 0 0 0 2px ${ring}` : T.shadowCard, boxSizing: "border-box", flexShrink: 0, transition: "box-shadow 0.18s ease" }}>{children}</div>;
+  return <div data-testid="gloobal-field-card" data-tone={tone || undefined} style={{ width: "100%", padding: "8px 14px", boxSizing: "border-box", flexShrink: 0 }}>{children}</div>;
 }
 
 // (29 Nov, the founder) Twelve dots under the header say "an ID is twelve
@@ -41735,11 +41755,23 @@ function GloobalEntryHint({ tone = "soft", children, testid = "gloobal-entry-hin
 // The page: mark, title and what it's for at the top; the switch; the
 // field a third of the way between the top and the keys; the keys; the
 // button. Back top-left, help top-right.
+// (7 Dec, the founder) While the keys are being tapped the switch above
+// them fades away; it comes back a moment after the last tap. Its place is
+// kept, so nothing moves.
+function useGloobalKeysInUse(ms = 1600) {
+  const [inUse, setInUse] = useState114(false);
+  const timer = useRef113(null);
+  useEffect114(() => () => clearTimeout(timer.current), []);
+  const tapped = () => { setInUse(true); clearTimeout(timer.current); timer.current = setTimeout(() => setInUse(false), ms); };
+  return [inUse, tapped];
+}
+
 function GloobalEntryScreen({ testid, mark = <span style={{ fontSize: 22, fontWeight: 800, letterSpacing: 0.5, color: T.ink, fontFamily: T.fontDisplay }}><GloobalWordmark suffix=" ID" withSymbols /></span>, title, subtitle, onBack, help = null, modes = null, field, hint = null, note = null, pad, button, footer = null, lowGap = 2.2, background = T.bg }) {
   // With the Mobile / ID switch (logging in), the line saying what to type
   // sits under the switch, as the name of the side that is chosen; the
   // header is just the title (26 Nov). Without a switch it stays under the
   // title.
+  const [keysInUse, keysTapped] = useGloobalKeysInUse();
   const sub = subtitle ? <div data-testid="gloobal-entry-subtitle" style={{ fontSize: 13, fontWeight: 700, color: T.inkSoft, marginTop: modes ? 2 : 5, lineHeight: 1.4, textAlign: "center", maxWidth: modes ? 300 : undefined, padding: modes ? "0 12px" : 0, flexShrink: 0 }}>{subtitle}</div> : null;
   return <div data-testid={testid} className="gentry" style={{ position: "absolute", inset: 0, zIndex: 30, display: "flex", flexDirection: "column", alignItems: "center", gap: 8, background, color: T.ink, fontFamily: T.fontBody, padding: "calc(12px + env(safe-area-inset-top, 0px)) 16px calc(14px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box", overflowX: "hidden", overflowY: "auto" }}>
     {/* A short phone (under ~720 px tall): the mark steps aside and the
@@ -41750,16 +41782,23 @@ function GloobalEntryScreen({ testid, mark = <span style={{ fontSize: 22, fontWe
     <div style={{ width: "100%", flexShrink: 0, padding: "8px 44px 0", boxSizing: "border-box", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center" }}>
       {mark ? <span data-testid="gloobal-entry-mark" className="gentry-mark" style={{ display: "inline-flex", marginBottom: 10 }}>{mark}</span> : null}
       <div data-testid="gloobal-entry-title" style={{ fontSize: 23, fontWeight: 900, fontFamily: T.fontDisplay, color: T.ink, letterSpacing: -0.4, lineHeight: 1.15 }}>{title}</div>
-      {modes ? null : sub}
+      {sub}
     </div>
-    {modes}
-    {modes ? sub : null}
     <div style={{ flex: 1, minHeight: 6 }} />
     {field}
     {hint}
     {note ? <div style={{ width: "100%", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, flexShrink: 0 }}>{note}</div> : null}
-    <div style={{ flex: lowGap, minHeight: 6 }} />
-    {pad}
+    {/* The switch, when there is one, in the middle of the open space
+        between the field and the keys. */}
+    {modes ? <>
+      <div style={{ flex: lowGap / 2, minHeight: 6 }} />
+      <div data-testid="gloobal-entry-modes-gap" data-hidden={keysInUse ? "1" : undefined} aria-hidden={keysInUse ? true : undefined} style={{ opacity: keysInUse ? 0 : 1, pointerEvents: keysInUse ? "none" : "auto", transition: "opacity 0.25s ease", flexShrink: 0 }}>{modes}</div>
+      <div style={{ flex: lowGap / 2, minHeight: 6 }} />
+      <div onPointerDown={keysTapped} style={{ width: "100%", display: "flex", justifyContent: "center", flexShrink: 0 }}>{pad}</div>
+    </> : <>
+      <div style={{ flex: lowGap, minHeight: 6 }} />
+      {pad}
+    </>}
     <div style={{ width: "100%", maxWidth: 420, marginTop: 12, flexShrink: 0, boxSizing: "border-box", padding: "0 4px" }}>{button}{footer ? <div className="gentry-foot" style={{ textAlign: "center", fontSize: 12.5, color: T.inkSoft, marginTop: 10, lineHeight: 1.5 }}>{footer}</div> : null}</div>
   </div>;
 }
@@ -45020,36 +45059,6 @@ function CreatorSetupScreen({
       setKindQuery("");
     }
   };
-  // "Tell us what you do" (25 Nov): what the business is, in their own
-  // words and any language, and the two or three kinds that fit it. The
-  // server's AI picks when one is connected (only ever from the Bazaar's
-  // own list); otherwise, or when it is slow, shopKindSuggest matches the
-  // words here on the phone. Nothing is chosen until a suggestion is tapped.
-  const [describe, setDescribe] = useState53("");
-  const [suggested, setSuggested] = useState53(null);
-  const [suggestBusy, setSuggestBusy] = useState53(false);
-  const kindLabel = (cat, sub) => {
-    const info = BAZAAR_CATEGORY_INFO.find((c) => c.key === cat);
-    const row = info && (BAZAAR_SUBCATEGORY_INFO[cat] || []).find(([k]) => k === sub);
-    return row ? { category: cat, sub, label: row[1], catLabel: info.label } : null;
-  };
-  const askSuggest = async () => {
-    const text = describe.replace(/\s+/g, " ").trim();
-    if (text.length < 3 || suggestBusy) return;
-    setSuggestBusy(true);
-    const local = shopKindSuggest(text, BAZAAR_CATEGORY_INFO, BAZAAR_SUBCATEGORY_INFO);
-    let fromAi = [];
-    try { fromAi = await GloobalApi.suggestShopKind(text); } catch (e) { fromAi = []; }
-    const picks = [];
-    const has = (p) => picks.some((x) => x.category === p.category && x.sub === p.sub);
-    for (const p of fromAi) {
-      const l = kindLabel(p.category, p.sub);
-      if (l && !has(l)) picks.push(Object.assign(l, { why: String(p.why || ""), ai: true }));
-    }
-    for (const p of local) if (picks.length < 3 && !has(p)) picks.push(p);
-    setSuggested({ text, picks: picks.slice(0, 3), ai: picks.some((p) => p.ai) });
-    setSuggestBusy(false);
-  };
   // The starter items ticked for this kind: { title: "the price typed" }.
   // A title is in here when its box is ticked, with "" until a price is.
   const [starterPicks, setStarterPicks] = useState53({});
@@ -45538,59 +45547,11 @@ function CreatorSetupScreen({
 
   /* ── 2. WHAT YOU SELL ─────────────────────────────────────────────── */
   /* ── 2. PAGE TYPE ─────────────────────────────────────────────────── */
-  step === "type" ? <><div style={{ margin: "16px 2px 2px" }}><div style={{ fontSize: 20, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay, lineHeight: 1.25 }}>What do people come to you for?</div><div style={{ fontSize: 12.5, fontWeight: 600, color: T.inkSoft, lineHeight: 1.45, marginTop: 4 }}>One tap shapes your page: the layout, the button and the words. You can change any of it after.</div></div>{
-    /* Tell us what you do: a sentence, and the kinds that fit it. A tap on
-       one is the same as tapping it in the search results below — it sets
-       the page type and the kind together. */
-    section("Tell us what you do", SparklesSu, <div data-testid="page-describe" style={{ marginTop: -3 }}><div style={{ fontSize: 12, fontWeight: 600, color: T.inkSoft, lineHeight: 1.45, marginBottom: 9 }}>In your own words, in any language. We’ll suggest where your shop fits.</div><textarea
-      data-testid="page-describe-text"
-      value={describe}
-      onChange={(e) => setDescribe(e.target.value.slice(0, 300))}
-      onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); askSuggest(); } }}
-      rows={2}
-      maxLength={300}
-      aria-label="What your business does, in your own words"
-      placeholder="e.g. I make tiffin and achaar at home and deliver in my colony"
-      style={fieldBox}
-    /><button
-      type="button"
-      data-testid="page-describe-go"
-      disabled={describe.trim().length < 3 || suggestBusy}
-      onClick={askSuggest}
-      style={{
-        marginTop: 10, width: "100%", height: 44, border: "none", borderRadius: 14, fontFamily: "inherit", fontSize: 14, fontWeight: 800,
-        display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-        cursor: describe.trim().length < 3 || suggestBusy ? "default" : "pointer",
-        background: describe.trim().length < 3 ? T.bg : T.accent, color: describe.trim().length < 3 ? T.inkFaint : "#fff",
-        boxShadow: describe.trim().length < 3 ? `inset 0 0 0 1px ${T.line}` : "none"
-      }}
-    >{suggestBusy ? <Loader5 size={16} style={{ animation: "spin 0.9s linear infinite" }} /> : <SparklesSu size={16} />}{suggestBusy ? "Finding your best match…" : suggested ? "Suggest again" : "Suggest my category"}</button>{suggested && !suggestBusy ? <div data-testid="page-suggestions" aria-live="polite" style={{ marginTop: 14 }}><div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}><span style={{ flex: 1, fontSize: 10.5, fontWeight: 800, letterSpacing: 0.6, textTransform: "uppercase", color: T.inkFaint }}>{suggested.picks.length ? "Best matches" : "No match yet"}</span>{suggested.picks.length ? <span data-testid="page-suggest-source" style={{
-      fontSize: 10.5, fontWeight: 800, borderRadius: 999, padding: "3px 8px", display: "inline-flex", alignItems: "center", gap: 4,
-      background: suggested.ai ? T.accentSoft : T.bg, color: suggested.ai ? T.accent : T.inkSoft
-    }}>{suggested.ai ? <><SparklesSu size={11} />Suggested by AI</> : "Matched from your words"}</span> : null}</div>{suggested.picks.length ? suggested.picks.map((p, i) => {
-      const on = category === p.category && subcategory === p.sub;
-      const info = BAZAAR_CATEGORY_INFO.find((c) => c.key === p.category);
-      const Icon = info && info.Icon;
-      const type = SHOP_PAGE_TYPES[shopPageTypeForKind(p.category, p.sub)];
-      return <button
-        key={`${p.category}.${p.sub}`}
-        type="button"
-        data-testid={`page-suggest-${p.category}-${p.sub}`}
-        aria-pressed={on}
-        onClick={() => pickKind(p.category, p.sub, true)}
-        className="v2-tap"
-        style={{
-          display: "flex", alignItems: "center", gap: 11, width: "100%", marginTop: i ? 8 : 0, padding: "11px 12px", border: "none", borderRadius: 16,
-          cursor: "pointer", fontFamily: "inherit", textAlign: "left",
-          background: on ? T.accentSoft : T.surface, boxShadow: on ? `inset 0 0 0 2px ${T.accent}` : `inset 0 0 0 1px ${T.line}`
-        }}
-      ><span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 12, flexShrink: 0, background: type ? type.color : T.accent, display: "flex", alignItems: "center", justifyContent: "center" }}>{Icon ? <Icon size={19} color="#fff" /> : <Store3 size={19} color="#fff" />}</span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 800, letterSpacing: 0.4, textTransform: "uppercase", color: T.inkFaint }}>{p.catLabel}{i === 0 ? <span style={{ textTransform: "none", letterSpacing: 0, fontSize: 10, fontWeight: 800, color: "#178A4C", background: "#EAF7EE", borderRadius: 999, padding: "1px 7px" }}>Best match</span> : null}</span><span style={{ display: "block", fontSize: 15, fontWeight: 800, color: T.ink, marginTop: 1 }}>{p.label}</span>{p.why ? <span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkSoft, lineHeight: 1.35, marginTop: 2 }}>{p.why}</span> : null}</span>{on ? <span style={{ width: 26, height: 26, borderRadius: 999, background: T.accent, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Check9 size={15} color="#fff" strokeWidth={3} /></span> : <span style={{ fontSize: 12.5, fontWeight: 800, color: T.accent, borderRadius: 999, padding: "6px 12px", background: T.accentSoft, flexShrink: 0 }}>Use</span>}</button>;
-    }) : <div style={{ fontSize: 12.5, fontWeight: 600, color: T.inkSoft, lineHeight: 1.5 }}>We couldn’t tell from that. Try naming what you sell or do — like <b style={{ color: T.ink }}>tiffin</b>, <b style={{ color: T.ink }}>tailor</b> or <b style={{ color: T.ink }}>taxi</b> — or pick from the list below.</div>}{suggested.picks.length ? <div style={{ fontSize: 11.5, color: T.inkFaint, lineHeight: 1.45, margin: "10px 2px 0" }}>Not quite? Search or pick from the list below. You can change it any time.</div> : null}</div> : null}</div>)
-  }<input
+  step === "type" ? <><div style={{ margin: "16px 2px 2px" }}><div style={{ fontSize: 20, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay, lineHeight: 1.25 }}>What do people come to you for?</div><div style={{ fontSize: 12.5, fontWeight: 600, color: T.inkSoft, lineHeight: 1.45, marginTop: 4 }}>One tap shapes your page: the layout, the button and the words. You can change any of it after.</div></div><input
     data-testid="page-kind-search"
     value={kindQuery}
     onChange={(e) => setKindQuery(e.target.value)}
-    placeholder="Or search one word — hair, taxi, tuition…"
+    placeholder="Search what you do — hair, taxi, tuition…"
     maxLength={30}
     style={{ ...fieldBox, padding: "11px 14px", fontSize: 14, marginTop: 12 }}
   />{kindQuery.trim() ? (() => {
@@ -49251,56 +49212,6 @@ function shopKindGroups(pageType, query, cats, subs) {
     if (rows.length) groups.push({ category: info.key, label: info.label, kinds: rows.map(([k, label]) => ({ sub: k, label: label })) });
   }
   return groups;
-}
-
-// ── "TELL US WHAT YOU DO" — WITHOUT THE AI ─────────────────────────────
-//
-// Somebody describes their business in a sentence; these are the kinds
-// whose name or other words appear in it, best first, at most three. The
-// server's AI (POST /api/bazaar/suggest-kind) understands whole sentences
-// and any language better; this is what answers when no AI is connected,
-// the server is slow, or the phone is offline — so the box always works.
-//
-// Each word counts for less the more kinds share it ("home" is in a dozen,
-// "tiffin" in one), and a kind needs a word of its OWN to be offered —
-// "food" alone names a category, not which kind.
-var SHOP_SUGGEST_SKIP = ("i me my mine we our us you your a an the and or of in on at to for from with by is are am was be "
-  + "do does sell sells selling make makes making run runs running have has own my shop business work works small big "
-  + "main mai mera meri mere hum hamara hamari hoon hu hun hai hain aur ka ki ke ko se me mein par pe bhi wala wali wale "
-  + "karta karti karte karna banata banati banate bechta bechti bechte apna apni apne ghar").split(" ");
-function shopSuggestKey(w) { return String(w || "").toLowerCase().replace(/(.)\1+/g, "$1"); }
-function shopKindSuggest(text, cats, subs) {
-  const typed = String(text || "").toLowerCase().split(/[^\p{L}\p{M}]+/u).filter((w) => w.length >= 2 && SHOP_SUGGEST_SKIP.indexOf(w) < 0);
-  if (!typed.length) return [];
-  const kinds = [];
-  for (const info of cats || []) {
-    for (const [sub, label] of (subs || {})[info.key] || []) {
-      const own = `${label} ${sub} ${SHOP_KIND_WORDS[`${info.key}.${sub}`] || ""}`.toLowerCase().split(/[^\p{L}\p{M}]+/u).filter((w) => w.length >= 2);
-      kinds.push({ category: info.key, sub, label, catLabel: info.label, own: Array.from(new Set(own.map(shopSuggestKey))) });
-    }
-  }
-  const df = {};
-  for (const k of kinds) for (const w of k.own) df[w] = (df[w] || 0) + 1;
-  // The same word with an ending: "phones" and "phone", "tailoring" and
-  // "tailor" — not a word inside a longer one ("home" in "homekitchen").
-  const near = (t, h) => t === h || (t.length >= 4 && h.length >= 4 && Math.abs(t.length - h.length) <= 3 && (h.startsWith(t) || t.startsWith(h)));
-  const scored = [];
-  kinds.forEach((k, order) => {
-    let score = 0;
-    const hits = [];
-    for (const raw of typed) {
-      const t = shopSuggestKey(raw);
-      let best = 0;
-      for (const h of k.own) if (near(t, h)) best = Math.max(best, 1 / df[h]);
-      if (best > 0 && hits.indexOf(raw) < 0) { score += best; hits.push(raw); }
-    }
-    if (score > 0) scored.push({ category: k.category, sub: k.sub, label: k.label, catLabel: k.catLabel, score, order, why: `From “${hits.slice(0, 3).join("”, “")}”` });
-  });
-  scored.sort((a, b) => (b.score - a.score) || (a.order - b.order));
-  // Far weaker than the best is not offered: "home" alone should not put
-  // a pickle maker beside a home baker.
-  const top = scored.length ? scored[0].score : 0;
-  return scored.filter((p) => p.score >= top * 0.35).slice(0, 3).map(({ category, sub, label, catLabel, why }) => ({ category, sub, label, catLabel, why }));
 }
 
 // ── A FIRST LIST FOR EACH KIND ──────────────────────────────────────────
@@ -55223,7 +55134,7 @@ function BadgeFamily({ id, f }) {
         {f.pending && next.tier >= 2
           ? <div style={{ fontSize: 13.5, color: T.inkSoft, lineHeight: 1.5, padding: "8px 0 2px" }}>Coming soon: payments for work will be counted here. Your Work card is ready for it.</div>
           : nextNeeds.map((n) => <BadgeNeed key={n.key} need={n} have={f.have} colour={nextColour} />)}
-      </> : <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, fontWeight: 700, color: colour }}><BdCheck size={18} strokeWidth={3} />Top level reached. The rules are checked again every month to keep it.</div>}
+      </> : <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, fontWeight: 700, color: colour }}><BdCheck size={18} strokeWidth={3} />Top level reached. It is checked again each time your badges are counted, so keep to the rules to keep it.</div>}
     </div>
 
     <div style={card}>
@@ -63943,77 +63854,48 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     }}
   ><LogoutIcon />
               Exit
-            </button></div>}</PullToRefresh><div
-    style={{
-      display: "flex",
-      background: T.surface,
-      borderTop: `1px solid ${T.line}`,
-      padding: "10px 0 calc(10px + env(safe-area-inset-bottom, 0px))",
-      flexShrink: 0
-    }}
-  ><button
-    onClick={() => setActiveTab("home")}
-    style={{
-      flex: 1,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      gap: 3,
-      border: "none",
-      background: "none",
-      cursor: "pointer",
-      padding: "4px 0"
-    }}
-  ><HomeTabIcon active={activeTab === "home"} /><span style={{ fontSize: 10.5, fontWeight: 700, color: activeTab === "home" ? T.accent : T.inkFaint }}>
-            Home
-          </span></button><button
-    onClick={() => setActiveTab("accounts")}
-    style={{
-      flex: 1,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      gap: 3,
-      border: "none",
-      background: "none",
-      cursor: "pointer",
-      padding: "4px 0"
-    }}
-  ><AccountsTabIcon active={activeTab === "accounts"} /><span style={{ fontSize: 10.5, fontWeight: 700, color: activeTab === "accounts" ? T.accent : T.inkFaint }}>
-            Accounts
-          </span></button><button
-    onClick={openChoices}
-    disabled={choicesChecking}
-    aria-busy={choicesChecking ? "true" : void 0}
-    style={{
-      flex: 1,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      gap: 3,
-      border: "none",
-      background: "none",
-      cursor: "pointer",
-      padding: "4px 0"
-    }}
-  ><ChoicesTabIcon active={activeTab === "choices"} /><span style={{ fontSize: 10.5, fontWeight: 700, color: activeTab === "choices" ? T.accent : T.inkFaint }}>
-            Choices
-          </span></button><button
-    onClick={() => setActiveTab("profile")}
-    style={{
-      flex: 1,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      gap: 3,
-      border: "none",
-      background: "none",
-      cursor: "pointer",
-      padding: "4px 0"
-    }}
-  ><ProfileTabIcon active={activeTab === "profile"} /><span style={{ fontSize: 10.5, fontWeight: 700, color: activeTab === "profile" ? T.accent : T.inkFaint }}>
-            Profile
-          </span></button></div>{toast && <div
+            </button></div>}</PullToRefresh>{
+    /* ── THE BOTTOM BAR, ONE SET (9 Dec, the founder) ──────────────────
+       Home, Accounts, Choices and Profile sit together in one floating
+       rounded bar instead of a strip ruled off the bottom of the screen.
+       The tab you are on opens into a soft pill with its icon and name
+       side by side; the others show the icon alone (each button still
+       carries its name for screen readers and tests). */
+  }<nav aria-label="Main" data-testid="dash-tabbar" style={{ flexShrink: 0, padding: "6px 14px calc(10px + env(safe-area-inset-bottom, 0px))", background: "transparent" }}><div style={{ display: "flex", alignItems: "center", gap: 4, padding: 6, borderRadius: 999, background: T.surface, border: `1px solid ${T.line}`, boxShadow: T.shadowCard }}>{[
+    ["home", "Home", HomeTabIcon, () => setActiveTab("home"), {}],
+    ["accounts", "Accounts", AccountsTabIcon, () => setActiveTab("accounts"), {}],
+    ["choices", "Choices", ChoicesTabIcon, openChoices, { disabled: choicesChecking, "aria-busy": choicesChecking ? "true" : void 0 }],
+    ["profile", "Profile", ProfileTabIcon, () => setActiveTab("profile"), {}]
+  ].map(([key, label, TabIcon, onTab, extra]) => {
+    const on = activeTab === key;
+    return <button
+      key={key}
+      type="button"
+      onClick={onTab}
+      aria-label={label}
+      aria-current={on ? "page" : void 0}
+      data-testid={`dash-tab-${key}`}
+      className="v2-tap"
+      {...extra}
+      style={{
+        // The open tab takes the width its name needs; the rest share what
+        // is left, so "Accounts" is never cut to "Accou…".
+        flex: on ? "0 0 auto" : "1 1 0",
+        minWidth: 0,
+        height: 46,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 7,
+        border: "none",
+        borderRadius: 999,
+        background: on ? T.accentSoft : "transparent",
+        cursor: "pointer",
+        padding: on ? "0 16px" : "0 6px",
+        transition: "background 0.28s ease"
+      }}
+    ><TabIcon active={on} />{on ? <span style={{ fontSize: 13, fontWeight: 800, color: T.accent, whiteSpace: "nowrap" }}>{label}</span> : <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>{label}</span>}</button>;
+  })}</div></nav>{toast && <div
     style={{
       position: "absolute",
       bottom: 90,
@@ -70259,22 +70141,47 @@ function CoverageChartReader({ view, metric, money, axisMoney }) {
 
 // PAYMENT SIZE, TODAY, UP TO NOW (30 Nov): lowest, average and highest
 // since midnight where the reader is, asked for on opening the screen and
-// every thirty seconds after, so it is the figure for the moment they are
-// looking — not for the 7 or 30 days the switch above is on. Closed until
-// tapped: one row with a side arrow; open, three rows one under another.
+// every five seconds after (9 Dec; it was thirty), so it is the figure for
+// the moment they are looking — not for the 7 or 30 days the switch above
+// is on. Lowest and highest from the first payment of the day. When a
+// figure changes it says which way, ▲ or ▼, for a few seconds: the card
+// moves as the day's payments come in. Closed until tapped: one row with a
+// side arrow; open, three rows one under another.
+function coverageSizeMoves(prev, next) {
+  const out = {};
+  if (!prev || !next) return out;
+  for (const k of ["lowest", "average", "highest"]) {
+    const a = prev[k], b = next[k];
+    if (a == null || b == null || a === b) continue;
+    out[k] = b > a ? "up" : "down";
+  }
+  return out;
+}
+
 function CoverageSizeToday({ currency, tz, fullFig }) {
   const [size, setSize] = useState76(null);
   const [down, setDown] = useState76(false);
   const [open, setOpen] = useState76(false);
+  const [moves, setMoves] = useState76({});
+  const last = useRef114(null);
+  const fade = useRef114(0);
+  useEffect71(() => () => clearTimeout(fade.current), []);
   useEffect71(() => {
     let alive = true;
     let timer = 0;
     const ask = () => {
-      if (typeof document !== "undefined" && document.hidden) { timer = setTimeout(ask, 30000); return; }
+      if (typeof document !== "undefined" && document.hidden) { timer = setTimeout(ask, 5000); return; }
       GloobalApi.getCoverageSize(currency, tz).then((r) => {
         if (!alive) return;
-        if (r) { setSize(r); setDown(false); } else setDown(true);
-        timer = setTimeout(ask, Math.max(15, Number(r && r.everySeconds) || 30) * 1000);
+        if (r) {
+          // A new day (or another currency) starts fresh, not as a move.
+          const same = last.current && last.current.from === r.from && last.current.currency === r.currency;
+          const m = same ? coverageSizeMoves(last.current, r) : {};
+          last.current = r;
+          setSize(r); setDown(false);
+          if (Object.keys(m).length) { setMoves(m); clearTimeout(fade.current); fade.current = setTimeout(() => setMoves({}), 6000); }
+        } else setDown(true);
+        timer = setTimeout(ask, Math.max(5, Number(r && r.everySeconds) || 5) * 1000);
       });
     };
     ask();
@@ -70287,8 +70194,8 @@ function CoverageSizeToday({ currency, tz, fullFig }) {
       <CovChevron size={16} color={T.inkFaint} style={{ flexShrink: 0, transform: open ? "rotate(90deg)" : "none", transition: "transform 0.18s ease" }} />
     </button>
     {open ? <div data-testid="coverage-size-rows" style={{ padding: "0 14px 12px" }}>
-      {[["Lowest", size && size.lowest], ["Average", size && size.average], ["Highest", size && size.highest]].map(([label, value]) => <div key={label} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, padding: "8px 0", borderTop: `1px solid ${T.line}` }}><span style={{ fontSize: 12.5, fontWeight: 700, color: T.inkSoft, flexShrink: 0 }}>{label}</span><b style={{ fontFamily: T.fontDisplay, fontSize: 14, color: T.ink, minWidth: 0, textAlign: "right", overflowWrap: "anywhere" }}>{value == null ? "–" : fullFig(value)}</b></div>)}
-      {!size ? null : size.average == null ? <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 4 }}>No payments today yet</div> : size.lowest == null ? <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 4, lineHeight: 1.4 }}>{`${coverageCount(size.payments)} today so far. Lowest and highest show from ${size.minPayments} payments, so no single payment is pointed at`}</div> : <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 4 }}>{`${coverageCount(size.payments)} payments today so far`}</div>}
+      {[["Lowest", "lowest"], ["Average", "average"], ["Highest", "highest"]].map(([label, k]) => { const value = size && size[k]; const mv = moves[k]; return <div key={label} data-testid={`coverage-size-${k}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, padding: "8px 0", borderTop: `1px solid ${T.line}` }}><span style={{ fontSize: 12.5, fontWeight: 700, color: T.inkSoft, flexShrink: 0 }}>{label}</span><span style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0 }}>{mv ? <span data-testid={`coverage-size-${k}-move`} aria-label={mv === "up" ? "went up" : "went down"} style={{ fontSize: 10, fontWeight: 800, color: T.accent }}>{mv === "up" ? "▲" : "▼"}</span> : null}<b style={{ fontFamily: T.fontDisplay, fontSize: 14, color: mv ? T.accent : T.ink, minWidth: 0, textAlign: "right", overflowWrap: "anywhere", transition: "color 0.6s ease" }}>{value == null ? "–" : fullFig(value)}</b></span></div>; })}
+      {!size ? null : size.average == null ? <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 4 }}>No payments today yet · shows here as soon as one is made</div> : <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 4 }}>{`${coverageCount(size.payments)} ${size.payments === 1 ? "payment" : "payments"} today so far · updates every few seconds`}</div>}
     </div> : null}
   </div></CoverageCard>;
 }
@@ -75773,7 +75680,10 @@ function mapServerTransaction(row, viewerSymbolId) {
     shareMovedToBalance: Boolean(row.shareMovedToBalance),
     shareMovedAt: row.shareMovedAt || null,
     // 0242: how it was paid, as recorded, with the Essentials / bank parts.
-    payMethodLabel: row.payMethod || "",
+    // (9 Dec) Helloo used to record "helloo" — where it was paid, not
+    // what paid it — and those payments were always from the GLOOBAL Bank
+    // balance. Newer ones carry the real method with " · via Helloo".
+    payMethodLabel: String(row.payMethod || "").trim().toLowerCase() === "helloo" ? "GLOOBAL Bank · via Helloo" : row.payMethod || "",
     essentialsPart: row.essentialsPart ?? null,
     bankPart: row.bankPart ?? null,
     // The reference of the payment this row is attached to.
@@ -75796,6 +75706,7 @@ function mapServerTransaction(row, viewerSymbolId) {
     // The shop's creator name when this payment was made TO a shop — the
     // name a paid row is listed under, and the store its receipt opens.
     creatorHandle: row.creatorHandle || null,
+    fromCreator: Boolean(row.fromCreator),
     memo: row.note || "",
     ledgerRecordId: null,
     // 0245: the side this row belongs to, as the server worked it out for
@@ -75897,10 +75808,24 @@ function readReferralCodeFromUrl() {
   if (typeof window === "undefined") return "";
   try {
     const raw = new URLSearchParams(window.location.search).get("ref");
-    return raw ? decodeURIComponent(raw).trim() : "";
+    if (raw) return decodeURIComponent(raw).trim();
   } catch (e) {
     return "";
   }
+  return readReferralFromPayLink();
+}
+
+// (9 Dec, the founder) A shop's QR is also its invite. Someone without
+// GLOOBAL scans the QR on the wall with the phone's own camera, the app
+// opens on the pay link, and they make an account first: the account the
+// QR names is already in the referral step, so the shop that brought them
+// is counted. It stays a suggestion — the referral step shows the name
+// behind it, it can be changed or skipped like any invite link, and an
+// invite link's ?ref= wins over the QR. Nothing printed changes: the QR
+// already carries the account's GLOOBAL ID.
+function readReferralFromPayLink() {
+  const link = readPayLinkFromUrl();
+  return link && link.gloobalId ? link.gloobalId : "";
 }
 // The permissions gate (PermissionsGateScreen) is a once-ever onboarding
 // screen, not something a returning visitor should see again on every
@@ -79086,7 +79011,7 @@ function GloobalId() {
   const loginModes = <GloobalEntryModes mode={loginEntryMode === "mobile" ? "mobile" : "id"} onMode={(m) => {
     setAuthError(null);
     setLoginEntryMode(m);
-  }} label="Log in with" testid="gloobal-login-mode" />;
+  }} label="Log in with" testid="gloobal-login-mode" compact />;
   const loginFooter = <>New here? <GloobalEntryLink onClick={goToRegistrationStart} testid="gloobal-open-register">Create your free <GloobalWordmark suffix=" ID" /></GloobalEntryLink></>;
   const handleSwitchToLogin = () => {
     setPhoneAlreadyRegistered(false);
@@ -81282,8 +81207,13 @@ function useHellooBackLayer(open, close) {
     return () => { const i = hellooBackLayers.list.indexOf(item); if (i >= 0) hellooBackLayers.list.splice(i, 1); hellooBackLayersTell(); };
   }, [isOpen]);
 }
-function HellooSheet({ title, onClose, children, label, zIndex = 60 }) {
+// `full`: the whole screen, with a back arrow and the title at the top,
+// for something that needs the room — the Pay screen (9 Dec, the founder).
+function HellooSheet({ title, onClose, children, label, zIndex = 60, full = false }) {
   useHellooBackLayer(Boolean(onClose), onClose);
+  if (full) {
+    return <div role="dialog" aria-modal="true" data-full="1" aria-label={label || (typeof title === "string" ? title : "Sheet")} style={{ position: "absolute", inset: 0, zIndex, background: T.bg, display: "flex", flexDirection: "column" }}><div style={{ display: "flex", alignItems: "center", gap: 6, padding: "calc(10px + env(safe-area-inset-top, 0px)) 12px 6px", flexShrink: 0 }}>{onClose ? <button type="button" onClick={onClose} aria-label="Back" className="v2-tap" style={{ width: 40, height: 40, borderRadius: "50%", border: "none", background: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><HlBack size={22} color={T.ink} /></button> : null}<div style={{ fontSize: 17, fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title || label}</div></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "4px 18px calc(18px + env(safe-area-inset-bottom, 0px))" }}>{children}</div></div>;
+  }
   return <div role="dialog" aria-modal="true" aria-label={label || (typeof title === "string" ? title : "Sheet")} style={{ position: "absolute", inset: 0, zIndex, background: "rgba(15,12,35,0.45)", display: "flex", alignItems: "flex-end" }} onClick={(e) => { if (e.target === e.currentTarget && onClose) onClose(); }}><div style={{ width: "100%", maxHeight: "92%", display: "flex", flexDirection: "column", background: T.bg, borderRadius: `${Math.max(HT.radius ?? 26, 10)}px ${Math.max(HT.radius ?? 26, 10)}px 0 0`, boxShadow: T.shadowFloat }}><div style={{ display: "flex", justifyContent: "center", padding: "10px 0 2px" }}><span style={{ width: 40, height: 4, borderRadius: 2, background: T.line }} /></div>{title && <div style={{ padding: "8px 18px 4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontSize: 18, fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink }}>{title}</div>}<div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "8px 18px calc(18px + env(safe-area-inset-bottom, 0px))" }}>{children}</div></div></div>;
 }
 
@@ -81952,11 +81882,29 @@ function HellooThreadScreen({ onSnap, onSticker, onPaySticker, me, chat, onBack,
 function hellooAmountSize(len) {
   return len <= 12 ? 34 : Math.max(20, Math.round(34 - (len - 12) * 1.6));
 }
-function HellooPaySheet({ sticker = "", person, me, mode = "send", onMode, amount = "500", onAmount, note = "", onNote, onClose, onSend, onRequest, busy = false, error = "", choiceId = null, onChoice }) {
+function HellooPaySheet({ sticker = "", person, me, mode = "send", onMode, amount = "500", onAmount, note = "", onNote, onClose, onSend, onRequest, busy = false, error = "", choiceId = null, onChoice, funding = null, blockPay = false }) {
   const n = Number(amount) || 0;
   const text = typeof geuLensBarMoney === "function" ? geuLensBarMoney(n, me.currency, "local", me.currency) : `${n} ${me.currency}`;
   const key = (k) => <button key={k} onClick={() => { if (!onAmount) return; if (k === "⌫") { onAmount(amount.slice(0, -1)); return; } const next = (amount === "0" ? "" : amount) + k; if (next.replace(/^0+/, "").length > 9) return; onAmount(next); }} aria-label={k === "⌫" ? "Delete" : k} className="v2-tap" style={{ height: 48, borderRadius: 14, border: "none", background: T.surface, boxShadow: T.shadowCard, fontSize: 19, fontWeight: 800, color: T.ink, cursor: "pointer", fontFamily: T.fontDisplay }}>{k}</button>;
-  return <HellooSheet onClose={onClose} label="Gloobal Pay">{onMode && <div style={{ display: "flex", gap: 4, padding: 4, borderRadius: 999, background: T.surfaceSunk }}>{[["send", "Send"], ["request", "Request"]].map(([k, l]) => <button key={k} onClick={() => onMode && onMode(k)} className="v2-tap" style={{ flex: 1, border: "none", borderRadius: 999, padding: "9px 0", background: mode === k ? T.surface : "transparent", boxShadow: mode === k ? T.shadowCard : "none", color: mode === k ? T.ink : T.inkSoft, fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>{l}</button>)}</div>}{sticker ? <div data-testid="helloo-pay-sticker" style={{ display: "flex", flexDirection: "column", alignItems: "center", padding: "4px 0 2px" }}><HellooSticker id={sticker} size={96} /><div style={{ fontSize: 12, color: T.inkSoft, marginTop: 8 }}>Goes with your payment</div></div> : null}<div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 16 }}><HellooAvatar person={person} size={44} /><span><span style={{ display: "block", fontSize: 15, fontWeight: 800, color: T.ink }}>{mode === "send" ? "Pay" : "Request from"} {hellooName(person)}</span><span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11.5, color: T.inkSoft, marginTop: 2 }}><GloobalWordmark suffix=" Pay" /> · no fee · {person.country}</span></span></div><div aria-live="polite" data-testid="helloo-pay-amount" style={{ textAlign: "center", fontSize: hellooAmountSize(String(text).length), fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink, margin: "18px 0 10px", letterSpacing: -0.6, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: 1.2, minHeight: 41 }}>{text}</div>{mode === "send" && onChoice ? <HellooPayChoices choiceId={choiceId} onChoice={onChoice} /> : null}<input value={note} onChange={(e) => onNote && onNote(e.target.value)} placeholder={mode === "send" ? "What's it for? (optional)" : "What's it for?"} maxLength={40} style={{ width: "100%", boxSizing: "border-box", marginTop: 12, border: `1px solid ${T.line}`, borderRadius: 14, background: T.surface, padding: "11px 14px", fontSize: 13.5, color: T.ink, textAlign: "center", fontFamily: T.fontBody, outline: "none" }} /><div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginTop: 12 }}>{["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "⌫"].map(key)}</div><div style={{ marginTop: 12 }}>{mode === "send" ? <HellooPrimary disabled={!n || busy} onClick={onSend} color="linear-gradient(135deg,#0B7A57,#0FA372)"><span style={{ display: "block", minWidth: 0, maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{busy ? "Paying…" : String(text).length > 14 ? `Pay ${text}` : `Pay ${text} on GLOOBAL`}</span></HellooPrimary> : <HellooPrimary disabled={!n} onClick={onRequest} Icon={HlRupee}>Request {text}</HellooPrimary>}</div><div style={{ textAlign: "center", fontSize: 11.5, color: T.inkFaint, marginTop: 8, lineHeight: 1.4 }}>{error ? <span style={{ color: T.negative, fontWeight: 700 }}>{error}</span> : mode === "send" ? "You confirm with your GLOOBAL PIN, then the receipt lands in this chat." : "They get the card here and a GLOOBAL notification."}</div></HellooSheet>;
+  return <HellooSheet onClose={onClose} label="Gloobal Pay" title={mode === "send" ? "Pay" : "Request"} full>{onMode && <div style={{ display: "flex", gap: 4, padding: 4, borderRadius: 999, background: T.surfaceSunk }}>{[["send", "Send"], ["request", "Request"]].map(([k, l]) => <button key={k} onClick={() => onMode && onMode(k)} className="v2-tap" style={{ flex: 1, border: "none", borderRadius: 999, padding: "9px 0", background: mode === k ? T.surface : "transparent", boxShadow: mode === k ? T.shadowCard : "none", color: mode === k ? T.ink : T.inkSoft, fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>{l}</button>)}</div>}{sticker ? <div data-testid="helloo-pay-sticker" style={{ display: "flex", flexDirection: "column", alignItems: "center", padding: "4px 0 2px" }}><HellooSticker id={sticker} size={96} /><div style={{ fontSize: 12, color: T.inkSoft, marginTop: 8 }}>Goes with your payment</div></div> : null}<div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 16 }}><HellooAvatar person={person} size={44} /><span><span style={{ display: "block", fontSize: 15, fontWeight: 800, color: T.ink }}>{mode === "send" ? "Pay" : "Request from"} {hellooName(person)}</span><span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11.5, color: T.inkSoft, marginTop: 2 }}><GloobalWordmark suffix=" Pay" /> · no fee · {person.country}</span></span></div><div aria-live="polite" data-testid="helloo-pay-amount" style={{ textAlign: "center", fontSize: hellooAmountSize(String(text).length), fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink, margin: "18px 0 10px", letterSpacing: -0.6, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: 1.2, minHeight: 41 }}>{text}</div>{mode === "send" && onChoice ? <HellooPayChoices choiceId={choiceId} onChoice={onChoice} /> : null}<input value={note} onChange={(e) => onNote && onNote(e.target.value)} placeholder={mode === "send" ? "What's it for? (optional)" : "What's it for?"} maxLength={40} style={{ width: "100%", boxSizing: "border-box", marginTop: 12, border: `1px solid ${T.line}`, borderRadius: 14, background: T.surface, padding: "11px 14px", fontSize: 13.5, color: T.ink, textAlign: "center", fontFamily: T.fontBody, outline: "none" }} /><div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginTop: 12 }}>{["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "⌫"].map(key)}</div>{mode === "send" ? funding : null}<div style={{ position: "sticky", bottom: -18, margin: "12px -18px -18px", padding: "10px 18px calc(18px + env(safe-area-inset-bottom, 0px))", background: T.bg, zIndex: 1 }}>{/* (9 Dec) Pay stays at the bottom of the full screen while the rest scrolls. */}{mode === "send" && blockPay ? null : mode === "send" ? <HellooPrimary disabled={!n || busy} onClick={onSend} color="linear-gradient(135deg,#0B7A57,#0FA372)"><span style={{ display: "block", minWidth: 0, maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{busy ? "Paying…" : String(text).length > 14 ? `Pay ${text}` : `Pay ${text} on GLOOBAL`}</span></HellooPrimary> : <HellooPrimary disabled={!n} onClick={onRequest} Icon={HlRupee}>Request {text}</HellooPrimary>}<div style={{ textAlign: "center", fontSize: 11.5, color: T.inkFaint, marginTop: 8, lineHeight: 1.4 }}>{error ? <span style={{ color: T.negative, fontWeight: 700 }}>{error}</span> : mode === "send" ? blockPay ? "" : "You confirm with your GLOOBAL PIN, then the receipt lands in this chat." : "They get the card here and a GLOOBAL notification."}</div></div></HellooSheet>;
+}
+
+// (9 Dec 2026, the founder) Before Pay: how it is paid, the same three
+// ways GLOOBAL's Send offers, each saying whether it covers this payment.
+// Which side paid and which was paid is not shown here; the receipt says
+// it in one line ("Personal → Shop"). While location is off, GLOOBAL's own
+// note and "Turn on location" stand where the Pay button goes.
+function HellooPayFunding({ methods = [], value, onPick, location }) {
+  const needsLocation = location && typeof payLocationNeedsAction === "function" && payLocationNeedsAction(location.state);
+  return <div data-testid="helloo-pay-funding" style={{ marginTop: 12 }}>
+    <div style={{ fontSize: 11.5, fontWeight: 800, color: T.inkSoft, margin: "4px 2px 6px" }}>Pay with</div>
+    {/* One under another (9 Dec): the name on the left with what it
+        covers under it, a round mark on the right for the one picked. */}
+    <div role="radiogroup" aria-label="Pay with" style={{ display: "flex", flexDirection: "column", gap: 8 }}>{methods.map((m) => { const on = value === m.label; return <button key={m.label} type="button" role="radio" aria-checked={on} aria-disabled={m.disabled ? "true" : undefined} data-testid={`helloo-pay-with-${m.label.split(" ").pop().toLowerCase()}`} onClick={() => { if (!m.disabled && onPick) onPick(m.label); }} className="v2-tap" style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, textAlign: "left", border: `1.5px solid ${on ? T.accent : T.line}`, background: on ? T.accentSoft : T.surface, borderRadius: 16, padding: "12px 14px", cursor: m.disabled ? "default" : "pointer", opacity: m.disabled ? 0.5 : 1, fontFamily: T.fontBody }}><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: on ? T.accent : T.ink }}>{m.name}</span>{m.note ? <span style={{ display: "block", fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 2, lineHeight: 1.35 }}>{m.note}</span> : null}</span><span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: "50%", border: on ? "none" : `2px solid ${T.line}`, background: on ? T.accent : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{on ? <HlCheck size={13} color="#fff" strokeWidth={3} /> : null}</span></button>; })}</div>
+    {/* GLOOBAL's own note; its button is styled by GLOOBAL's .send-btn,
+        which Helloo's page does not load, so it is given Helloo's Pay look. */}
+    {needsLocation && typeof PayLocationNotice === "function" ? <><style>{`[data-testid="helloo-pay-funding"] .send-btn{width:100%;border:none;border-radius:16px;min-height:52px;background:linear-gradient(135deg,#0B7A57,#0FA372);color:#fff;font-size:15px;font-weight:800;font-family:inherit;cursor:pointer;box-shadow:0 8px 20px rgba(11,122,87,.25)}`}</style><PayLocationNotice state={location.state} busy={location.busy} onTurnOn={location.request} /></> : null}
+  </div>;
 }
 
 // "My Choices", the same strip GLOOBAL's Send screen has above its button:
@@ -82028,10 +81976,10 @@ function HellooOrderCard({ m, person }) {
 // The shop's GLOOBAL Bazaar price list, as a menu in the chat. `items` is
 // null while it loads. Things are picked into a basket; one button pays for
 // the basket on GLOOBAL and places the order.
-function HellooShopMenuSheet({ shop, items, basket = {}, onClose, onAdd, onRemove, totalText, openLine = "", note = "", onNote, onPay, busy = false, error = "", loadError = "", paidAlready = false }) {
+function HellooShopMenuSheet({ shop, items, basket = {}, onClose, onAdd, onRemove, totalText, openLine = "", note = "", onNote, onPay, busy = false, error = "", loadError = "", paidAlready = false, funding = null, blockPay = false }) {
   const count = Object.values(basket).reduce((a, b) => a + b, 0);
   const list = items || [];
-  return <HellooSheet onClose={onClose} label="Menu" title={<span style={{ display: "flex", alignItems: "center", gap: 10 }}><HellooAvatar person={shop} size={34} /><span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 15, fontWeight: 800, color: T.ink }}><HellooNameB p={shop} label={shop.handle ? <CreatorHandleText handle={shop.handle} icon={false} /> : hellooName(shop)} /></span>{openLine ? <span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: HT.free }}>{openLine}</span> : <span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkSoft }}>From their GLOOBAL बाज़ार price list</span>}</span></span>}>{items === null ? <HellooCard style={{ padding: 18, textAlign: "center", fontSize: 13, fontWeight: 700, color: loadError ? T.negative : T.inkFaint }}>{loadError || "Loading the menu…"}</HellooCard> : list.length === 0 ? <HellooCard style={{ padding: 18, textAlign: "center" }}><div style={{ fontSize: 14, fontWeight: 800, color: T.ink }}>No price list yet</div><div style={{ fontSize: 12.5, color: T.inkSoft, marginTop: 4, lineHeight: 1.45 }}>This shop has not listed anything on GLOOBAL बाज़ार. Message them what you want instead.</div></HellooCard> : <HellooCard style={{ maxHeight: "42vh", overflowY: "auto" }}>{list.map((it, i) => { const n = basket[it.id] || 0; return <div key={it.id} data-testid="helloo-menu-item" style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderTop: i ? `1px solid ${T.line}` : "none", opacity: it.soldOut ? 0.55 : 1 }}>{it.photo ? <img src={it.photo} alt="" style={{ width: 52, height: 52, borderRadius: 14, objectFit: "cover", flexShrink: 0 }} /> : <span style={{ width: 52, height: 52, borderRadius: 14, background: `linear-gradient(135deg, ${hellooHue(it.name)}55, ${hellooHue(it.name + "x")}99)`, flexShrink: 0 }} />}<span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>{it.name}{it.special && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 800, color: "#DB2777", background: "#DB27771A", borderRadius: 999, padding: "2px 7px" }}>Today's special</span>}</span><span style={{ display: "block", fontSize: 12, color: T.inkSoft, marginTop: 2 }}>{it.priceText}{it.note ? ` · ${it.note}` : ""}</span></span>{it.soldOut ? <span style={{ fontSize: 11.5, fontWeight: 800, color: T.negative, background: T.negativeSoft, borderRadius: 999, padding: "5px 10px" }}>Sold out</span> : n ? <span style={{ display: "inline-flex", alignItems: "center", gap: 10, background: T.accentSoft, borderRadius: 999, padding: "4px 6px" }}><button onClick={() => onRemove && onRemove(it)} aria-label={`Fewer ${it.name}`} className="v2-tap" style={{ width: 26, height: 26, borderRadius: "50%", border: "none", background: T.surface, fontSize: 16, fontWeight: 800, color: T.accent, cursor: "pointer" }}>−</button><span style={{ fontSize: 14, fontWeight: 800, color: T.accent, minWidth: 12, textAlign: "center" }}>{n}</span><button onClick={() => onAdd && onAdd(it)} aria-label={`More ${it.name}`} className="v2-tap" style={{ width: 26, height: 26, borderRadius: "50%", border: "none", background: T.accent, fontSize: 16, fontWeight: 800, color: "#fff", cursor: "pointer" }}>+</button></span> : <button onClick={() => onAdd && onAdd(it)} aria-label={`Add ${it.name}`} className="v2-tap" style={{ border: "none", borderRadius: 999, padding: "8px 14px", background: T.accentSoft, color: T.accent, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>Add</button>}</div>; })}</HellooCard>}{count > 0 && onNote && <input value={note} onChange={(e) => onNote(e.target.value.slice(0, 120))} placeholder="A note for the shop · Parcel, 10 min" aria-label="A note for the shop" style={{ width: "100%", boxSizing: "border-box", marginTop: 10, border: `1px solid ${T.line}`, borderRadius: 14, padding: "11px 13px", fontSize: 13.5, fontFamily: T.fontBody, color: T.ink, background: T.surface, outline: "none" }} />}{error && <div role="alert" style={{ marginTop: 10, fontSize: 12.5, fontWeight: 700, color: T.negative, lineHeight: 1.4 }}>{error}</div>}<div style={{ marginTop: 14 }}><HellooPrimary disabled={!count || busy} onClick={onPay} color="linear-gradient(135deg,#0B7A57,#0FA372)"><span data-testid="helloo-menu-pay" style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0, maxWidth: "100%", whiteSpace: "normal", textAlign: "center", lineHeight: 1.25 }}>{busy ? "Placing your order…" : paidAlready ? "Place the order · already paid" : count ? `Order ${count} · Pay ${totalText}` : "Pick something"}</span></HellooPrimary></div><div style={{ textAlign: "center", fontSize: 11.5, color: T.inkFaint, marginTop: 8, lineHeight: 1.4 }}>You pay now with your GLOOBAL PIN. The order lands in this chat and {shop.handle} answers it. If something is sold out, the shop sends the money back.</div></HellooSheet>;
+  return <HellooSheet onClose={onClose} label="Menu" title={<span style={{ display: "flex", alignItems: "center", gap: 10 }}><HellooAvatar person={shop} size={34} /><span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 15, fontWeight: 800, color: T.ink }}><HellooNameB p={shop} label={shop.handle ? <CreatorHandleText handle={shop.handle} icon={false} /> : hellooName(shop)} /></span>{openLine ? <span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: HT.free }}>{openLine}</span> : <span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkSoft }}>From their GLOOBAL बाज़ार price list</span>}</span></span>}>{items === null ? <HellooCard style={{ padding: 18, textAlign: "center", fontSize: 13, fontWeight: 700, color: loadError ? T.negative : T.inkFaint }}>{loadError || "Loading the menu…"}</HellooCard> : list.length === 0 ? <HellooCard style={{ padding: 18, textAlign: "center" }}><div style={{ fontSize: 14, fontWeight: 800, color: T.ink }}>No price list yet</div><div style={{ fontSize: 12.5, color: T.inkSoft, marginTop: 4, lineHeight: 1.45 }}>This shop has not listed anything on GLOOBAL बाज़ार. Message them what you want instead.</div></HellooCard> : <HellooCard style={{ maxHeight: "42vh", overflowY: "auto" }}>{list.map((it, i) => { const n = basket[it.id] || 0; return <div key={it.id} data-testid="helloo-menu-item" style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderTop: i ? `1px solid ${T.line}` : "none", opacity: it.soldOut ? 0.55 : 1 }}>{it.photo ? <img src={it.photo} alt="" style={{ width: 52, height: 52, borderRadius: 14, objectFit: "cover", flexShrink: 0 }} /> : <span style={{ width: 52, height: 52, borderRadius: 14, background: `linear-gradient(135deg, ${hellooHue(it.name)}55, ${hellooHue(it.name + "x")}99)`, flexShrink: 0 }} />}<span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>{it.name}{it.special && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 800, color: "#DB2777", background: "#DB27771A", borderRadius: 999, padding: "2px 7px" }}>Today's special</span>}</span><span style={{ display: "block", fontSize: 12, color: T.inkSoft, marginTop: 2 }}>{it.priceText}{it.note ? ` · ${it.note}` : ""}</span></span>{it.soldOut ? <span style={{ fontSize: 11.5, fontWeight: 800, color: T.negative, background: T.negativeSoft, borderRadius: 999, padding: "5px 10px" }}>Sold out</span> : n ? <span style={{ display: "inline-flex", alignItems: "center", gap: 10, background: T.accentSoft, borderRadius: 999, padding: "4px 6px" }}><button onClick={() => onRemove && onRemove(it)} aria-label={`Fewer ${it.name}`} className="v2-tap" style={{ width: 26, height: 26, borderRadius: "50%", border: "none", background: T.surface, fontSize: 16, fontWeight: 800, color: T.accent, cursor: "pointer" }}>−</button><span style={{ fontSize: 14, fontWeight: 800, color: T.accent, minWidth: 12, textAlign: "center" }}>{n}</span><button onClick={() => onAdd && onAdd(it)} aria-label={`More ${it.name}`} className="v2-tap" style={{ width: 26, height: 26, borderRadius: "50%", border: "none", background: T.accent, fontSize: 16, fontWeight: 800, color: "#fff", cursor: "pointer" }}>+</button></span> : <button onClick={() => onAdd && onAdd(it)} aria-label={`Add ${it.name}`} className="v2-tap" style={{ border: "none", borderRadius: 999, padding: "8px 14px", background: T.accentSoft, color: T.accent, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>Add</button>}</div>; })}</HellooCard>}{count > 0 && onNote && <input value={note} onChange={(e) => onNote(e.target.value.slice(0, 120))} placeholder="A note for the shop · Parcel, 10 min" aria-label="A note for the shop" style={{ width: "100%", boxSizing: "border-box", marginTop: 10, border: `1px solid ${T.line}`, borderRadius: 14, padding: "11px 13px", fontSize: 13.5, fontFamily: T.fontBody, color: T.ink, background: T.surface, outline: "none" }} />}{error && <div role="alert" style={{ marginTop: 10, fontSize: 12.5, fontWeight: 700, color: T.negative, lineHeight: 1.4 }}>{error}</div>}{count ? funding : null}<div style={{ marginTop: 14 }}>{blockPay && count ? null : <HellooPrimary disabled={!count || busy} onClick={onPay} color="linear-gradient(135deg,#0B7A57,#0FA372)"><span data-testid="helloo-menu-pay" style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0, maxWidth: "100%", whiteSpace: "normal", textAlign: "center", lineHeight: 1.25 }}>{busy ? "Placing your order…" : paidAlready ? "Place the order · already paid" : count ? `Order ${count} · Pay ${totalText}` : "Pick something"}</span></HellooPrimary>}</div><div style={{ textAlign: "center", fontSize: 11.5, color: T.inkFaint, marginTop: 8, lineHeight: 1.4 }}>You pay now with your GLOOBAL PIN. The order lands in this chat and {shop.handle} answers it. If something is sold out, the shop sends the money back.</div></HellooSheet>;
 }
 
 // ── SPLIT A BILL (groups) ───────────────────────────────────────────────
@@ -86403,6 +86351,10 @@ function hellooPersonFrom(card, photos) {
     gloobalId: card.gloobalId,
     name: card.name || card.gloobalId || "",
     handle: card.handle || null,
+    // (9 Dec) Which side of them this chat is with, as the server says
+    // (GLOOBAL update 79): a payment here goes to that side. A server
+    // that does not say yet means their personal side, as before.
+    side: card.side === "shop" ? "shop" : "self",
     // Saved by you (on any of your sides), and your own name for them.
     saved: Boolean(card.saved),
     savedName: card.savedName || "",
@@ -88260,6 +88212,80 @@ function HellooRoot() {
   const [menu, setMenu] = useStateH9(MENU_EMPTY);
   const [orderPinOpen, setOrderPinOpen] = useStateH9(false);
   const [orderBusy, setOrderBusy] = useStateH9("");
+
+  // ── HOW A HELLOO PAYMENT IS PAID (9 Dec 2026, the founder) ────────────
+  //
+  // Helloo used to pay every time from the GLOOBAL Bank balance and record
+  // the method as "helloo", from the personal side, to the other person's
+  // personal side, without asking for location. It now pays the way
+  // GLOOBAL's Send does:
+  //   - the same ways to pay: GLOOBAL Bank, My Essentials, PayLater, each
+  //     saying whether it covers this payment;
+  //   - the receipt names the real method, "… · via Helloo" (the server
+  //     adds that from via: "helloo");
+  //   - from the side you are on (your shop is your Creator side) to the
+  //     side of them this chat is with; the receipt names both;
+  //   - location on before paying, with the same note and button GLOOBAL
+  //     shows, and checked again when Pay is pressed.
+  const [payWith, setPayWith] = useStateH9("Gloobal Bank");
+  const [payFunds, setPayFunds] = useStateH9({ paylater: null, essentials: null, essentialsOn: false, bankOpen: false });
+  const paySheetOpen = sheet === "pay" || sheet === "shopmenu";
+  const payLoc = usePaymentLocationStatus(paySheetOpen);
+  useEffectH9(() => {
+    if (!paySheetOpen) return undefined;
+    let alive = true;
+    setPayWith("Gloobal Bank");
+    Promise.all([
+      Promise.resolve(GloobalApi.getPaylaterDaily && GloobalApi.getPaylaterDaily()).catch(() => null),
+      Promise.resolve(GloobalApi.getEssentials && GloobalApi.getEssentials()).catch(() => null)
+    ]).then(([pl, es]) => {
+      if (!alive) return;
+      setPayFunds({
+        paylater: pl && Number.isFinite(Number(pl.available)) ? Number(pl.available) : null,
+        essentials: es && es.available && es.bankOpen ? Number(es.leftToday) || 0 : null,
+        essentialsOn: Boolean(es && es.available),
+        bankOpen: Boolean(es && es.bankOpen)
+      });
+    });
+    return () => { alive = false; };
+  }, [paySheetOpen]);
+  const hellooPayMethods = (amount, sameCurrency = true) => {
+    const n = Number(amount) || 0;
+    const covers = (left) => (left + 0.005 >= n ? "Covers all of this" : "Covers part · the rest from GLOOBAL Bank");
+    const es = payFunds.essentials;
+    const pl = payFunds.paylater;
+    return [
+      { label: "Gloobal Bank", name: "GLOOBAL Bank", note: "From your balance" },
+      { label: "Gloobal Essentials", name: "My Essentials", note: !sameCurrency ? "Only in your own money" : !payFunds.essentialsOn ? "Not here yet" : !payFunds.bankOpen ? "Open GLOOBAL Bank first" : !(es > 0) ? "Nothing left today" : covers(es), disabled: !sameCurrency || !(es > 0) },
+      { label: "Gloobal PayLater", name: "GLOOBAL PayLater", note: pl === null ? "" : !(pl > 0) ? "Nothing to use now" : covers(pl), disabled: pl !== null && !(pl > 0) }
+    ];
+  };
+  const payMethodName = (label) => ({ "Gloobal Bank": "GLOOBAL Bank", "Gloobal Essentials": "My Essentials", "Gloobal PayLater": "PayLater" }[label] || "GLOOBAL Bank");
+  // From: the shop face that is this account's own creator name pays from
+  // its Creator side. A further shop is an account of its own, which only
+  // its owner's sign-in reaches here, so the money is the owner's personal.
+  const payFromCreator = Boolean(activeFace && activeFace.kind === "shop" && activeFace.primary);
+  // Location first, as GLOOBAL's Send asks for it: the gate is the authority.
+  const hellooLocationOk = async () => {
+    try {
+      const gate = typeof ensurePaymentLocation === "function" ? await ensurePaymentLocation() : { ok: true };
+      return Boolean(gate && gate.ok);
+    } catch (e) { return false; }
+  };
+  const HELLOO_LOCATION_NEEDED = "Turn on location to pay. We check which country you pay from.";
+  // Essentials tops the GLOOBAL Bank balance up first, exactly as on Send;
+  // the payment then names the draw so the server records what it carried.
+  const hellooFundPayment = async (method, amountInMine) => {
+    if (method !== "Gloobal Essentials") return { payMethod: method };
+    const key = `helloo-draw-${hellooClientId()}`;
+    const drawn = await GloobalApi.drawEssentials(Math.round((Number(amountInMine) || 0) * 100) / 100, key);
+    const applied = Number(drawn && drawn.applied) || 0;
+    if (applied > 0) { setToast(`${hellooMoneyText(applied, me.currency)} from your Essentials`); return { payMethod: method, essentialsDrawKey: key }; }
+    setToast(drawn && drawn.code === "bank_closed" ? "Open GLOOBAL Bank to use Essentials · paying from your bank" : "Nothing left in your Essentials today · paying from your bank");
+    return { payMethod: "Gloobal Bank" };
+  };
+  const payFunding = (person, amount, sameCurrency) => <HellooPayFunding methods={hellooPayMethods(amount, sameCurrency)} value={payWith} onPick={setPayWith} location={payLoc} />;
+  const payBlocked = typeof payLocationNeedsAction === "function" && payLocationNeedsAction(payLoc.state);
   // The basic facts of a business's shop, for its profile: { kind, where,
   // open, count, rating }, keyed by GLOOBAL ID. Read once per profile
   // visit; a part that cannot be read is simply left out.
@@ -88397,6 +88423,8 @@ function HellooRoot() {
     try {
       if (!referenceId) {
         const count = menuLines.reduce((t, l) => t + l.qty, 0);
+        if (!(await hellooLocationOk())) throw new Error(HELLOO_LOCATION_NEEDED);
+        const funded = await hellooFundPayment(menuCurrency === me.currency ? payWith : (payWith === "Gloobal Essentials" ? "Gloobal Bank" : payWith), menuTotal);
         const result = await GloobalApi.sendTransaction({
           senderSymbolId: user.symbolId,
           receiverSymbolId: person.gloobalId,
@@ -88406,7 +88434,11 @@ function HellooRoot() {
           amount: menuTotal,
           note: `Order · ${count} ${count === 1 ? "thing" : "things"}`,
           pin: pinValue,
-          payMethod: "helloo",
+          payMethod: funded.payMethod,
+          essentialsDrawKey: funded.essentialsDrawKey,
+          via: "helloo",
+          fromCreator: payFromCreator,
+          toCreator: true,
           idempotencyKey: `helloo-order-${clientId}`
         });
         referenceId = result && result.transaction && result.transaction.referenceId;
@@ -88470,7 +88502,9 @@ function HellooRoot() {
   const payKey = useRefH9("");
   // How this account confirms a payment: "pin", "device" or "face".
   const payCheck = () => (typeof GLOOBAL_PAYMENT_CHECK === "object" && GLOOBAL_PAYMENT_CHECK && GLOOBAL_PAYMENT_CHECK.method) || "pin";
-  const startPay = (person, chatId) => {
+  const startPay = async (person, chatId) => {
+    // Location before the PIN, never after it (GLOOBAL's Send, 0189).
+    if (!(await hellooLocationOk())) { setPay((p) => Object.assign({}, p, { error: HELLOO_LOCATION_NEEDED })); return; }
     payKey.current = `helloo-${hellooClientId()}`;
     if (payCheck() === "pin" || typeof withPaymentFaceCheck !== "function") { setPayPinOpen(true); return; }
     payNow(person, chatId, "");
@@ -88481,6 +88515,8 @@ function HellooRoot() {
     try {
       const amount = Number(pay.amount);
       if (!payKey.current) payKey.current = `helloo-${hellooClientId()}`;
+      if (!(await hellooLocationOk())) throw new Error(HELLOO_LOCATION_NEEDED);
+      const funded = await hellooFundPayment(payWith, amount);
       const base = {
         senderSymbolId: user.symbolId,
         receiverSymbolId: person.gloobalId,
@@ -88489,7 +88525,11 @@ function HellooRoot() {
         amount,
         note: pay.note,
         pin: pinValue || undefined,
-        payMethod: "helloo",
+        payMethod: funded.payMethod,
+        essentialsDrawKey: funded.essentialsDrawKey,
+        via: "helloo",
+        fromCreator: payFromCreator,
+        toCreator: person.side === "shop",
         idempotencyKey: payKey.current
       };
       // GLOOBAL's own loop: it answers whatever check the server asks for
@@ -88510,7 +88550,7 @@ function HellooRoot() {
       }
       setPay({ amount: "", note: "", busy: false, error: "" });
       setSheet(null);
-      setToast(`Paid ${hellooMoneyText(amount, me.currency)} on GLOOBAL`);
+      setToast(`Paid ${hellooMoneyText(amount, me.currency)} · ${payMethodName(result && result.payMethod && /paylater/i.test(result.payMethod) ? "Gloobal PayLater" : result && result.payMethod && /essentials/i.test(result.payMethod) ? "Gloobal Essentials" : "Gloobal Bank")}`);
     } catch (err) {
       // The check could not be done, or this one needs the PIN after all.
       if (err && err.needPin && !pinValue) { setPay((p) => Object.assign({}, p, { busy: false, error: "" })); setToast(err.message || "Enter your PIN for this payment."); setPayPinOpen(true); return; }
@@ -89377,8 +89417,8 @@ function HellooRoot() {
     if (waOpen && waInfo) return shell(<HellooWaHistoryScreen chatId={openId} person={person} onBack={() => setWaOpen(false)} onRemoved={() => { try { localStorage.removeItem("helloo.wa." + openId); } catch (e) { /* fine */ } setWaInfo(null); setWaOpen(false); setToast("WhatsApp history removed from this phone"); }} />);
     if (snapCam) return shell(<HellooSnapCamera person={person} onClose={() => setSnapCam(false)} onSend={sendSnap} onToast={setToast} />);
     return shell(<HellooThreadScreen history={waInfo ? <HellooWaHistoryRow info={waInfo} onOpen={() => setWaOpen(true)} /> : null} onSnap={() => setSnapCam(true)} onSticker={(id, mine) => deliver(openId, Object.assign({ kind: "sticker", stickerId: id }, id === "mine" && mine ? { mine } : {}))} onPaySticker={(id) => { const st = HELLOO_STICKERS[id] || {}; const amt = hellooStickerAmount(id); setPay({ amount: amt ? String(amt) : "", note: st.words || "", busy: false, error: "", sticker: id }); setSheet("pay"); }} me={me} chat={{ id: openId, person, messages: bubbles }} onFindDate={() => setSheet("find-date")} dateOn={Boolean(chatPeriod && chatPeriod !== "all")} strip={<>{chatPeriod && chatPeriod !== "all" ? <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px", background: HT.barBg || T.surface, borderBottom: `1px solid ${T.line}` }}><HellooPeriodPill value={chatPeriod} onOpen={() => setSheet("find-date")} onClear={() => setChatPeriod(null)} />{msgs.length === 0 ? <span data-testid="helloo-period-empty" style={{ fontSize: 12.5, color: T.inkSoft }}>Nothing {hellooPeriodWords(chatPeriod)} in this chat.</span> : <span style={{ fontSize: 12, color: T.inkFaint, fontWeight: 700 }}>{msgs.length} {msgs.length === 1 ? "message" : "messages"}</span>}</div> : null}{paidStrip}{strip}</>} paidPrice={rule && !rule.free && !rule.closed ? rule.price : 0} paidCurrency={rule && rule.currency} typing={Boolean(typing[openId]) && !iBlocked} draft={draft} onDraft={(v) => onDraftChange(openId, v)} onSend={sendText} recording={recording} onMic={recording ? stopAndSend : startRecording} onCancelRecording={cancelRecording} hasOlder={Boolean(thread && thread.more)} onLoadOlder={() => loadThread(openId, true)} onPay={person.gloobalId ? () => { setPay({ amount: "", note: "", busy: false, error: "" }); setSheet("pay"); } : undefined} onAttach={() => setSheet("attach")} onMenu={person.handle && person.gloobalId && !iBlocked ? () => openMenu(person) : undefined} onMore={() => setSheet("menu")} onOpenPerson={() => (groupMeta ? openGroupInfo(openId) : setScreen("contact"))} onCall={!iBlocked && person.gloobalId ? () => startCall(person, false) : undefined} onVideo={!iBlocked && person.gloobalId ? () => startCall(person, true) : undefined} onMessageHold={(m) => setHeld(m)} replyTo={reply} onCancelReply={() => setReplyTo(null)} composerNote={note} onBack={closeThread}>
-      {sheet === "pay" && <HellooPaySheet sticker={pay.sticker || ""} person={person} me={me} amount={pay.amount} onAmount={(a) => setPay((p) => Object.assign({}, p, { amount: a.replace(/^0+/, ""), error: "" }))} note={pay.note} onNote={(n) => setPay((p) => Object.assign({}, p, { note: n }))} choiceId={pay.choiceId || null} onChoice={(id) => setPay((p) => Object.assign({}, p, { choiceId: id }))} busy={pay.busy} error={pay.error} onClose={() => { if (!pay.busy) setSheet(null); }} onSend={() => startPay(person, openId)} />}
-      {sheet === "shopmenu" && <HellooShopMenuSheet shop={person} items={menu.items} basket={menu.basket} onAdd={(it) => menuBump(it, 1)} onRemove={(it) => menuBump(it, -1)} totalText={hellooMoneyText(menuTotal, menuCurrency)} note={menu.note} onNote={(v) => setMenu((m) => Object.assign({}, m, { note: v }))} busy={menu.busy} error={menu.error} loadError={menu.loadError} paidAlready={Boolean(menu.paidRef)} onPay={() => (menu.paidRef ? orderNow(person, openId, "") : setOrderPinOpen(true))} onClose={() => { if (!menu.busy) setSheet(null); }} />}
+      {sheet === "pay" && <HellooPaySheet sticker={pay.sticker || ""} person={person} me={me} amount={pay.amount} onAmount={(a) => setPay((p) => Object.assign({}, p, { amount: a.replace(/^0+/, ""), error: "" }))} note={pay.note} onNote={(n) => setPay((p) => Object.assign({}, p, { note: n }))} choiceId={pay.choiceId || null} onChoice={(id) => setPay((p) => Object.assign({}, p, { choiceId: id }))} busy={pay.busy} error={pay.error} funding={payFunding(person, pay.amount, true)} blockPay={payBlocked} onClose={() => { if (!pay.busy) setSheet(null); }} onSend={() => startPay(person, openId)} />}
+      {sheet === "shopmenu" && <HellooShopMenuSheet shop={person} items={menu.items} basket={menu.basket} onAdd={(it) => menuBump(it, 1)} onRemove={(it) => menuBump(it, -1)} totalText={hellooMoneyText(menuTotal, menuCurrency)} note={menu.note} onNote={(v) => setMenu((m) => Object.assign({}, m, { note: v }))} busy={menu.busy} error={menu.error} loadError={menu.loadError} paidAlready={Boolean(menu.paidRef)} funding={menu.paidRef ? null : payFunding(person, menuTotal, menuCurrency === me.currency)} blockPay={!menu.paidRef && payBlocked} onPay={async () => { if (menu.paidRef) { orderNow(person, openId, ""); return; } if (!(await hellooLocationOk())) { setMenu((m) => Object.assign({}, m, { error: HELLOO_LOCATION_NEEDED })); return; } setOrderPinOpen(true); }} onClose={() => { if (!menu.busy) setSheet(null); }} />}
       <PayPinModal open={orderPinOpen} onClose={() => setOrderPinOpen(false)} amountLabel={hellooMoneyText(menuTotal, menuCurrency)} onVerified={(pinValue) => orderNow(person, openId, pinValue)} />
       {sheet === "attach" && <HellooAttachSheet onClose={() => setSheet(null)} items={[[HlImage, "Gallery", "#7C3AED", () => galleryRef.current && galleryRef.current.click()], [HlCamera, "Camera", "#DB2777", () => cameraRef.current && cameraRef.current.click()], ...(person.gloobalId ? [[HlRupee, "Pay", "#0B7A57", () => { setPay({ amount: "", note: "", busy: false, error: "" }); setSheet("pay"); }]] : [])]} />}
       {sheet === "menu" && <HellooThreadMenu chat={{ person: Object.assign({}, person, { id: person.gloobalId }) }} items={menuItems.filter(Boolean)} onClose={() => setSheet(null)} />}

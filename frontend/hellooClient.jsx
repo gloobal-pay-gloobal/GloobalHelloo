@@ -242,6 +242,10 @@ function hellooPersonFrom(card, photos) {
     gloobalId: card.gloobalId,
     name: card.name || card.gloobalId || "",
     handle: card.handle || null,
+    // (9 Dec) Which side of them this chat is with, as the server says
+    // (GLOOBAL update 79): a payment here goes to that side. A server
+    // that does not say yet means their personal side, as before.
+    side: card.side === "shop" ? "shop" : "self",
     // Saved by you (on any of your sides), and your own name for them.
     saved: Boolean(card.saved),
     savedName: card.savedName || "",

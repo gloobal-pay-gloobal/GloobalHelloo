@@ -199,8 +199,13 @@ function useHellooBackLayer(open, close) {
     return () => { const i = hellooBackLayers.list.indexOf(item); if (i >= 0) hellooBackLayers.list.splice(i, 1); hellooBackLayersTell(); };
   }, [isOpen]);
 }
-function HellooSheet({ title, onClose, children, label, zIndex = 60 }) {
+// `full`: the whole screen, with a back arrow and the title at the top,
+// for something that needs the room — the Pay screen (9 Dec, the founder).
+function HellooSheet({ title, onClose, children, label, zIndex = 60, full = false }) {
   useHellooBackLayer(Boolean(onClose), onClose);
+  if (full) {
+    return <div role="dialog" aria-modal="true" data-full="1" aria-label={label || (typeof title === "string" ? title : "Sheet")} style={{ position: "absolute", inset: 0, zIndex, background: T.bg, display: "flex", flexDirection: "column" }}><div style={{ display: "flex", alignItems: "center", gap: 6, padding: "calc(10px + env(safe-area-inset-top, 0px)) 12px 6px", flexShrink: 0 }}>{onClose ? <button type="button" onClick={onClose} aria-label="Back" className="v2-tap" style={{ width: 40, height: 40, borderRadius: "50%", border: "none", background: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><HlBack size={22} color={T.ink} /></button> : null}<div style={{ fontSize: 17, fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title || label}</div></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "4px 18px calc(18px + env(safe-area-inset-bottom, 0px))" }}>{children}</div></div>;
+  }
   return <div role="dialog" aria-modal="true" aria-label={label || (typeof title === "string" ? title : "Sheet")} style={{ position: "absolute", inset: 0, zIndex, background: "rgba(15,12,35,0.45)", display: "flex", alignItems: "flex-end" }} onClick={(e) => { if (e.target === e.currentTarget && onClose) onClose(); }}><div style={{ width: "100%", maxHeight: "92%", display: "flex", flexDirection: "column", background: T.bg, borderRadius: `${Math.max(HT.radius ?? 26, 10)}px ${Math.max(HT.radius ?? 26, 10)}px 0 0`, boxShadow: T.shadowFloat }}><div style={{ display: "flex", justifyContent: "center", padding: "10px 0 2px" }}><span style={{ width: 40, height: 4, borderRadius: 2, background: T.line }} /></div>{title && <div style={{ padding: "8px 18px 4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontSize: 18, fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink }}>{title}</div>}<div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "8px 18px calc(18px + env(safe-area-inset-bottom, 0px))" }}>{children}</div></div></div>;
 }
 

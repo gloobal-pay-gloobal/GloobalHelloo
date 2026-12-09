@@ -1213,6 +1213,80 @@ function HellooRoot() {
   const [menu, setMenu] = useStateH9(MENU_EMPTY);
   const [orderPinOpen, setOrderPinOpen] = useStateH9(false);
   const [orderBusy, setOrderBusy] = useStateH9("");
+
+  // ── HOW A HELLOO PAYMENT IS PAID (9 Dec 2026, the founder) ────────────
+  //
+  // Helloo used to pay every time from the GLOOBAL Bank balance and record
+  // the method as "helloo", from the personal side, to the other person's
+  // personal side, without asking for location. It now pays the way
+  // GLOOBAL's Send does:
+  //   - the same ways to pay: GLOOBAL Bank, My Essentials, PayLater, each
+  //     saying whether it covers this payment;
+  //   - the receipt names the real method, "… · via Helloo" (the server
+  //     adds that from via: "helloo");
+  //   - from the side you are on (your shop is your Creator side) to the
+  //     side of them this chat is with; the receipt names both;
+  //   - location on before paying, with the same note and button GLOOBAL
+  //     shows, and checked again when Pay is pressed.
+  const [payWith, setPayWith] = useStateH9("Gloobal Bank");
+  const [payFunds, setPayFunds] = useStateH9({ paylater: null, essentials: null, essentialsOn: false, bankOpen: false });
+  const paySheetOpen = sheet === "pay" || sheet === "shopmenu";
+  const payLoc = usePaymentLocationStatus(paySheetOpen);
+  useEffectH9(() => {
+    if (!paySheetOpen) return undefined;
+    let alive = true;
+    setPayWith("Gloobal Bank");
+    Promise.all([
+      Promise.resolve(GloobalApi.getPaylaterDaily && GloobalApi.getPaylaterDaily()).catch(() => null),
+      Promise.resolve(GloobalApi.getEssentials && GloobalApi.getEssentials()).catch(() => null)
+    ]).then(([pl, es]) => {
+      if (!alive) return;
+      setPayFunds({
+        paylater: pl && Number.isFinite(Number(pl.available)) ? Number(pl.available) : null,
+        essentials: es && es.available && es.bankOpen ? Number(es.leftToday) || 0 : null,
+        essentialsOn: Boolean(es && es.available),
+        bankOpen: Boolean(es && es.bankOpen)
+      });
+    });
+    return () => { alive = false; };
+  }, [paySheetOpen]);
+  const hellooPayMethods = (amount, sameCurrency = true) => {
+    const n = Number(amount) || 0;
+    const covers = (left) => (left + 0.005 >= n ? "Covers all of this" : "Covers part · the rest from GLOOBAL Bank");
+    const es = payFunds.essentials;
+    const pl = payFunds.paylater;
+    return [
+      { label: "Gloobal Bank", name: "GLOOBAL Bank", note: "From your balance" },
+      { label: "Gloobal Essentials", name: "My Essentials", note: !sameCurrency ? "Only in your own money" : !payFunds.essentialsOn ? "Not here yet" : !payFunds.bankOpen ? "Open GLOOBAL Bank first" : !(es > 0) ? "Nothing left today" : covers(es), disabled: !sameCurrency || !(es > 0) },
+      { label: "Gloobal PayLater", name: "GLOOBAL PayLater", note: pl === null ? "" : !(pl > 0) ? "Nothing to use now" : covers(pl), disabled: pl !== null && !(pl > 0) }
+    ];
+  };
+  const payMethodName = (label) => ({ "Gloobal Bank": "GLOOBAL Bank", "Gloobal Essentials": "My Essentials", "Gloobal PayLater": "PayLater" }[label] || "GLOOBAL Bank");
+  // From: the shop face that is this account's own creator name pays from
+  // its Creator side. A further shop is an account of its own, which only
+  // its owner's sign-in reaches here, so the money is the owner's personal.
+  const payFromCreator = Boolean(activeFace && activeFace.kind === "shop" && activeFace.primary);
+  // Location first, as GLOOBAL's Send asks for it: the gate is the authority.
+  const hellooLocationOk = async () => {
+    try {
+      const gate = typeof ensurePaymentLocation === "function" ? await ensurePaymentLocation() : { ok: true };
+      return Boolean(gate && gate.ok);
+    } catch (e) { return false; }
+  };
+  const HELLOO_LOCATION_NEEDED = "Turn on location to pay. We check which country you pay from.";
+  // Essentials tops the GLOOBAL Bank balance up first, exactly as on Send;
+  // the payment then names the draw so the server records what it carried.
+  const hellooFundPayment = async (method, amountInMine) => {
+    if (method !== "Gloobal Essentials") return { payMethod: method };
+    const key = `helloo-draw-${hellooClientId()}`;
+    const drawn = await GloobalApi.drawEssentials(Math.round((Number(amountInMine) || 0) * 100) / 100, key);
+    const applied = Number(drawn && drawn.applied) || 0;
+    if (applied > 0) { setToast(`${hellooMoneyText(applied, me.currency)} from your Essentials`); return { payMethod: method, essentialsDrawKey: key }; }
+    setToast(drawn && drawn.code === "bank_closed" ? "Open GLOOBAL Bank to use Essentials · paying from your bank" : "Nothing left in your Essentials today · paying from your bank");
+    return { payMethod: "Gloobal Bank" };
+  };
+  const payFunding = (person, amount, sameCurrency) => <HellooPayFunding methods={hellooPayMethods(amount, sameCurrency)} value={payWith} onPick={setPayWith} location={payLoc} />;
+  const payBlocked = typeof payLocationNeedsAction === "function" && payLocationNeedsAction(payLoc.state);
   // The basic facts of a business's shop, for its profile: { kind, where,
   // open, count, rating }, keyed by GLOOBAL ID. Read once per profile
   // visit; a part that cannot be read is simply left out.
@@ -1350,6 +1424,8 @@ function HellooRoot() {
     try {
       if (!referenceId) {
         const count = menuLines.reduce((t, l) => t + l.qty, 0);
+        if (!(await hellooLocationOk())) throw new Error(HELLOO_LOCATION_NEEDED);
+        const funded = await hellooFundPayment(menuCurrency === me.currency ? payWith : (payWith === "Gloobal Essentials" ? "Gloobal Bank" : payWith), menuTotal);
         const result = await GloobalApi.sendTransaction({
           senderSymbolId: user.symbolId,
           receiverSymbolId: person.gloobalId,
@@ -1359,7 +1435,11 @@ function HellooRoot() {
           amount: menuTotal,
           note: `Order · ${count} ${count === 1 ? "thing" : "things"}`,
           pin: pinValue,
-          payMethod: "helloo",
+          payMethod: funded.payMethod,
+          essentialsDrawKey: funded.essentialsDrawKey,
+          via: "helloo",
+          fromCreator: payFromCreator,
+          toCreator: true,
           idempotencyKey: `helloo-order-${clientId}`
         });
         referenceId = result && result.transaction && result.transaction.referenceId;
@@ -1423,7 +1503,9 @@ function HellooRoot() {
   const payKey = useRefH9("");
   // How this account confirms a payment: "pin", "device" or "face".
   const payCheck = () => (typeof GLOOBAL_PAYMENT_CHECK === "object" && GLOOBAL_PAYMENT_CHECK && GLOOBAL_PAYMENT_CHECK.method) || "pin";
-  const startPay = (person, chatId) => {
+  const startPay = async (person, chatId) => {
+    // Location before the PIN, never after it (GLOOBAL's Send, 0189).
+    if (!(await hellooLocationOk())) { setPay((p) => Object.assign({}, p, { error: HELLOO_LOCATION_NEEDED })); return; }
     payKey.current = `helloo-${hellooClientId()}`;
     if (payCheck() === "pin" || typeof withPaymentFaceCheck !== "function") { setPayPinOpen(true); return; }
     payNow(person, chatId, "");
@@ -1434,6 +1516,8 @@ function HellooRoot() {
     try {
       const amount = Number(pay.amount);
       if (!payKey.current) payKey.current = `helloo-${hellooClientId()}`;
+      if (!(await hellooLocationOk())) throw new Error(HELLOO_LOCATION_NEEDED);
+      const funded = await hellooFundPayment(payWith, amount);
       const base = {
         senderSymbolId: user.symbolId,
         receiverSymbolId: person.gloobalId,
@@ -1442,7 +1526,11 @@ function HellooRoot() {
         amount,
         note: pay.note,
         pin: pinValue || undefined,
-        payMethod: "helloo",
+        payMethod: funded.payMethod,
+        essentialsDrawKey: funded.essentialsDrawKey,
+        via: "helloo",
+        fromCreator: payFromCreator,
+        toCreator: person.side === "shop",
         idempotencyKey: payKey.current
       };
       // GLOOBAL's own loop: it answers whatever check the server asks for
@@ -1463,7 +1551,7 @@ function HellooRoot() {
       }
       setPay({ amount: "", note: "", busy: false, error: "" });
       setSheet(null);
-      setToast(`Paid ${hellooMoneyText(amount, me.currency)} on GLOOBAL`);
+      setToast(`Paid ${hellooMoneyText(amount, me.currency)} · ${payMethodName(result && result.payMethod && /paylater/i.test(result.payMethod) ? "Gloobal PayLater" : result && result.payMethod && /essentials/i.test(result.payMethod) ? "Gloobal Essentials" : "Gloobal Bank")}`);
     } catch (err) {
       // The check could not be done, or this one needs the PIN after all.
       if (err && err.needPin && !pinValue) { setPay((p) => Object.assign({}, p, { busy: false, error: "" })); setToast(err.message || "Enter your PIN for this payment."); setPayPinOpen(true); return; }
@@ -2330,8 +2418,8 @@ function HellooRoot() {
     if (waOpen && waInfo) return shell(<HellooWaHistoryScreen chatId={openId} person={person} onBack={() => setWaOpen(false)} onRemoved={() => { try { localStorage.removeItem("helloo.wa." + openId); } catch (e) { /* fine */ } setWaInfo(null); setWaOpen(false); setToast("WhatsApp history removed from this phone"); }} />);
     if (snapCam) return shell(<HellooSnapCamera person={person} onClose={() => setSnapCam(false)} onSend={sendSnap} onToast={setToast} />);
     return shell(<HellooThreadScreen history={waInfo ? <HellooWaHistoryRow info={waInfo} onOpen={() => setWaOpen(true)} /> : null} onSnap={() => setSnapCam(true)} onSticker={(id, mine) => deliver(openId, Object.assign({ kind: "sticker", stickerId: id }, id === "mine" && mine ? { mine } : {}))} onPaySticker={(id) => { const st = HELLOO_STICKERS[id] || {}; const amt = hellooStickerAmount(id); setPay({ amount: amt ? String(amt) : "", note: st.words || "", busy: false, error: "", sticker: id }); setSheet("pay"); }} me={me} chat={{ id: openId, person, messages: bubbles }} onFindDate={() => setSheet("find-date")} dateOn={Boolean(chatPeriod && chatPeriod !== "all")} strip={<>{chatPeriod && chatPeriod !== "all" ? <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px", background: HT.barBg || T.surface, borderBottom: `1px solid ${T.line}` }}><HellooPeriodPill value={chatPeriod} onOpen={() => setSheet("find-date")} onClear={() => setChatPeriod(null)} />{msgs.length === 0 ? <span data-testid="helloo-period-empty" style={{ fontSize: 12.5, color: T.inkSoft }}>Nothing {hellooPeriodWords(chatPeriod)} in this chat.</span> : <span style={{ fontSize: 12, color: T.inkFaint, fontWeight: 700 }}>{msgs.length} {msgs.length === 1 ? "message" : "messages"}</span>}</div> : null}{paidStrip}{strip}</>} paidPrice={rule && !rule.free && !rule.closed ? rule.price : 0} paidCurrency={rule && rule.currency} typing={Boolean(typing[openId]) && !iBlocked} draft={draft} onDraft={(v) => onDraftChange(openId, v)} onSend={sendText} recording={recording} onMic={recording ? stopAndSend : startRecording} onCancelRecording={cancelRecording} hasOlder={Boolean(thread && thread.more)} onLoadOlder={() => loadThread(openId, true)} onPay={person.gloobalId ? () => { setPay({ amount: "", note: "", busy: false, error: "" }); setSheet("pay"); } : undefined} onAttach={() => setSheet("attach")} onMenu={person.handle && person.gloobalId && !iBlocked ? () => openMenu(person) : undefined} onMore={() => setSheet("menu")} onOpenPerson={() => (groupMeta ? openGroupInfo(openId) : setScreen("contact"))} onCall={!iBlocked && person.gloobalId ? () => startCall(person, false) : undefined} onVideo={!iBlocked && person.gloobalId ? () => startCall(person, true) : undefined} onMessageHold={(m) => setHeld(m)} replyTo={reply} onCancelReply={() => setReplyTo(null)} composerNote={note} onBack={closeThread}>
-      {sheet === "pay" && <HellooPaySheet sticker={pay.sticker || ""} person={person} me={me} amount={pay.amount} onAmount={(a) => setPay((p) => Object.assign({}, p, { amount: a.replace(/^0+/, ""), error: "" }))} note={pay.note} onNote={(n) => setPay((p) => Object.assign({}, p, { note: n }))} choiceId={pay.choiceId || null} onChoice={(id) => setPay((p) => Object.assign({}, p, { choiceId: id }))} busy={pay.busy} error={pay.error} onClose={() => { if (!pay.busy) setSheet(null); }} onSend={() => startPay(person, openId)} />}
-      {sheet === "shopmenu" && <HellooShopMenuSheet shop={person} items={menu.items} basket={menu.basket} onAdd={(it) => menuBump(it, 1)} onRemove={(it) => menuBump(it, -1)} totalText={hellooMoneyText(menuTotal, menuCurrency)} note={menu.note} onNote={(v) => setMenu((m) => Object.assign({}, m, { note: v }))} busy={menu.busy} error={menu.error} loadError={menu.loadError} paidAlready={Boolean(menu.paidRef)} onPay={() => (menu.paidRef ? orderNow(person, openId, "") : setOrderPinOpen(true))} onClose={() => { if (!menu.busy) setSheet(null); }} />}
+      {sheet === "pay" && <HellooPaySheet sticker={pay.sticker || ""} person={person} me={me} amount={pay.amount} onAmount={(a) => setPay((p) => Object.assign({}, p, { amount: a.replace(/^0+/, ""), error: "" }))} note={pay.note} onNote={(n) => setPay((p) => Object.assign({}, p, { note: n }))} choiceId={pay.choiceId || null} onChoice={(id) => setPay((p) => Object.assign({}, p, { choiceId: id }))} busy={pay.busy} error={pay.error} funding={payFunding(person, pay.amount, true)} blockPay={payBlocked} onClose={() => { if (!pay.busy) setSheet(null); }} onSend={() => startPay(person, openId)} />}
+      {sheet === "shopmenu" && <HellooShopMenuSheet shop={person} items={menu.items} basket={menu.basket} onAdd={(it) => menuBump(it, 1)} onRemove={(it) => menuBump(it, -1)} totalText={hellooMoneyText(menuTotal, menuCurrency)} note={menu.note} onNote={(v) => setMenu((m) => Object.assign({}, m, { note: v }))} busy={menu.busy} error={menu.error} loadError={menu.loadError} paidAlready={Boolean(menu.paidRef)} funding={menu.paidRef ? null : payFunding(person, menuTotal, menuCurrency === me.currency)} blockPay={!menu.paidRef && payBlocked} onPay={async () => { if (menu.paidRef) { orderNow(person, openId, ""); return; } if (!(await hellooLocationOk())) { setMenu((m) => Object.assign({}, m, { error: HELLOO_LOCATION_NEEDED })); return; } setOrderPinOpen(true); }} onClose={() => { if (!menu.busy) setSheet(null); }} />}
       <PayPinModal open={orderPinOpen} onClose={() => setOrderPinOpen(false)} amountLabel={hellooMoneyText(menuTotal, menuCurrency)} onVerified={(pinValue) => orderNow(person, openId, pinValue)} />
       {sheet === "attach" && <HellooAttachSheet onClose={() => setSheet(null)} items={[[HlImage, "Gallery", "#7C3AED", () => galleryRef.current && galleryRef.current.click()], [HlCamera, "Camera", "#DB2777", () => cameraRef.current && cameraRef.current.click()], ...(person.gloobalId ? [[HlRupee, "Pay", "#0B7A57", () => { setPay({ amount: "", note: "", busy: false, error: "" }); setSheet("pay"); }]] : [])]} />}
       {sheet === "menu" && <HellooThreadMenu chat={{ person: Object.assign({}, person, { id: person.gloobalId }) }} items={menuItems.filter(Boolean)} onClose={() => setSheet(null)} />}
