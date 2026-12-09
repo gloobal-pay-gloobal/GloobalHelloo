@@ -160,11 +160,19 @@ function useSocialFaceSrc(m) {
   }, [id]);
   return data || sealed;
 }
+// (9 Dec) At most four characters, whatever the number: 999, 1.2K, 999K,
+// 1M, 12M, 1.2B, 999T+. Always rounded DOWN (1,999 is 1.9K, 999,999 is
+// 999K), so a count never shows more than it is and never rolls over into
+// "1000K". Nothing below zero, no fractions.
 function socialCount(n) {
-  const v = Number(n) || 0;
-  if (v >= 1e6) return `${(v / 1e6).toFixed(v >= 1e7 ? 0 : 1).replace(/\.0$/, "")}M`;
-  if (v >= 1e3) return `${(v / 1e3).toFixed(v >= 1e4 ? 0 : 1).replace(/\.0$/, "")}K`;
-  return String(v);
+  const v = Math.max(0, Math.floor(Number(n) || 0));
+  if (v < 1000) return String(v);
+  for (const [unit, size] of [["K", 1e3], ["M", 1e6], ["B", 1e9], ["T", 1e12]]) {
+    const x = v / size;
+    const r = x < 10 ? Math.floor(x * 10) / 10 : Math.floor(x);
+    if (r < 1000) return `${r}${unit}`;
+  }
+  return "999T+";
 }
 // A picture from the phone, made small enough to send: longest side 1440,
 // JPEG, quality stepping down until it fits.
@@ -300,22 +308,28 @@ function SocialPostCard({ post, photos, act, muted, onMuted }) {
       // right, the bookmark always last. Paying is the CEL button on the
       // item card, shown while the post is selling. No words, so it fits a small
       // phone with every count showing.
-      const cell = { height: 34, minWidth: 24, border: "none", background: "none", padding: 0, margin: 0, display: "inline-flex", alignItems: "center", gap: 5, fontSize: 13, fontWeight: 800, lineHeight: 1, fontFamily: T.fontBody, fontVariantNumeric: "tabular-nums", color: T.ink, flexShrink: 0 };
+      // (9 Dec) Big numbers: when the counts together run long (25B,
+      // 999T+…) the counts get a little smaller and closer, and if even
+      // that does not fit, Views and Save move down a line on the right
+      // instead of being pushed off the screen.
+      const long = [post.likes, post.comments, post.mine ? 0 : post.reposts, post.views].reduce((t, v) => t + (v ? socialCount(v).length : 0), 0) > 11;
+      const cell = { height: 34, minWidth: 24, border: "none", background: "none", padding: 0, margin: 0, display: "inline-flex", alignItems: "center", gap: long ? 3 : 5, fontSize: long ? 12 : 13, fontWeight: 800, lineHeight: 1, fontFamily: T.fontBody, fontVariantNumeric: "tabular-nums", color: T.ink, flexShrink: 0 };
       const n = (v) => (v ? <span>{socialCount(v)}</span> : null);
-      return <div data-testid="social-actions" style={{ display: "flex", alignItems: "center", gap: "clamp(4px, calc((100vw - 300px) / 6.5), 14px)", padding: "9px 16px 3px" }}>
+      return <div data-testid="social-actions" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: long ? 8 : "clamp(4px, calc((100vw - 300px) / 6.5), 14px)", rowGap: 0, padding: "9px 16px 3px" }}>
         <button onClick={() => act.like(post, !post.liked)} data-testid="social-like" aria-label={post.liked ? "Unlike" : "Like"} aria-pressed={post.liked} className="v2-tap" style={Object.assign({}, cell, { cursor: "pointer" })}><SxHeart size={24} strokeWidth={1.9} color={post.liked ? "#E11D48" : T.ink} fill={post.liked ? "#E11D48" : "none"} />{n(post.likes)}</button>
         <button onClick={() => act.comments(post)} aria-label="Comments" className="v2-tap" style={Object.assign({}, cell, { cursor: "pointer" })}><SxComment size={24} strokeWidth={1.9} color={T.ink} />{n(post.comments)}</button>
         {!post.mine ? <button onClick={() => act.repost(post, !post.reposted)} data-testid="social-repost" aria-label={post.reposted ? "Take back your repost" : "Repost to your followers"} aria-pressed={Boolean(post.reposted)} className="v2-tap" style={Object.assign({}, cell, { cursor: "pointer", color: post.reposted ? "#16A34A" : T.ink })}><SxRepost size={24} strokeWidth={post.reposted ? 2.4 : 1.9} color={post.reposted ? "#16A34A" : T.ink} />{n(post.reposts)}</button> : null}
         <button onClick={() => act.share(post)} aria-label="Share" className="v2-tap" style={Object.assign({}, cell, { cursor: "pointer" })}><HlSend size={24} strokeWidth={1.9} color={T.ink} /></button>
-        <span style={{ flex: 1, minWidth: 0 }} />
+        <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", columnGap: long ? 8 : "clamp(4px, calc((100vw - 300px) / 6.5), 14px)" }}>
         <span data-testid="social-views" title="Different people who saw this" aria-label={`${post.views || 0} ${(post.views || 0) === 1 ? "person" : "people"} saw this`} style={Object.assign({}, cell, { color: T.inkSoft })}><SxViews size={24} strokeWidth={1.9} color={T.inkSoft} /><span>{socialCount(post.views || 0)}</span></span>
         <button onClick={() => act.save(post, !post.saved)} data-testid="social-save" aria-label={post.saved ? "Remove from saved" : "Save"} aria-pressed={Boolean(post.saved)} className="v2-tap" style={Object.assign({}, cell, { cursor: "pointer" })}><SxSave size={24} strokeWidth={1.9} color={T.ink} fill={post.saved ? T.ink : "none"} /></button>
+        </span>
       </div>;
     })()}
     <div style={{ padding: "0 16px", fontSize: 13.5, color: T.ink, lineHeight: 1.45 }}>
       <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>{post.likes > 0 ? <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 11.5, fontWeight: 800, color: HT.free, background: HT.freeSoft, borderRadius: 999, padding: "2px 8px" }}><HlShield size={11} color={HT.free} />all real people</span> : null}</span>
       {post.caption ? <div style={{ marginTop: 4, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><b>{a.handle || a.name}</b> <HellooBadge tier={a.badge || 1} size={12.5} /> <SocialCaption text={post.caption} onTag={act.tag} mentions={post.mentions} onMention={act.profile} /></div> : null}
-      {post.comments > 0 ? <button onClick={() => act.comments(post)} className="v2-tap" style={{ display: "block", marginTop: 6, border: "none", background: "none", padding: 0, color: T.inkSoft, fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: T.fontBody }}>View {post.comments === 1 ? "1 comment" : `all ${post.comments} comments`}</button> : null}
+      {post.comments > 0 ? <button onClick={() => act.comments(post)} className="v2-tap" style={{ display: "block", marginTop: 6, border: "none", background: "none", padding: 0, color: T.inkSoft, fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: T.fontBody }}>View {post.comments === 1 ? "1 comment" : `all ${socialCount(post.comments)} comments`}</button> : null}
     </div>
   </div>;
 }
@@ -1004,7 +1018,9 @@ function SocialViewer({ post, photos, act, muted, onMuted, onBack, embedded = fa
     <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0.4) 0%, transparent 20%, transparent 55%, rgba(0,0,0,0.75) 100%)", pointerEvents: "none" }} />
     {top}
     <button onClick={onBack} aria-label="Back" className="v2-tap" style={{ position: "absolute", zIndex: 3, left: 12, top: "calc(12px + env(safe-area-inset-top, 0px))", width: 40, height: 40, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.35)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><HlBack size={21} color="#fff" /></button>
-    <div data-testid="social-viewer-side" style={{ position: "absolute", right: 8, bottom: `calc(${tag ? 100 : 26}px + env(safe-area-inset-bottom, 0px))`, width: 48, display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
+    {/* (9 Dec) The side icons sit together in one rounded, see-through box,
+        so they read as one set over any picture. */}
+    <div data-testid="social-viewer-side" style={{ position: "absolute", right: 10, bottom: `calc(${tag ? 100 : 26}px + env(safe-area-inset-bottom, 0px))`, width: 56, boxSizing: "border-box", padding: "10px 4px", borderRadius: 28, background: "rgba(0,0,0,0.38)", border: "1px solid rgba(255,255,255,0.16)", backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)", boxShadow: "0 8px 24px rgba(0,0,0,0.28)", display: "flex", flexDirection: "column", gap: 6, alignItems: "center" }}>
       {side(SxHeart, socialCount(post.likes), () => act.like(post, !post.liked), post.liked ? "#E11D48" : null, post.liked ? "Unlike" : "Like", "social-viewer-like", Boolean(post.liked))}
       {side(SxComment, socialCount(post.comments), () => act.comments(post), null, "Comments", "social-viewer-comments")}
       {side(SxRepost, socialCount(post.reposts || 0), post.mine ? null : () => act.repost(post, !post.reposted), post.reposted ? "#22C55E" : null, post.reposted ? "Take back your repost" : "Repost to your followers", "social-viewer-repost", Boolean(post.reposted))}
@@ -1013,7 +1029,7 @@ function SocialViewer({ post, photos, act, muted, onMuted, onBack, embedded = fa
       {side(SxViews, socialCount(post.views || 0), null, null, `${post.views || 0} ${(post.views || 0) === 1 ? "person" : "people"} saw this`, "social-viewer-views")}
       {side(SxLines, "", () => act.more(post), null, "More", "social-viewer-more")}
     </div>
-    <div style={{ position: "absolute", left: 16, right: 76, bottom: `calc(${tag ? 100 : 30}px + env(safe-area-inset-bottom, 0px))`, color: "#fff" }}>{chip}{post.fullVideo ? <button type="button" data-testid="social-viewer-fullvideo" onClick={() => act.fullVideo(post)} aria-label="Watch the full video" className="v2-tap" style={{ display: "inline-flex", alignItems: "center", gap: 7, height: 32, padding: "0 12px 0 10px", marginBottom: 10, borderRadius: 10, border: "none", background: "rgba(255,255,255,0.22)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", color: "#fff", fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody, textShadow: "0 1px 3px rgba(0,0,0,0.4)" }}><SxVideo size={16} color="#fff" />Full video<HlChevron size={15} color="#fff" /></button> : null}<div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}><button onClick={() => { onBack(); act.profile(post.author); }} className="v2-tap" style={{ display: "flex", alignItems: "center", gap: 8, border: "none", background: "none", padding: 0, cursor: "pointer", minWidth: 0, flexShrink: 1 }}><SocialFace card={post.author} photos={photos} size={34} /><SocialName card={post.author} size={14.5} color="#fff" /></button>{!post.mine && !act.isFollowing(post.author) ? <span style={{ display: "inline-flex", flexShrink: 0 }}><SocialFollowButton card={post.author} act={act} kind="glass" testid="social-viewer-follow" /></span> : null}</div>{post.caption ? <div style={{ fontSize: 14, marginTop: 9, lineHeight: 1.4, maxHeight: 80, overflowY: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><SocialCaption text={post.caption} onTag={(t) => { onBack(); act.tag(t); }} mentions={post.mentions} onMention={(c) => { onBack(); act.profile(c); }} color="#fff" /></div> : null}</div>
+    <div style={{ position: "absolute", left: 16, right: 80, bottom: `calc(${tag ? 100 : 30}px + env(safe-area-inset-bottom, 0px))`, color: "#fff" }}>{chip}{post.fullVideo ? <button type="button" data-testid="social-viewer-fullvideo" onClick={() => act.fullVideo(post)} aria-label="Watch the full video" className="v2-tap" style={{ display: "inline-flex", alignItems: "center", gap: 7, height: 32, padding: "0 12px 0 10px", marginBottom: 10, borderRadius: 10, border: "none", background: "rgba(255,255,255,0.22)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", color: "#fff", fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody, textShadow: "0 1px 3px rgba(0,0,0,0.4)" }}><SxVideo size={16} color="#fff" />Full video<HlChevron size={15} color="#fff" /></button> : null}<div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}><button onClick={() => { onBack(); act.profile(post.author); }} className="v2-tap" style={{ display: "flex", alignItems: "center", gap: 8, border: "none", background: "none", padding: 0, cursor: "pointer", minWidth: 0, flexShrink: 1 }}><SocialFace card={post.author} photos={photos} size={34} /><SocialName card={post.author} size={14.5} color="#fff" /></button>{!post.mine && !act.isFollowing(post.author) ? <span style={{ display: "inline-flex", flexShrink: 0 }}><SocialFollowButton card={post.author} act={act} kind="glass" testid="social-viewer-follow" /></span> : null}</div>{post.caption ? <div style={{ fontSize: 14, marginTop: 9, lineHeight: 1.4, maxHeight: 80, overflowY: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><SocialCaption text={post.caption} onTag={(t) => { onBack(); act.tag(t); }} mentions={post.mentions} onMention={(c) => { onBack(); act.profile(c); }} color="#fff" /></div> : null}</div>
     {tag ? <div style={{ position: "absolute", left: 12, right: 12, bottom: "calc(22px + env(safe-area-inset-bottom, 0px))" }}><SocialTagCard tag={tag} onShopItem={act.shopItem} /></div> : null}
   </div>;
 }
