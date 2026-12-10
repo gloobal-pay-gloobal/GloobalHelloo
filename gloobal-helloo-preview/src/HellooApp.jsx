@@ -81914,13 +81914,23 @@ function HellooPaySheet({ sticker = "", person, me, mode = "send", onMode, amoun
 // Which side paid and which was paid is not shown here; the receipt says
 // it in one line ("Personal → Shop"). While location is off, GLOOBAL's own
 // note and "Turn on location" stand where the Pay button goes.
+// Each way to pay with its mark, as GLOOBAL's Send shows it (10 Dec).
+function HellooPayMethodMark({ k }) {
+  const box = { width: 38, height: 38, borderRadius: 12, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: k === "gbank" ? "linear-gradient(135deg,#1E3A8A,#2563EB)" : k === "gessentials" ? "#E6F4EA" : "#F1EDFB" };
+  const icon = k === "gbank"
+    ? (typeof G_LOGO_DATA_URI === "string" ? <img src={G_LOGO_DATA_URI} alt="" style={{ width: 26, height: 26, objectFit: "contain", filter: "brightness(0) invert(1)" }} /> : <span style={{ color: "#fff", fontWeight: 900 }}>G</span>)
+    : k === "gessentials" ? (typeof EssentialsPayIcon === "function" ? <EssentialsPayIcon size={19} color="#2E7A4F" /> : null)
+    : k === "gpaylater" ? (typeof CreditCard4 !== "undefined" ? <CreditCard4 size={19} color={T.accent} /> : null)
+    : (typeof Landmark6 !== "undefined" ? <Landmark6 size={19} color={T.accent} /> : null);
+  return <span aria-hidden="true" style={box}>{icon}</span>;
+}
 function HellooPayFunding({ methods = [], value, onPick, location }) {
   const needsLocation = location && typeof payLocationNeedsAction === "function" && payLocationNeedsAction(location.state);
   return <div data-testid="helloo-pay-funding" style={{ marginTop: 12 }}>
     <div style={{ fontSize: 11.5, fontWeight: 800, color: T.inkSoft, margin: "4px 2px 6px" }}>Pay with</div>
     {/* One under another (9 Dec): the name on the left with what it
         covers under it, a round mark on the right for the one picked. */}
-    <div role="radiogroup" aria-label="Pay with" style={{ display: "flex", flexDirection: "column", gap: 8 }}>{methods.map((m) => { const on = value === m.label; return <button key={m.label} type="button" role="radio" aria-checked={on} aria-disabled={m.disabled ? "true" : undefined} data-testid={`helloo-pay-with-${m.label.split(" ").pop().toLowerCase()}`} onClick={() => { if (!m.disabled && onPick) onPick(m.label); }} className="v2-tap" style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, textAlign: "left", border: `1.5px solid ${on ? T.accent : T.line}`, background: on ? T.accentSoft : T.surface, borderRadius: 16, padding: "12px 14px", cursor: m.disabled ? "default" : "pointer", opacity: m.disabled ? 0.5 : 1, fontFamily: T.fontBody }}><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: on ? T.accent : T.ink }}>{m.name}</span>{m.note ? <span style={{ display: "block", fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 2, lineHeight: 1.35 }}>{m.note}</span> : null}</span><span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: "50%", border: on ? "none" : `2px solid ${T.line}`, background: on ? T.accent : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{on ? <HlCheck size={13} color="#fff" strokeWidth={3} /> : null}</span></button>; })}</div>
+    <div role="radiogroup" aria-label="Pay with" style={{ display: "flex", flexDirection: "column", gap: 8 }}>{methods.map((m) => { const on = value === m.label; return <button key={m.label} type="button" role="radio" aria-checked={on} aria-disabled={m.disabled ? "true" : undefined} data-testid={`helloo-pay-with-${m.label.split(" ").pop().toLowerCase()}`} onClick={() => { if (!m.disabled && onPick) onPick(m.label); }} className="v2-tap" style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, textAlign: "left", border: `1.5px solid ${on ? T.accent : T.line}`, background: on ? T.accentSoft : T.surface, borderRadius: 16, padding: "12px 14px", cursor: m.disabled ? "default" : "pointer", opacity: m.disabled ? 0.5 : 1, fontFamily: T.fontBody }}><HellooPayMethodMark k={m.key} /><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: on ? T.accent : T.ink }}>{m.name}</span>{m.note ? <span style={{ display: "block", fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 2, lineHeight: 1.35 }}>{m.note}</span> : null}</span><span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: "50%", border: on ? "none" : `2px solid ${T.line}`, background: on ? T.accent : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{on ? <HlCheck size={13} color="#fff" strokeWidth={3} /> : null}</span></button>; })}</div>
     {/* GLOOBAL's own note; its button is styled by GLOOBAL's .send-btn,
         which Helloo's page does not load, so it is given Helloo's Pay look. */}
     {needsLocation && typeof PayLocationNotice === "function" ? <><style>{`[data-testid="helloo-pay-funding"] .send-btn{width:100%;border:none;border-radius:16px;min-height:52px;background:linear-gradient(135deg,#0B7A57,#0FA372);color:#fff;font-size:15px;font-weight:800;font-family:inherit;cursor:pointer;box-shadow:0 8px 20px rgba(11,122,87,.25)}`}</style><PayLocationNotice state={location.state} busy={location.busy} onTurnOn={location.request} /></> : null}
@@ -88553,16 +88563,18 @@ function HellooRoot() {
   }, [paySheetOpen]);
   const hellooPayMethods = (amount, sameCurrency = true) => {
     const n = Number(amount) || 0;
-    const covers = (left) => (left + 0.005 >= n ? "Covers all of this" : "Covers part · the rest from GLOOBAL Bank");
+    // (10 Dec) The same four as GLOOBAL's Send, in its order and words.
+    const covers = (left, today) => (left + 0.005 >= n ? (today ? "Covers all of this today" : "Covers all of this") : "Covers part — the rest from GLOOBAL Bank");
     const es = payFunds.essentials;
     const pl = payFunds.paylater;
     return [
-      { label: "Gloobal Bank", name: "GLOOBAL Bank", note: "From your balance" },
-      { label: "Gloobal Essentials", name: "My Essentials", note: !sameCurrency ? "Only in your own money" : !payFunds.essentialsOn ? "Not here yet" : !payFunds.bankOpen ? "Open GLOOBAL Bank first" : !(es > 0) ? "Nothing left today" : covers(es), disabled: !sameCurrency || !(es > 0) },
-      { label: "Gloobal PayLater", name: "GLOOBAL PayLater", note: pl === null ? "" : !(pl > 0) ? "Nothing to use now" : covers(pl), disabled: pl !== null && !(pl > 0) }
+      { key: "gbank", label: "Gloobal Bank", name: "GLOOBAL Bank", note: "" },
+      { key: "gessentials", label: "Gloobal Essentials", name: "My Essentials", note: !sameCurrency ? "Only in your own money" : !payFunds.essentialsOn ? "Not here yet" : !payFunds.bankOpen ? "Open GLOOBAL Bank first" : !(es > 0) ? "Nothing left today" : covers(es, true), disabled: !sameCurrency || !(es > 0) },
+      { key: "gpaylater", label: "Gloobal PayLater", name: "GLOOBAL PayLater", note: pl === null ? "" : !(pl > 0) ? "Nothing to use right now" : covers(pl), disabled: pl !== null && !(pl > 0) },
+      { key: "local", label: "Local Banks", name: "Local Banks", note: "" }
     ];
   };
-  const payMethodName = (label) => ({ "Gloobal Bank": "GLOOBAL Bank", "Gloobal Essentials": "My Essentials", "Gloobal PayLater": "PayLater" }[label] || "GLOOBAL Bank");
+  const payMethodName = (label) => ({ "Gloobal Bank": "GLOOBAL Bank", "Gloobal Essentials": "My Essentials", "Gloobal PayLater": "PayLater", "Local Banks": "Local Banks" }[label] || "GLOOBAL Bank");
   // From: the shop face that is this account's own creator name pays from
   // its Creator side. A further shop is an account of its own, which only
   // its owner's sign-in reaches here, so the money is the owner's personal.

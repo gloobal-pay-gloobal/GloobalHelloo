@@ -26,10 +26,11 @@ test("no payment says it was paid with \"helloo\" any more", () => {
   }
 });
 
-test("the same three ways to pay as GLOOBAL's Send, each saying if it covers this", () => {
-  assert.match(app, /\{ label: "Gloobal Bank", name: "GLOOBAL Bank",/);
-  assert.match(app, /\{ label: "Gloobal Essentials", name: "My Essentials",/);
-  assert.match(app, /\{ label: "Gloobal PayLater", name: "GLOOBAL PayLater",/);
+test("the same ways to pay as GLOOBAL's Send, each saying if it covers this", () => {
+  assert.match(app, /\{ key: "gbank", label: "Gloobal Bank", name: "GLOOBAL Bank",/);
+  assert.match(app, /\{ key: "gessentials", label: "Gloobal Essentials", name: "My Essentials",/);
+  assert.match(app, /\{ key: "gpaylater", label: "Gloobal PayLater", name: "GLOOBAL PayLater",/);
+  assert.match(app, /\{ key: "local", label: "Local Banks", name: "Local Banks",/);
   assert.match(app, /GloobalApi\.getPaylaterDaily/);
   assert.match(app, /GloobalApi\.getEssentials/);
   // Essentials tops the bank up first, as on Send, and names the draw.

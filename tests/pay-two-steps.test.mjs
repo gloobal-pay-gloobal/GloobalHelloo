@@ -24,3 +24,13 @@ test("My Choices is always on the Pay screen, like GLOOBAL's Send — even with 
   assert.match(ch, /<ChoicesScreen initialSide=/);
   assert.match(ch, /onPay=\{\(c\) => \{ if \(c\) onChoice\(c\.id\); setOpen\(false\); \}\}/);
 });
+
+const app = readFileSync(new URL("../frontend/HellooApp.jsx", import.meta.url), "utf8");
+test("Pay with: the same four as GLOOBAL's Send, in its order", () => {
+  const m = app.slice(app.indexOf("const hellooPayMethods"), app.indexOf("const payMethodName"));
+  const labels = [...m.matchAll(/label: "([^"]+)"/g)].map((x) => x[1]);
+  assert.deepEqual(labels, ["Gloobal Bank", "Gloobal Essentials", "Gloobal PayLater", "Local Banks"]);
+  const gloobal = readFileSync(new URL("../../gloobalv3/frontend/screens/SendMoney/SendMoney.jsx", import.meta.url), "utf8");
+  for (const k of ["gbank", "gessentials", "gpaylater", "local"]) assert.ok(gloobal.includes(`key: "${k}"`), `GLOOBAL still has ${k}`);
+  assert.match(src, /<HellooPayMethodMark k=\{m\.key\} \/>/);
+});

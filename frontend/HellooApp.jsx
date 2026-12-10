@@ -1249,16 +1249,18 @@ function HellooRoot() {
   }, [paySheetOpen]);
   const hellooPayMethods = (amount, sameCurrency = true) => {
     const n = Number(amount) || 0;
-    const covers = (left) => (left + 0.005 >= n ? "Covers all of this" : "Covers part · the rest from GLOOBAL Bank");
+    // (10 Dec) The same four as GLOOBAL's Send, in its order and words.
+    const covers = (left, today) => (left + 0.005 >= n ? (today ? "Covers all of this today" : "Covers all of this") : "Covers part — the rest from GLOOBAL Bank");
     const es = payFunds.essentials;
     const pl = payFunds.paylater;
     return [
-      { label: "Gloobal Bank", name: "GLOOBAL Bank", note: "From your balance" },
-      { label: "Gloobal Essentials", name: "My Essentials", note: !sameCurrency ? "Only in your own money" : !payFunds.essentialsOn ? "Not here yet" : !payFunds.bankOpen ? "Open GLOOBAL Bank first" : !(es > 0) ? "Nothing left today" : covers(es), disabled: !sameCurrency || !(es > 0) },
-      { label: "Gloobal PayLater", name: "GLOOBAL PayLater", note: pl === null ? "" : !(pl > 0) ? "Nothing to use now" : covers(pl), disabled: pl !== null && !(pl > 0) }
+      { key: "gbank", label: "Gloobal Bank", name: "GLOOBAL Bank", note: "" },
+      { key: "gessentials", label: "Gloobal Essentials", name: "My Essentials", note: !sameCurrency ? "Only in your own money" : !payFunds.essentialsOn ? "Not here yet" : !payFunds.bankOpen ? "Open GLOOBAL Bank first" : !(es > 0) ? "Nothing left today" : covers(es, true), disabled: !sameCurrency || !(es > 0) },
+      { key: "gpaylater", label: "Gloobal PayLater", name: "GLOOBAL PayLater", note: pl === null ? "" : !(pl > 0) ? "Nothing to use right now" : covers(pl), disabled: pl !== null && !(pl > 0) },
+      { key: "local", label: "Local Banks", name: "Local Banks", note: "" }
     ];
   };
-  const payMethodName = (label) => ({ "Gloobal Bank": "GLOOBAL Bank", "Gloobal Essentials": "My Essentials", "Gloobal PayLater": "PayLater" }[label] || "GLOOBAL Bank");
+  const payMethodName = (label) => ({ "Gloobal Bank": "GLOOBAL Bank", "Gloobal Essentials": "My Essentials", "Gloobal PayLater": "PayLater", "Local Banks": "Local Banks" }[label] || "GLOOBAL Bank");
   // From: the shop face that is this account's own creator name pays from
   // its Creator side. A further shop is an account of its own, which only
   // its owner's sign-in reaches here, so the money is the owner's personal.
