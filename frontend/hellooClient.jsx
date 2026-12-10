@@ -67,6 +67,8 @@ var hellooApi = {
   saved: (messageId) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/saved`, {}),
   prefs: (chatId, prefs) => hellooHttp.post(`/api/helloo/chats/${encodeURIComponent(chatId)}/prefs`, prefs),
   clear: (chatId) => hellooHttp.post(`/api/helloo/chats/${encodeURIComponent(chatId)}/clear`, {}),
+  // One tic-tac-toe move: the square (0-8) and the board version it was made on.
+  gameMove: (messageId, cell, version) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/game`, { cell, version }),
   orderStatus: (messageId, status) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/order`, { status }),
   remove: (messageId, everyone) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/delete`, { everyone: Boolean(everyone) }),
   presence: (accountId) => hellooHttp.get(`/api/helloo/people/${encodeURIComponent(accountId)}/presence`),
@@ -338,6 +340,14 @@ function hellooBubbleFrom(m, meAccountId, theyReadAt, voiceState, names) {
   if (m.paid && m.paid.amount) { base.paidText = hellooMoneyText(m.paid.amount, m.paid.currency); base.earnedText = hellooEarnedText(m.paid.amount, m.paid.currency); }
   if (m.kind === "deleted") return Object.assign(base, { kind: "deleted" });
   if (m.kind === "post") return Object.assign(base, { kind: "post", post: m.post || {} });
+  // A game (server lib/hellooGames.js): the board or score as the server has
+  // it, which mark is mine, and the card's actions (voiceState).
+  if (m.kind === "game") {
+    const g = m.game || {};
+    const myMark = g.x && String(g.x) === String(meAccountId) ? "x" : g.o && String(g.o) === String(meAccountId) ? "o" : "";
+    const v = voiceState || {};
+    return Object.assign(base, { kind: "game", game: g, myMark, onPlay: v.onPlay, onAgain: v.onAgain });
+  }
   if (m.kind === "sticker") return Object.assign(base, { kind: "sticker", stickerId: (m.sticker && m.sticker.id) || "", stickerMine: m.sticker && m.sticker.id === "mine" ? { mood: m.sticker.mood, cup: m.sticker.cup, prop: m.sticker.prop, words: m.sticker.words } : null });
   if (m.kind === "call") {
     const c = m.call || {};
