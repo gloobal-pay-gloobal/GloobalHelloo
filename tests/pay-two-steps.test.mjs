@@ -16,3 +16,11 @@ test("step two: Pay with, the location check, the final Pay; back goes to the am
   assert.match(sheet, /\{funding\}/);
   assert.match(sheet, /\{blockPay \? null : <HellooPrimary disabled=\{!n \|\| busy\} onClick=\{onSend\}/);
 });
+
+test("My Choices is always on the Pay screen, like GLOOBAL's Send — even with none yet", () => {
+  const ch = src.slice(src.indexOf("function HellooPayChoices("), src.indexOf("function HellooAttachSheet("));
+  assert.doesNotMatch(ch, /if \(!mine\.length\) return null;/);
+  assert.match(ch, /\{mine\.length \? "All" : "Make one"\}/);
+  assert.match(ch, /<ChoicesScreen initialSide=/);
+  assert.match(ch, /onPay=\{\(c\) => \{ if \(c\) onChoice\(c\.id\); setOpen\(false\); \}\}/);
+});
