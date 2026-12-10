@@ -178,6 +178,8 @@ import {
   Info as InfoNotifSheet,
   CheckCheck as CheckCheckNotifSheet
 } from "lucide-react";
+import { useState as useState118, useEffect as useEffect118, useRef as useRef115 } from "react";
+import { Plus as PlusAddAst, Minus as MinusAddAst, Building2 as BuildingAddAst, Wallet as WalletAddAst, Info as InfoAddAst, Check as CheckAddAst, Landmark as LandmarkAddAst } from "lucide-react";
 import React2, { useState as useState10, useEffect as useEffect53, Fragment } from "react";
 import { ArrowLeft, ArrowRight, ChevronRight, TrendingUp, Sprout, Landmark as Landmark3, History as HistorySettle, RotateCcw as RestartSettle, CreditCard as CardSettle, Check as CheckSettle, Loader as LoaderSettle } from "lucide-react";
 import { useState as useState45 } from "react";
@@ -6781,7 +6783,10 @@ function gloobalSessionLoad() {
 // signing out cannot clear one and leave the other behind.
 function gloobalAuthTokenSave(token) {
   const parsed = gloobalSessionReadRaw();
-  const blob = Object.assign({ savedAt: Date.now() }, parsed || {}, { token: token || null });
+  // A renewed token restarts the 30-day clock (GLOOBAL_SESSION_MAX_AGE_MS).
+  // It kept the first sign-in's savedAt, so somebody using the app every
+  // day was still signed out on day 30.
+  const blob = Object.assign({ savedAt: Date.now() }, parsed || {}, { token: token || null }, token ? { savedAt: Date.now() } : {});
   gloobalSessionHold(blob);
   try {
     window.localStorage.setItem(GLOOBAL_SESSION_KEY, JSON.stringify(blob));
@@ -7436,13 +7441,23 @@ var GloobalApi = {
   // The backend caps it at 0.07 and answers 400 above that, 404 for an
   // unknown ID. Neither is swallowed: My Share is a promise to every future
   // payer, so "saved" must mean the server agreed.
-  async setCreatorCashbackRate(symbolId, cashbackRate) {
-    const result = await gloobalApiClient.patch("/api/creator/cashback-rate", {
-      symbolId,
-      cashbackRate
-    });
-    const saved = Number(result && result.cashbackRate);
+  //
+  // Update 84: each side has its own share. `side` is "hooman" (the person,
+  // paid by ID / number / personal QR) or "creator" (the shop, paid at the
+  // creator name). Left out, the server treats it as "creator" — what this
+  // call always set. The answer is the saved rate of THAT side.
+  async setCreatorCashbackRate(symbolId, cashbackRate, side) {
+    const body = { symbolId, cashbackRate };
+    if (side === "hooman" || side === "creator") body.side = side;
+    const result = await gloobalApiClient.patch("/api/creator/cashback-rate", body);
+    const saved = Number(result && (side === "hooman" ? result.hoomanShareRate : result.cashbackRate));
     return Number.isFinite(saved) ? saved : cashbackRate;
+  },
+
+  // POST /api/creator/share-notice — the one-time note about the personal
+  // side's own share was answered; it is not shown again.
+  async dismissHoomanShareNotice(symbolId) {
+    return gloobalApiClient.post("/api/creator/share-notice", { symbolId });
   },
 
   // --- Device authentication (WebAuthn passkeys) ------------------------
@@ -8381,6 +8396,26 @@ var GloobalApi = {
   // account has (seeds, limit, in use, what it has cost so far, growth),
   // using it, repaying, and claiming the growth. The three that move money
   // never throw: they resolve { ok, code, message, ...summary }.
+  // Add to Assets (server lib/addedAssets.js). Off until the server says
+  // enabled; taking out works either way. The two that move money never
+  // throw: they resolve { ok, code, message, ...view }.
+  async getAddedAssets() {
+    try {
+      const result = await gloobalApiClient.get("/api/assets-added/me");
+      return result && result.success ? result : null;
+    } catch (e) {
+      return null;
+    }
+  },
+  async addedAssetsMove(path, body) {
+    try {
+      const result = await gloobalApiClient.post(`/api/assets-added/${path}`, body || {});
+      return Object.assign({ ok: Boolean(result && result.success) }, result || {});
+    } catch (e) {
+      const b = e && e.body;
+      return { ok: false, code: (b && b.code) || "failed", message: (b && b.message) || "Could not do that just now. Nothing was moved." };
+    }
+  },
   async getPaylaterDaily() {
     try {
       const result = await gloobalApiClient.get("/api/paylater/me");
@@ -25770,12 +25805,20 @@ function auditTextWidth(text, size, bold) {
 // lose a letter, and nobody reading the PDF would know a character had ever
 // been there. A visible marker is a worse-looking document and a more honest
 // one. The Gloobal symbols never reach here — they are painted.
+// (10 Dec) Common marks are written as their plain-text look-alikes first,
+// so the page never shows "?" where the screen shows a dot or an arrow:
+// "GLOOBAL Bank · via Helloo" and "Hooman → Creator" both printed a "?".
+var AUDIT_ASCII_LIKE = {
+  "\u00B7": "-", "\u2022": "-", "\u2192": "->", "\u2190": "<-", "\u2013": "-", "\u2014": "-", "\u2212": "-",
+  "\u00D7": "x", "\u2018": "'", "\u2019": "'", "\u201C": '"', "\u201D": '"', "\u2026": "...",
+  "\u00A0": " ", "\u202F": " ", "\u2009": " "
+};
 function auditAscii(text) {
   let out = "";
   const s = String(text == null ? "" : text);
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
-    out += c >= 32 && c <= 126 ? s[i] : "?";
+    out += c >= 32 && c <= 126 ? s[i] : (AUDIT_ASCII_LIKE[s[i]] != null ? AUDIT_ASCII_LIKE[s[i]] : "?");
   }
   return out;
 }
@@ -25936,10 +25979,23 @@ function auditContentStream(report) {
   heading("Payment");
   row(report.payment.directionLabel, auditMoney(report.payment.amount, report.payment.currency));
   row(report.payment.counterpartyLabel, report.payment.counterpartyName || "—");
+  if (report.payment.country) row("Their country", report.payment.country);
+  if (report.payment.sides) row("Side", report.payment.sides);
   if (report.payment.date) row("Date", report.payment.date);
   if (report.payment.time) row("Time", report.payment.time);
   if (report.payment.method) row("Method", report.payment.method);
+  // Where the money came from, when it came from two places (10 Dec).
+  if (report.payment.split) {
+    row("From My Essentials", auditMoney(report.payment.split.essentials, report.payment.split.currency));
+    if (report.payment.split.bank > 0) row("From GLOOBAL Bank", auditMoney(report.payment.split.bank, report.payment.split.currency));
+  }
   if (report.payment.status) row("Status", report.payment.status);
+
+  // ── What it was for (10 Dec): the basket lines kept on the payment ──
+  if (report.items && report.items.length) {
+    heading("What it was for");
+    for (const line of report.items) row(line.label, auditMoney(line.amount, line.currency));
+  }
 
   // ── Currency conversion ───────────────────────────────────────────────
   //
@@ -25991,6 +26047,19 @@ function auditContentStream(report) {
     } else {
       right("—", 9.5, true);
     }
+    gap(16);
+  }
+
+  // ── Check it online (10 Dec) ──────────────────────────────────────────
+  //
+  // The one line that lets the reader check this page without trusting it:
+  // GLOOBAL's own link for this payment, which opens the server's record.
+  if (report.checkUrl) {
+    gap(4);
+    text("Check this payment online", L, 9.5, false, 0.35);
+    right(report.checkUrl, 9.5, true);
+    gap(13);
+    text("The link opens GLOOBAL's own record of this payment, to compare with this page.", L, 8, false, 0.45);
     gap(16);
   }
 
@@ -26124,8 +26193,20 @@ function buildAuditReport(receipt, options) {
       date: receipt.date,
       time: receipt.time,
       method: receipt.method,
-      status: receipt.status
+      // "completed" as a word on a page: "Completed".
+      status: receipt.status ? String(receipt.status).charAt(0).toUpperCase() + String(receipt.status).slice(1) : receipt.status,
+      // (10 Dec) As the receipt shows them: which side each end was, their
+      // country, and the Essentials / Bank split of what was paid.
+      sides: receipt.sides || "",
+      country: (receipt.counterpartyIso && typeof COUNTRY_BY_ISO !== "undefined" && COUNTRY_BY_ISO[receipt.counterpartyIso] && COUNTRY_BY_ISO[receipt.counterpartyIso].name) || "",
+      split: receipt.paySplit && Number(receipt.paySplit.essentials) > 0
+        ? { essentials: Number(receipt.paySplit.essentials) || 0, bank: Number(receipt.paySplit.bank) || 0, currency: receipt.paySplit.currency || receipt.currencyCode }
+        : null
     },
+    items: !isShare && Array.isArray(receipt.items)
+      ? receipt.items.map((line) => ({ label: Number(line.quantity) > 1 ? `${line.title} x ${line.quantity}` : String(line.title || ""), amount: Number(line.amount) || 0, currency: receipt.currencyCode }))
+      : [],
+    checkUrl: opts.checkUrl || "",
     conversion,
     share: (shareRate != null || isShare)
       ? {
@@ -28862,7 +28943,10 @@ function ReceiptModal({ receipt, onClose, onDone, onRevealShare, shareTabRequest
       if (auditBusy) return;
       setAuditBusy(true);
       try {
-        await shareAuditReport(receipt, { generatedAt: formatAuditTimestamp() });
+        // (10 Dec) With GLOOBAL's own link to this payment, so whoever gets
+        // the report can check it against the server's record.
+        const auditCode = isShareReceipt ? receipt.sourceReceiptCode || "" : receipt.receiptCode || "";
+        await shareAuditReport(receipt, { generatedAt: formatAuditTimestamp(), checkUrl: auditCode ? `${String(GLOOBAL_API_BASE).replace(/^https?:\/\//, "")}/t/${auditCode}` : "" });
       } finally {
         setAuditBusy(false);
       }
@@ -31255,6 +31339,102 @@ function NotificationsSheet({ open, onClose, onOpenTransaction, onOpenSupport, o
 }
 
 
+// src/features/assets/AddedAssets.jsx
+//
+// Add to Assets: a person adds their own money to My Assets and takes it out
+// whenever they like (server lib/addedAssets.js). While it is there it earns a
+// share of each day's PayLater fees, like Creator Share seeds, and counts 1:1
+// toward the PayLater limit.
+//
+// ── OFF UNTIL THE SERVER SAYS SO ────────────────────────────────────────
+// The server answers `enabled: false` until the partner bank is connected
+// (ADD_TO_ASSETS=on). Then nothing here shows at all — unless the person has
+// money added, in which case "Take out" still shows, so switching it off never
+// traps anybody's money.
+//
+// What it earned is shown as what the pool REALLY paid over the closed days,
+// never as a rate to expect. Bank interest is shown only once the bank
+// reports it.
+
+function useAddedAssets(symbolId) {
+  const [view, setView] = useState118(null);
+  const alive = useRef115(true);
+  useEffect118(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const load = async () => {
+    if (typeof GloobalApi === "undefined" || !GloobalApi.getAddedAssets) return;
+    const v = await GloobalApi.getAddedAssets();
+    if (alive.current && v) setView(v);
+  };
+  useEffect118(() => { if (symbolId) load(); }, [symbolId]);
+  return { view, setView, load, alive };
+}
+
+// Whether any of it belongs on the screen.
+function addedAssetsShown(view) {
+  return Boolean(view && (view.enabled || (Number(view.added) || 0) > 0));
+}
+
+function addedAssetsPoolLine(view) {
+  if (!view || !view.pool || !(view.pool.days > 0)) return null;
+  const pct = (Number(view.pool.paid) || 0) * 100;
+  return `Pool paid last ${view.pool.days} ${view.pool.days === 1 ? "day" : "days"}: ${pct.toFixed(pct > 0 && pct < 0.1 ? 3 : 2)}%`;
+}
+
+function AddedAssetsActions({ view, onAdd, onTakeOut }) {
+  if (!addedAssetsShown(view)) return null;
+  const added = Number(view.added) || 0;
+  const btn = (primary) => ({ flex: 1, minHeight: 48, borderRadius: T.radiusMd, border: primary ? `1.5px solid ${T.accent}` : `1px solid ${T.line}`, background: T.surface, color: primary ? T.accent : T.ink, fontSize: 14, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, cursor: "pointer", fontFamily: "inherit" });
+  return <><div style={{ display: "flex", gap: 10 }}>{view.enabled && <button type="button" data-testid="assets-add-money" onClick={onAdd} className="v2-tap" style={btn(true)}><PlusAddAst size={17} />Add money</button>}{added > 0 && <button type="button" data-testid="assets-take-out" onClick={onTakeOut} className="v2-tap" style={btn(false)}><MinusAddAst size={17} />Take out</button>}</div>{view.enabled && added === 0 && <div data-testid="assets-add-hint" style={{ display: "flex", gap: 10, alignItems: "flex-start", borderRadius: T.radiusMd, background: T.accentSoft, padding: "12px 14px" }}><InfoAddAst size={16} color={T.accent} style={{ flexShrink: 0, marginTop: 1 }} /><span style={{ fontSize: 12, fontWeight: 600, color: T.inkSoft, lineHeight: 1.45 }}>Add your own money to My Assets. It earns from the same PayLater pool as your Creator Shares, and you can take it out any time.</span></div>}</>;
+}
+
+function AddedAssetsSplit({ view, seedAssets, ccyCode, lens }) {
+  const added = Number(view && view.added) || 0;
+  if (!(added > 0)) return null;
+  return <div data-testid="assets-split" style={{ display: "flex", gap: 8, marginTop: 10 }}>{[["From Creator Shares", seedAssets], ["Added by you", added]].map(([l, v]) => <div key={l} style={{ flex: 1, minWidth: 0, borderRadius: 12, background: "rgba(255,255,255,0.14)", padding: "8px 10px" }}><div style={{ fontSize: 10, fontWeight: 700, color: "rgba(255,255,255,0.75)" }}>{l}</div><div style={{ fontSize: 13, fontWeight: 800, color: "#fff", whiteSpace: "nowrap", overflow: "hidden" }}><GeuFigure amount={v} currency={ccyCode} lens={lens} size={13} /></div></div>)}</div>;
+}
+
+function AddedAssetsSection({ view, ccyCode, lens }) {
+  const added = Number(view && view.added) || 0;
+  if (!(added > 0)) return null;
+  const held = view.bankName ? `Held at ${view.bankName}` : "Set aside for you, never lent";
+  const backing = Math.max(0, added - (Number(view.withdrawable) || 0));
+  const row = (label, value, testid) => <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "9px 0", borderTop: `1px solid ${T.line}` }}><span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 600, color: T.inkSoft }}>{label}</span><span data-testid={testid} style={{ flexShrink: 0, fontSize: 12.5, fontWeight: 800, color: T.ink, whiteSpace: "nowrap" }}>{value}</span></div>;
+  return <div><div style={{ fontSize: 11, fontWeight: 800, color: T.inkSoft, textTransform: "uppercase", letterSpacing: 0.4, margin: "2px 2px 8px" }}>Added by you</div><div data-testid="assets-added-section" style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, padding: "12px 16px 4px" }}><div style={{ display: "flex", alignItems: "center", gap: 12, paddingBottom: 10 }}><span style={{ width: 32, height: 32, borderRadius: "50%", background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><WalletAddAst size={15} color={T.accent} /></span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 15, fontWeight: 800, color: T.ink, whiteSpace: "nowrap", overflow: "hidden" }}><GeuFigure amount={added} currency={ccyCode} lens={lens} size={15} /></span><span style={{ display: "block", fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 1 }}>{held} · take out any time</span></span></div>{row("Earned from the PayLater pool", <GeuFigure amount={Number(view.earnedFromPool) || 0} currency={ccyCode} lens={lens} size={12.5} />, "assets-added-earned")}{row("Bank interest", view.bankInterest != null ? <GeuFigure amount={view.bankInterest} currency={ccyCode} lens={lens} size={12.5} /> : "Once the bank is connected", "assets-added-interest")}{backing > 0 && row("Backing your PayLater now", <GeuFigure amount={backing} currency={ccyCode} lens={lens} size={12.5} />, "assets-added-backing")}</div></div>;
+}
+
+function AddedAssetsSheet({ mode, view, ccyCode, lens, onClose, onDone }) {
+  const isAdd = mode === "add";
+  const added = Number(view.added) || 0;
+  const free = Number(view.withdrawable) || 0;
+  const [amount, setAmount] = useState118(isAdd ? "" : String(free || ""));
+  const [from, setFrom] = useState118("gbank");
+  const [pinOpen, setPinOpen] = useState118(false);
+  const [busy, setBusy] = useState118(false);
+  const [error, setError] = useState118(null);
+  useBackClose(!pinOpen, onClose);
+  const amt = Math.max(0, Number(amount) || 0);
+  const ok = amt > 0 && (isAdd ? from === "gbank" : amt <= free + 1e-9);
+  const limitAfter = (Number(view.limit) || 0) + (view.countsForLimit ? (isAdd ? amt : -Math.min(amt, added)) : 0);
+  const chips = isAdd ? [1000, 5000, 10000] : [free / 4, free / 2, free].map((v) => Math.floor(v * 100) / 100);
+  const submit = async (pin) => {
+    setPinOpen(false); setBusy(true); setError(null);
+    const r = await GloobalApi.addedAssetsMove(isAdd ? "add" : "take-out", { amount: amt, pin, idempotencyKey: generateRequestId() });
+    setBusy(false);
+    if (r && r.ok) { onDone(r, mode); } else setError((r && r.message) || "Could not do that just now. Nothing was moved.");
+  };
+  const opt = (key, Icon, title, sub, disabled) => <button key={key} type="button" disabled={disabled} data-testid={`assets-added-from-${key}`} onClick={() => setFrom(key)} className="v2-tap" style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderRadius: 14, border: `1.5px solid ${from === key ? T.accent : T.line}`, background: T.surface, cursor: disabled ? "default" : "pointer", textAlign: "left", fontFamily: "inherit", opacity: disabled ? 0.6 : 1 }}><span style={{ width: 36, height: 36, borderRadius: 12, background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon size={17} color={T.accent} /></span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 13.5, fontWeight: 800, color: T.ink }}>{title}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 2 }}>{sub}</span></span><span style={{ width: 20, height: 20, borderRadius: "50%", flexShrink: 0, border: from === key ? `6px solid ${T.accent}` : `2px solid ${T.line}` }} /></button>;
+  const line = (t) => <div style={{ display: "flex", gap: 8, fontSize: 12, fontWeight: 600, color: T.inkSoft, lineHeight: 1.45 }}><CheckAddAst size={14} color={T.positive} style={{ flexShrink: 0, marginTop: 2 }} /><span>{t}</span></div>;
+  const money = (v, size = 12) => <GeuFigure amount={v} currency={ccyCode} lens={lens} size={size} />;
+  return <div role="dialog" aria-modal="true" aria-label={isAdd ? "Add money to My Assets" : "Take out of My Assets"} style={{ position: "fixed", inset: 0, zIndex: 320, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}><div onClick={onClose} style={{ position: "absolute", inset: 0, background: `rgba(${T.inkRgb},0.45)` }} /><div data-testid="assets-added-sheet" style={{ position: "relative", background: T.bg, borderRadius: "26px 26px 0 0", padding: "10px 18px calc(18px + env(safe-area-inset-bottom, 0px))", maxHeight: "92vh", overflowY: "auto", boxShadow: `0 -12px 40px rgba(${T.inkRgb},0.25)` }}><div style={{ width: 40, height: 4, borderRadius: 99, background: T.line, margin: "0 auto 14px" }} /><div style={{ fontSize: 18, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>{isAdd ? "Add money to My Assets" : "Take out of My Assets"}</div><div style={{ marginTop: 12, borderRadius: 18, background: T.gradButton, color: "#fff", padding: "14px 16px" }}><div style={{ fontSize: 11.5, fontWeight: 700, color: "rgba(255,255,255,0.8)" }}>{isAdd ? "Amount to add" : "Amount to take out"}</div><input data-testid="assets-added-amount" readOnly inputMode="none" data-amount-pad="2" data-amount-label={isAdd ? "Amount to add" : "Amount to take out"} aria-label={isAdd ? "Amount to add" : "Amount to take out"} value={amount} placeholder="0" onChange={(e) => setAmount(String(e.target.value || "").replace(/[^0-9.]/g, ""))} style={{ width: "100%", marginTop: 4, border: "none", outline: "none", background: "transparent", color: "#fff", fontSize: 26, fontWeight: 800, fontFamily: T.fontDisplay, padding: 0 }} />{!isAdd && <div style={{ fontSize: 11.5, fontWeight: 700, color: "rgba(255,255,255,0.85)", marginTop: 2 }}>You can take out up to {money(free, 11.5)}. Your Creator Shares stay.</div>}</div><div style={{ display: "flex", gap: 8, marginTop: 10 }}>{chips.map((v, i) => <button key={i} type="button" disabled={!(v > 0)} onClick={() => setAmount(String(v))} className="v2-tap" style={{ flex: 1, minWidth: 0, minHeight: 38, borderRadius: 999, border: `1.5px solid ${amt === v ? T.accent : T.line}`, background: T.surface, color: amt === v ? T.accent : T.inkSoft, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", overflow: "hidden", whiteSpace: "nowrap" }}>{!isAdd && i === 2 ? "All" : Number(v).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</button>)}</div><div style={{ fontSize: 11, fontWeight: 800, color: T.inkSoft, textTransform: "uppercase", letterSpacing: 0.4, margin: "16px 2px 8px" }}>{isAdd ? "From" : "To"}</div><div style={{ display: "flex", flexDirection: "column", gap: 8 }}>{opt("gbank", LandmarkAddAst, <span><GloobalWordmark /> Bank</span>, "Your bank balance")}{isAdd && opt("local", BuildingAddAst, "Local Banks", "Add it to GLOOBAL Bank first, then here", true)}</div><div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 16 }}>{isAdd ? <>{view.poolShare && line("Earns from the same PayLater pool as your Creator Shares")}{line("Shown as what the pool really paid, never a promised rate")}{line("Take it out any time, all or part")}{view.countsForLimit && line(<>Your PayLater limit becomes {money(limitAfter)} (1:1)</>)}</> : <>{line(<>Goes back to your <GloobalWordmark /> Bank balance now</>)}{line("What it already earned stays in My Assets")}{view.countsForLimit && line(<>Your PayLater limit becomes {money(Math.max(0, limitAfter))}</>)}</>}</div>{error && <div data-testid="assets-added-error" role="alert" style={{ marginTop: 14, borderRadius: 12, background: "rgba(220,38,38,0.08)", color: "#B91C1C", padding: "10px 12px", fontSize: 12.5, fontWeight: 700, lineHeight: 1.4 }}>{error}</div>}<div style={{ display: "flex", gap: 10, marginTop: 18 }}><button type="button" onClick={onClose} className="v2-tap" style={{ flex: 1, minHeight: 50, borderRadius: 999, border: `1px solid ${T.line}`, background: T.surface, color: T.inkSoft, fontSize: 14, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>Not now</button><button type="button" data-testid="assets-added-confirm" disabled={!ok || busy} onClick={() => setPinOpen(true)} className="v2-tap" style={{ flex: 1.4, minHeight: 50, borderRadius: 999, border: "none", background: ok && !busy ? T.gradButton : T.surfaceAlt, color: ok && !busy ? "#fff" : T.inkFaint, fontSize: 14, fontWeight: 800, cursor: ok && !busy ? "pointer" : "default", fontFamily: "inherit" }}>{busy ? "One moment…" : isAdd ? "Add with PIN" : "Take out with PIN"}</button></div></div><PayPinModal open={pinOpen} onClose={() => setPinOpen(false)} amountLabel={geuLensBarMoney(amt, ccyCode, lens, ccyCode)} onVerified={submit} /></div>;
+}
+
+function AddedAssetsDone({ done, ccyCode, lens, onClose }) {
+  useBackClose(true, onClose);
+  const isAdd = done.mode === "add";
+  return <div role="dialog" aria-modal="true" aria-label={isAdd ? "Added to My Assets" : "Taken out"} data-testid="assets-added-done" style={{ position: "fixed", inset: 0, zIndex: 330, display: "flex", alignItems: "center", justifyContent: "center", padding: 18 }}><div onClick={onClose} style={{ position: "absolute", inset: 0, background: `rgba(${T.inkRgb},0.45)` }} /><div style={{ position: "relative", width: "100%", maxWidth: 360, background: T.surface, borderRadius: 26, padding: "24px 20px 18px", textAlign: "center", boxShadow: `0 20px 50px rgba(${T.inkRgb},0.3)` }}><span style={{ width: 58, height: 58, borderRadius: "50%", margin: "0 auto", background: T.positive, display: "flex", alignItems: "center", justifyContent: "center" }}><CheckAddAst size={30} color="#fff" strokeWidth={3} /></span><div style={{ fontSize: 13, fontWeight: 700, color: T.inkSoft, marginTop: 14 }}>{isAdd ? "Added to My Assets" : <span>Back in <GloobalWordmark /> Bank</span>}</div><div style={{ fontSize: 26, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay, marginTop: 4, whiteSpace: "nowrap" }}><GeuFigure amount={done.amount} currency={ccyCode} lens={lens} size={26} /></div><div style={{ fontSize: 12.5, fontWeight: 600, color: T.inkSoft, marginTop: 10, lineHeight: 1.5 }}>{isAdd ? "It earns from the PayLater pool from the next day, with your Creator Shares." : "Your Creator Shares stay in My Assets and keep earning."}</div><button type="button" onClick={onClose} data-testid="assets-added-done-ok" className="v2-tap" style={{ width: "100%", minHeight: 50, marginTop: 18, borderRadius: 999, border: "none", background: T.gradButton, color: "#fff", fontSize: 14.5, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>Done</button></div></div>;
+}
+
+
 // src/features/assets/AssetsScreen.jsx
 function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater, onViewDetail, onRequestSettle, symbolId = "", historyRefresh = 0, bankOpen = true, onNeedBank, settleRequest = 0 }) {
   // Every figure on this screen is the account's own money in the account's
@@ -31281,6 +31461,12 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
   // the history of settlements is one tap away in the top-right corner.
   const [confirmOpen, setConfirmOpen] = useState10(false);
   const [historyOpen, setHistoryOpen] = useState10(false);
+  // Add to Assets (AddedAssets.jsx). Nothing of it shows while the server
+  // has it switched off and nothing was added.
+  const addedLive = useAddedAssets(symbolId);
+  const addedView = addedLive.view;
+  const [addedSheet, setAddedSheet] = useState10(null); // null | "add" | "out"
+  const [addedDone, setAddedDone] = useState10(null);
   useBackClose(confirmOpen, () => setConfirmOpen(false));
   // Asked for from outside: the account to settle into has just been
   // opened from this screen's own Settle button, so carry on from there.
@@ -31288,7 +31474,9 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
     if (settleRequest > 0 && bankOpen) setConfirmOpen(true);
   }, [settleRequest]);
   useBackClose(historyOpen, () => setHistoryOpen(false));
-  const totalAssets = assetRows.reduce((s, r) => s + r.value, 0);
+  const seedAssets = assetRows.reduce((s, r) => s + r.value, 0);
+  const addedAmount = addedView ? Math.max(0, Number(addedView.added) || 0) : 0;
+  const totalAssets = seedAssets + addedAmount;
   // This number used to sit on the wallet card under the heading "Future
   // assets" — totalSpending relabelled, drawn at the same size, weight and
   // colour as the real balance beside it, with no horizon and no "if". Two
@@ -31318,7 +31506,7 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
   // already reads a few percent before anything has grown. Calling that
   // "5.2% of the way" would credit the person with a journey they have not
   // taken; calling it "5.2% of what you spent" is just true.
-  const pctOfSpend = totalSpending > 0 ? Math.min(100, totalAssets / totalSpending * 100) : 0;
+  const pctOfSpend = totalSpending > 0 ? Math.min(100, seedAssets / totalSpending * 100) : 0;
   const rowColor = (i) => POSITION_COLORS[i % POSITION_COLORS.length];
   // ── THE HEADLINE, AND WHY ONLY THE HEADLINE ───────────────────────────
   //
@@ -31362,7 +31550,7 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
        no quantity, so they explain nothing. The same chain with its
        numbers attached is the only version that says something — that the
        destination is the spending itself, returned in full. */
-  }<div style={{ borderRadius: T.radiusLg, background: T.gradWallet, boxShadow: T.shadowRaised, padding: "20px" }}><div style={{ fontSize: 11.5, fontWeight: 600, color: "rgba(255,255,255,0.72)" }}>Current assets</div><div style={{ fontSize: assetsTotalSize, fontWeight: 800, color: "#fff", fontFamily: T.fontDisplay, letterSpacing: -0.7, marginTop: 3, whiteSpace: "nowrap" }}><GeuLead parts={assetsTotalParts} px={assetsTotalSize} />{assetsTotalParts.trail && <span style={geuLensTrailStyle(assetsTotalSize)}> {assetsTotalParts.trail}</span>}</div><div style={{ height: 8, borderRadius: 99, background: "rgba(255,255,255,0.18)", overflow: "hidden", marginTop: 16 }}><div
+  }<div style={{ borderRadius: T.radiusLg, background: T.gradWallet, boxShadow: T.shadowRaised, padding: "20px" }}><div style={{ fontSize: 11.5, fontWeight: 600, color: "rgba(255,255,255,0.72)" }}>Current assets</div><div style={{ fontSize: assetsTotalSize, fontWeight: 800, color: "#fff", fontFamily: T.fontDisplay, letterSpacing: -0.7, marginTop: 3, whiteSpace: "nowrap" }}><GeuLead parts={assetsTotalParts} px={assetsTotalSize} />{assetsTotalParts.trail && <span style={geuLensTrailStyle(assetsTotalSize)}> {assetsTotalParts.trail}</span>}</div><AddedAssetsSplit view={addedView} seedAssets={seedAssets} ccyCode={ccyCode} lens={lens} /><div style={{ height: 8, borderRadius: 99, background: "rgba(255,255,255,0.18)", overflow: "hidden", marginTop: 16 }}><div
     style={{
       // Same rule as every other bar in the app: a floor so a tiny real
       // value is a visible sliver, but zero draws nothing at all.
@@ -31376,10 +31564,10 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
     /* Settle — moves the real current assets total into the real
        Gloobal Bank balance, gated behind verification. Disabled at
        zero, since there's genuinely nothing to settle then. */
-  }<button
+  }<AddedAssetsActions view={addedView} onAdd={() => (bankOpen || !onNeedBank ? setAddedSheet("add") : onNeedBank())} onTakeOut={() => setAddedSheet("out")} /><button
     onClick={() => (bankOpen || !onNeedBank ? setConfirmOpen(true) : onNeedBank())}
     data-testid="assets-settle"
-    disabled={totalAssets <= 0}
+    disabled={seedAssets <= 0}
     className="v2-tap"
     style={{
       display: "flex",
@@ -31390,12 +31578,12 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
       border: "none",
       borderRadius: T.radiusMd,
       padding: "12px 14px",
-      background: totalAssets > 0 ? T.gradButton : T.surfaceAlt,
-      color: totalAssets > 0 ? "#fff" : T.inkFaint,
+      background: seedAssets > 0 ? T.gradButton : T.surfaceAlt,
+      color: seedAssets > 0 ? "#fff" : T.inkFaint,
       fontSize: 13.5,
       fontWeight: 800,
-      cursor: totalAssets > 0 ? "pointer" : "not-allowed",
-      boxShadow: totalAssets > 0 ? `0 8px 20px rgba(${T.accentRgb},0.3)` : "none"
+      cursor: seedAssets > 0 ? "pointer" : "not-allowed",
+      boxShadow: seedAssets > 0 ? `0 8px 20px rgba(${T.accentRgb},0.3)` : "none"
     }}
   >{
     /* ── THE AMOUNT GETS ITS OWN LINE ─────────────────────────────────
@@ -31419,7 +31607,7 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
        seven times lower than a 5% one and lands sixteen years later. A
        full-width row has the room to print both ends of that journey
        instead of asking the reader to infer it from a stub of a bar. */
-  }<div><div style={{ fontSize: 11, fontWeight: 800, color: T.inkSoft, textTransform: "uppercase", letterSpacing: 0.4, margin: "2px 2px 8px" }}>
+  }<AddedAssetsSection view={addedView} ccyCode={ccyCode} lens={lens} /><div><div style={{ fontSize: 11, fontWeight: 800, color: T.inkSoft, textTransform: "uppercase", letterSpacing: 0.4, margin: "2px 2px 8px" }}>
             Each seed, end to end
           </div><div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, overflow: "hidden" }}>{assetRows.length === 0 ? <div style={{ padding: "20px 16px", textAlign: "center", fontSize: 12, color: T.inkFaint }}>Nothing yet</div> : (assetsExpanded ? assetRows : assetRows.slice(0, 4)).map((r, i) => {
     const paid = Number(r.amountPaid) || 0;
@@ -31477,7 +31665,7 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
        the settle button — the same visual weight as the action — for
        three constants that never change and that nobody opens this
        screen to read. */
-  }<div style={{ display: "flex", flexWrap: "wrap", gap: "5px 14px", padding: "0 2px", fontSize: 10.5, fontWeight: 700, color: T.inkFaint }}><span>Cashback 0–7%</span><span>Growth shared daily</span><span>From PayLater use</span></div>{
+  }<div style={{ display: "flex", flexWrap: "wrap", gap: "5px 14px", padding: "0 2px", fontSize: 10.5, fontWeight: 700, color: T.inkFaint }}><span>Cashback 0–7%</span><span>Growth shared daily</span><span>From PayLater use</span>{addedAssetsShown(addedView) && addedAssetsPoolLine(addedView) ? <span data-testid="assets-pool-paid">{addedAssetsPoolLine(addedView)}</span> : null}</div>{
     /* PayLater. Same fact as before — this total is also the limit —
        but as its own row at the foot of the screen rather than a line
        inside the balance card, where "= your PayLater limit" sat close
@@ -31492,11 +31680,24 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
     symbolId={symbolId}
     ccyCode={ccyCode}
     lens={lens}
-    localTotal={totalAssets}
+    localTotal={seedAssets}
+    addedAmount={addedAmount}
     seedCount={assetRows.length}
     onCancel={() => setConfirmOpen(false)}
     onConfirm={() => { setConfirmOpen(false); if (onRequestSettle) onRequestSettle(); }}
-  />}{historyOpen && <AssetsSettlementHistory
+  />}{addedSheet && addedView && <AddedAssetsSheet
+    mode={addedSheet}
+    view={addedView}
+    ccyCode={ccyCode}
+    lens={lens}
+    onClose={() => setAddedSheet(null)}
+    onDone={(r, mode) => {
+      setAddedSheet(null);
+      addedLive.setView(r);
+      setAddedDone({ mode, amount: r.amount });
+      try { window.dispatchEvent(new Event("gloobal:balanceChanged")); } catch (e) { /* no window */ }
+    }}
+  />}{addedDone && <AddedAssetsDone done={addedDone} ccyCode={ccyCode} lens={lens} onClose={() => setAddedDone(null)} />}{historyOpen && <AssetsSettlementHistory
     symbolId={symbolId}
     ccyCode={ccyCode}
     lens={lens}
@@ -31512,7 +31713,7 @@ function AssetsScreen({ onClose, ccy, ccyCode = "USD", assetRows, onViewPayLater
 // is the server's — what the settle route will actually pay — so the sheet
 // and the payout cannot disagree; the screen's own total is shown only
 // while that is being read.
-function AssetsSettleSheet({ symbolId, ccyCode, lens, localTotal, seedCount, onCancel, onConfirm }) {
+function AssetsSettleSheet({ symbolId, ccyCode, lens, localTotal, seedCount, addedAmount = 0, onCancel, onConfirm }) {
   const [server, setServer] = useState10(null);
   const [dues, setDues] = useState10(0);
   const [agreed, setAgreed] = useState10(false);
@@ -31531,7 +31732,7 @@ function AssetsSettleSheet({ symbolId, ccyCode, lens, localTotal, seedCount, onC
   const amount = server ? server.totalClaimable : localTotal;
   const count = server ? server.seeds.length : seedCount;
   const point = (Icon, color, title, text) => <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}><span style={{ width: 36, height: 36, borderRadius: 12, flexShrink: 0, background: `${color}1A`, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={17} color={color} /></span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 13.5, fontWeight: 800, color: T.ink }}>{title}</span><span style={{ display: "block", fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 2, lineHeight: 1.45 }}>{text}</span></span></div>;
-  return <div role="dialog" aria-modal="true" aria-label="Settle to GLOOBAL Bank" style={{ position: "fixed", inset: 0, zIndex: 320, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}><div onClick={onCancel} style={{ position: "absolute", inset: 0, background: `rgba(${T.inkRgb},0.45)` }} /><div data-testid="assets-settle-sheet" style={{ position: "relative", background: T.bg, borderRadius: "26px 26px 0 0", padding: "10px 18px calc(18px + env(safe-area-inset-bottom, 0px))", boxShadow: `0 -12px 40px rgba(${T.inkRgb},0.25)`, maxHeight: "92vh", overflowY: "auto" }}><div style={{ width: 40, height: 4, borderRadius: 99, background: T.line, margin: "0 auto 14px" }} /><div style={{ fontSize: 18, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>Settle to <GloobalWordmark /> Bank?</div><div style={{ marginTop: 12, borderRadius: 18, background: T.gradButton, color: "#fff", padding: "14px 16px" }}><div style={{ fontSize: 11.5, fontWeight: 700, color: "rgba(255,255,255,0.8)" }}>You receive</div><div style={{ fontSize: 24, fontWeight: 800, fontFamily: T.fontDisplay, marginTop: 2, whiteSpace: "nowrap" }}>{server ? <GeuFigure amount={amount} currency={ccyCode} lens={lens} size={24} /> : <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 15 }}><LoaderSettle size={16} style={{ animation: "spin 0.9s linear infinite" }} />Checking…</span>}</div><div style={{ fontSize: 11.5, fontWeight: 700, color: "rgba(255,255,255,0.8)", marginTop: 2 }}>{`from ${count} ${count === 1 ? "seed" : "seeds"}`}</div></div><div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 16 }}>{point(Landmark3, T.accent, "It moves into your bank balance", "Spend it or send it like any other money.")}{point(RestartSettle, "#EA580C", "My Assets starts again from zero", "These seeds and the spending they grew from close. Your next payment plants the first new one.")}{point(CardSettle, "#0E7490", "PayLater starts from zero too", dues > 0 ? <>Your limit is your assets. You still owe <GeuFigure amount={dues} currency={ccyCode} lens={lens} size={12} />.</> : "Your limit is your assets, so it grows back as you spend.")}</div><button
+  return <div role="dialog" aria-modal="true" aria-label="Settle to GLOOBAL Bank" style={{ position: "fixed", inset: 0, zIndex: 320, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}><div onClick={onCancel} style={{ position: "absolute", inset: 0, background: `rgba(${T.inkRgb},0.45)` }} /><div data-testid="assets-settle-sheet" style={{ position: "relative", background: T.bg, borderRadius: "26px 26px 0 0", padding: "10px 18px calc(18px + env(safe-area-inset-bottom, 0px))", boxShadow: `0 -12px 40px rgba(${T.inkRgb},0.25)`, maxHeight: "92vh", overflowY: "auto" }}><div style={{ width: 40, height: 4, borderRadius: 99, background: T.line, margin: "0 auto 14px" }} /><div style={{ fontSize: 18, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>Settle to <GloobalWordmark /> Bank?</div><div style={{ marginTop: 12, borderRadius: 18, background: T.gradButton, color: "#fff", padding: "14px 16px" }}><div style={{ fontSize: 11.5, fontWeight: 700, color: "rgba(255,255,255,0.8)" }}>You receive</div><div style={{ fontSize: 24, fontWeight: 800, fontFamily: T.fontDisplay, marginTop: 2, whiteSpace: "nowrap" }}>{server ? <GeuFigure amount={amount} currency={ccyCode} lens={lens} size={24} /> : <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 15 }}><LoaderSettle size={16} style={{ animation: "spin 0.9s linear infinite" }} />Checking…</span>}</div><div style={{ fontSize: 11.5, fontWeight: 700, color: "rgba(255,255,255,0.8)", marginTop: 2 }}>{`from ${count} ${count === 1 ? "seed" : "seeds"}`}</div></div><div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 16 }}>{point(Landmark3, T.accent, "It moves into your bank balance", "Spend it or send it like any other money.")}{point(RestartSettle, "#EA580C", "My Assets starts again from zero", addedAmount > 0 ? "These seeds and the spending they grew from close. Money you added stays where it is." : "These seeds and the spending they grew from close. Your next payment plants the first new one.")}{point(CardSettle, "#0E7490", "PayLater starts from zero too", dues > 0 ? <>Your limit is your assets. You still owe <GeuFigure amount={dues} currency={ccyCode} lens={lens} size={12} />.</> : "Your limit is your assets, so it grows back as you spend.")}</div><button
     type="button"
     onClick={() => setAgreed((v) => !v)}
     role="checkbox"
@@ -34700,10 +34901,14 @@ function receiptForRow(t, direction, ctx) {
   return withSides;
 }
 
+// (10 Dec) In GLOOBAL's own words: a personal side is a Hooman, a shop or
+// creator side is a Creator — "Hooman → Creator" for paying a shop.
 function receiptSides(t, direction) {
   const mineIsShop = t.role === "merchant";
-  const from = direction === "received" ? (t.fromCreator ? "Shop" : "Personal") : (mineIsShop ? "Shop" : "Personal");
-  const to = direction === "received" ? (mineIsShop ? "Shop" : "Personal") : (t.creatorHandle ? "Shop" : "Personal");
+  const HOOMAN = "Hooman";
+  const CREATOR = "Creator";
+  const from = direction === "received" ? (t.fromCreator ? CREATOR : HOOMAN) : (mineIsShop ? CREATOR : HOOMAN);
+  const to = direction === "received" ? (mineIsShop ? CREATOR : HOOMAN) : (t.creatorHandle ? CREATOR : HOOMAN);
   return `${from} → ${to}`;
 }
 
@@ -42917,7 +43122,10 @@ function ComplaintCaseScreen({ complaint, busy = "", onBack, onSend, onSendBack,
     onSend && onSend(text);
     setDraft("");
   };
-  const steps = [["Raised", true], ["Replied", c.status !== "open"], [c.status === "escalated" ? "Support" : "Solved", closed || c.status === "escalated"]];
+  // (10 Dec) "Replied" is done when the person who was paid has written in
+  // the chat — not merely because the case moved on to support.
+  const theyReplied = (c.messages || []).some((m) => m.from === (isReporter ? "them" : "me"));
+  const steps = [["Raised", true], ["Replied", c.status === "replied" || theyReplied], [c.status === "escalated" ? "Support" : "Solved", closed || c.status === "escalated"]];
   return <div
     data-complaint-case={c.id}
     style={{ position: "fixed", inset: 0, zIndex: 330, background: T.bg, display: "flex", flexDirection: "column", fontFamily: T.fontBody }}
@@ -42939,7 +43147,8 @@ function ComplaintCaseScreen({ complaint, busy = "", onBack, onSend, onSendBack,
     style={{ flex: 1, display: "flex", flexDirection: "column", gap: 5 }}
   ><span style={{ height: 4, borderRadius: 2, background: done ? (i === 2 && c.status === "escalated" ? T.accent : T.positive) : T.line }} /><span
     style={{ fontSize: 10.5, fontWeight: 800, color: done ? T.ink : T.inkFaint }}
-  >{label}</span></span>)}</div></div>{!isReporter && !closed && c.status !== "escalated" && <div
+  >{label}</span></span>)}</div></div>{/* (10 Dec) Still there while support looks at it: the money can be
+      sent back at any point until the case is closed. */}{!isReporter && !closed && <div
     data-complaint-against-banner
     style={{ marginTop: 10, borderRadius: 18, padding: 14, background: "#FFF7ED", border: "1px solid #FED7AA" }}
   ><div style={{ fontSize: 12.5, color: "#7C2D12", fontWeight: 700, lineHeight: 1.45 }}>{`${first} says this payment was a mistake. If they're right, send it back — it goes straight to them and this case closes.`}{c.returnAmountText && c.returnAmountText !== c.amountText && <span style={{ display: "block", marginTop: 4, fontWeight: 600 }}>{`You received ${c.amountText}; sending back ${c.returnAmountText} in their money.`}</span>}</div><button
@@ -42962,7 +43171,8 @@ function ComplaintCaseScreen({ complaint, busy = "", onBack, onSend, onSendBack,
     style={{ alignSelf: m.from === "me" ? "flex-end" : "flex-start", maxWidth: "78%", display: "flex", flexDirection: "column", alignItems: m.from === "me" ? "flex-end" : "flex-start" }}
   ><span
     style={{ padding: "9px 13px", borderRadius: m.from === "me" ? "16px 16px 4px 16px" : "16px 16px 16px 4px", background: m.from === "me" ? T.accent : T.surface, color: m.from === "me" ? "#fff" : T.ink, boxShadow: m.from === "me" ? "none" : T.shadowCard, fontSize: 13.5, lineHeight: 1.4, overflowWrap: "anywhere" }}
-  >{m.text}</span><span style={{ fontSize: 10, color: T.inkFaint, marginTop: 3 }}>{complaintTime(m.at)}</span></div>)}</div>{isReporter && !closed && c.status !== "escalated" && <div
+  >{m.text}</span><span style={{ fontSize: 10, color: T.inkFaint, marginTop: 3 }}>{complaintTime(m.at)}</span></div>)}</div>{/* (10 Dec) Mark solved stays while support looks at it, so two people
+      who settle it themselves can still close it. */}{isReporter && !closed && <div
     style={{ display: "flex", gap: 8, padding: "0 18px 8px" }}
   ><button
     data-complaint-solved
@@ -42970,13 +43180,13 @@ function ComplaintCaseScreen({ complaint, busy = "", onBack, onSend, onSendBack,
     disabled={Boolean(busy)}
     className="v2-tap"
     style={{ flex: 1, minHeight: 40, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 999, border: `1px solid ${T.line}`, background: T.surface, color: T.positive, fontSize: 12.5, fontWeight: 800, cursor: "pointer" }}
-  ><CpDoneIcon size={15} color={T.positive} />Mark solved</button><button
+  ><CpDoneIcon size={15} color={T.positive} />Mark solved</button>{c.status !== "escalated" && <button
     data-complaint-escalate
     onClick={escalateWait === 0 ? onEscalate : undefined}
     disabled={escalateWait > 0 || Boolean(busy)}
     className="v2-tap"
     style={{ flex: 1, minHeight: 40, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 999, border: `1px solid ${T.line}`, background: T.surface, color: escalateWait > 0 ? T.inkFaint : T.accent, fontSize: 12.5, fontWeight: 800, cursor: escalateWait > 0 ? "default" : "pointer" }}
-  ><CpEscalateIcon size={15} color={escalateWait > 0 ? T.inkFaint : T.accent} />{escalateWait > 0 ? `Support in ${Math.ceil(escalateWait / 3600000)}h` : "Ask support"}</button></div>}{closed ? <div
+  ><CpEscalateIcon size={15} color={escalateWait > 0 ? T.inkFaint : T.accent} />{escalateWait > 0 ? `Support in ${Math.ceil(escalateWait / 3600000)}h` : "Ask support"}</button>}</div>}{closed ? <div
     style={{ padding: "12px 18px calc(16px + env(safe-area-inset-bottom, 0px))", textAlign: "center", fontSize: 12.5, fontWeight: 700, color: T.positive, borderTop: `1px solid ${T.line}` }}
   >{c.status === "returned" ? "The money was sent back. This case is closed." : "Marked solved. This case is closed."}</div> : <div
     style={{ display: "flex", alignItems: "flex-end", gap: 8, padding: "8px 14px calc(12px + env(safe-area-inset-bottom, 0px))", borderTop: `1px solid ${T.line}`, background: T.bg }}
@@ -52833,6 +53043,84 @@ function CreatorShareOverviewScreen({ onBack, myRate = 0, side = "personal", sho
 }
 
 
+// features/creator/shareSides.jsx — Creator Share for each side (Update 84).
+//
+// One feature, one name — Creator Share — with two settings:
+//
+//   Hooman side   paid by GLOOBAL ID, mobile number or personal QR (friends,
+//                 family, splitting dinner). Most people keep this at 0%.
+//   Creator side  paid at the creator name or creator QR (the shop).
+//
+// Same 0%–7% range on both. The server stores the creator side in
+// cashbackRate (Bazaar reads it) and the hooman side in hoomanShareRate.
+//
+// No hooks here — the Dashboard owns the state; these only draw it.
+
+const SHARE_SIDES = [
+  { key: "hooman", label: "Hooman side", hint: "When someone pays you by GLOOBAL ID, number or personal QR." },
+  { key: "creator", label: "Creator side", hint: "When someone pays your shop at its creator name." }
+];
+
+function shareSidePct(rate) {
+  const n = Number(rate);
+  return `${(Number.isFinite(n) ? n : 0).toFixed(2)}%`;
+}
+
+function shareSideLabel(side) {
+  return side === "creator" ? "Creator side" : "Hooman side";
+}
+
+// The two settings, side by side. `rates` is { hooman, creator } in percent.
+function ShareSideTabs({ side, rates, onPick }) {
+  const current = SHARE_SIDES.find((s) => s.key === side) || SHARE_SIDES[0];
+  return <div data-testid="share-sides">
+    <div role="tablist" aria-label="Creator Share sides" style={{ display: "flex", gap: 8, padding: 4, borderRadius: 14, background: T.surface, boxShadow: T.shadowCard }}>
+      {SHARE_SIDES.map((s) => {
+        const on = s.key === current.key;
+        return <button
+          key={s.key}
+          role="tab"
+          aria-selected={on}
+          data-share-side={s.key}
+          onClick={() => onPick && onPick(s.key)}
+          className="v2-tap"
+          style={{ flex: 1, border: "none", borderRadius: 11, padding: "10px 6px", cursor: "pointer", background: on ? T.accent : "transparent", color: on ? "#fff" : T.inkSoft, display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}
+        >
+          <span style={{ fontSize: 12.5, fontWeight: 800 }}>{s.label}</span>
+          <span style={{ fontSize: 11, fontWeight: 700, opacity: 0.85, fontVariantNumeric: "tabular-nums" }}>{shareSidePct(rates && rates[s.key])}</span>
+        </button>;
+      })}
+    </div>
+    <div style={{ fontSize: 11.5, fontWeight: 600, color: T.inkFaint, textAlign: "center", marginTop: 8, lineHeight: 1.4 }}>{current.hint}</div>
+  </div>;
+}
+
+// The one-time note, for accounts from before the split: their personal
+// side still carries the share they set for everyone. One tap sets it to 0%.
+function HoomanShareNotice({ ratePct, busy, onZero, onLater }) {
+  return <div data-testid="hooman-share-notice" role="note" style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, padding: "14px 16px", borderLeft: `4px solid ${T.accent}` }}>
+    <div style={{ fontSize: 13.5, fontWeight: 800, color: T.ink }}>Your personal side now has its own share</div>
+    <div style={{ fontSize: 12.5, fontWeight: 600, color: T.inkSoft, marginTop: 4, lineHeight: 1.45 }}>
+      Payments from friends still give back {shareSidePct(ratePct)}. Set it to 0% for payments from friends? Your shop keeps its own Creator Share.
+    </div>
+    <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+      <button
+        onClick={onZero}
+        disabled={busy}
+        className="v2-tap"
+        style={{ flex: 1, border: "none", borderRadius: 11, padding: "11px 0", fontSize: 13, fontWeight: 800, color: "#fff", background: T.gradButton, cursor: busy ? "default" : "pointer", opacity: busy ? 0.65 : 1 }}
+      >{busy ? "Saving…" : "Set personal to 0%"}</button>
+      <button
+        onClick={onLater}
+        disabled={busy}
+        className="v2-tap"
+        style={{ flex: "0 0 auto", border: `1px solid ${T.line}`, borderRadius: 11, padding: "11px 14px", fontSize: 13, fontWeight: 800, color: T.inkSoft, background: T.bg, cursor: "pointer" }}
+      >Keep it</button>
+    </div>
+  </div>;
+}
+
+
 // src/features/rent/rentLink.jsx
 //
 // ── RENT, CONNECTED (0232) ──────────────────────────────────────────────
@@ -60884,6 +61172,49 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
   const requestCloseEarn = useBackClose(showEarn, () => setShowEarn(false));
   const requestCloseReceive = useBackClose(showReceive, () => setShowReceive(false));
   const [myShareRate, setMyShareRate] = useState14(1);
+  // Update 84: Creator Share for each side. myShareRate above is the value
+  // being edited on the sheet; myShareRates holds what each side has saved
+  // (percent), and myShareSide which one the sheet is editing.
+  const [myShareRates, setMyShareRates] = useState14({ hooman: 1, creator: 1 });
+  const [myShareSide, setMyShareSide] = useState14("hooman");
+  // The one-time note: "Your personal side now has its own share".
+  const [hoomanShareNotice, setHoomanShareNotice] = useState14(false);
+  const [hoomanNoticeBusy, setHoomanNoticeBusy] = useState14(false);
+  const openMyShare = (side, ratePct) => {
+    const s2 = side === "creator" ? "creator" : "hooman";
+    setMyShareSide(s2);
+    setMyShareRate(Number.isFinite(Number(ratePct)) ? Number(ratePct) : myShareRates[s2]);
+    setShowMyShare(true);
+  };
+  const pickMyShareSide = (side) => {
+    if (side === myShareSide) return;
+    setMyShareSide(side);
+    setMyShareRate(myShareRates[side]);
+  };
+  const setPersonalShareZero = async () => {
+    const symbolId = currentSymbolId || myGloobalId;
+    if (!symbolId || hoomanNoticeBusy) return;
+    const ok = await requireBiometric({ pinReason: "Confirm it's you to change your Creator Share." });
+    if (!ok) return;
+    setHoomanNoticeBusy(true);
+    try {
+      const saved = await GloobalApi.setCreatorCashbackRate(symbolId, 0, "hooman");
+      const pct = Math.round(saved * 1e4) / 100;
+      setMyShareRates((r) => ({ ...r, hooman: pct }));
+      if (myShareSide === "hooman") setMyShareRate(pct);
+      setHoomanShareNotice(false);
+      showToast2("Hooman side set to 0.00%");
+    } catch (err) {
+      showToast2(err.message || "Couldn't save that just now");
+    } finally {
+      setHoomanNoticeBusy(false);
+    }
+  };
+  const keepPersonalShare = () => {
+    setHoomanShareNotice(false);
+    const symbolId = currentSymbolId || myGloobalId;
+    if (symbolId && GloobalApi.dismissHoomanShareNotice) GloobalApi.dismissHoomanShareNotice(symbolId).catch(() => {});
+  };
   useEffect12(() => {
     if (onMyShareRateChange) onMyShareRateChange(myShareRate);
   }, [myShareRate]);
@@ -60928,11 +61259,14 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
         // actually saved, which is what the UI then shows — a rate the
         // server clamped or rounded must not be displayed as the rate that
         // was asked for.
-        const saved = await GloobalApi.setCreatorCashbackRate(symbolId, myShareRate / 100);
+        const side = myShareSide;
+        const saved = await GloobalApi.setCreatorCashbackRate(symbolId, myShareRate / 100, side);
         const savedPercent = Math.round(saved * 1e4) / 100;
         setMyShareRate(savedPercent);
+        setMyShareRates((r) => ({ ...r, [side]: savedPercent }));
+        if (side === "hooman") setHoomanShareNotice(false);
         setShowMyShare(false);
-        showToast2(`My Share set to ${savedPercent.toFixed(2)}%`);
+        showToast2(`${shareSideLabel(side)} set to ${savedPercent.toFixed(2)}%`);
       } catch (err) {
         showToast2(err.message || "Couldn't save My Share just now");
       } finally {
@@ -61840,7 +62174,11 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       // Another shop (0210) keeps its own rate; the account's own shop's
       // rate is My Share's.
       const saved = await GloobalApi.setCreatorCashbackRate(activeShop || currentSymbolId || myGloobalId, pct / 100);
-      if (!activeShop) setMyShareRate(Math.round(saved * 1e4) / 100);
+      if (!activeShop) {
+        const pct2 = Math.round(saved * 1e4) / 100;
+        setMyShareRates((r) => ({ ...r, creator: pct2 }));
+        if (myShareSide === "creator") setMyShareRate(pct2);
+      }
       return true;
     } catch (e) {
       return false;
@@ -62057,7 +62395,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
   }, [deepLinkTarget]);
   useEffect12(() => {
     if (pendingOpenMyShare) {
-      setShowMyShare(true);
+      openMyShare("hooman");
       if (onConsumePendingMyShare) onConsumePendingMyShare();
     }
   }, [pendingOpenMyShare]);
@@ -62361,7 +62699,15 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
         if (cancelled || !profile) return;
         const rate = Number(profile.cashbackRate);
         if (!Number.isFinite(rate) || rate < 0) return;
-        setMyShareRate(Math.round(rate * 1e4) / 100);
+        // Update 84: both sides. An older server sends no hoomanShareRate;
+        // then the one rate is both sides' rate, as it always was.
+        const hRaw = Number(profile.hoomanShareRate);
+        const hooman = Number.isFinite(hRaw) && hRaw >= 0 ? hRaw : rate;
+        const rates = { hooman: Math.round(hooman * 1e4) / 100, creator: Math.round(rate * 1e4) / 100 };
+        setMyShareRates(rates);
+        setMyShareRate(rates.hooman);
+        setMyShareSide("hooman");
+        setHoomanShareNotice(Boolean(profile.hoomanShareNotice));
       } catch (e) {
         /* read-only; the sheet keeps whatever it had */
       }
@@ -64377,9 +64723,9 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       <button
         onClick={() => {
           requestCloseReceive();
-          setShowMyShare(true);
+          openMyShare("hooman");
         }}
-        aria-label={`My Share, currently ${myShareRateText(myShareRate)}%`}
+        aria-label={`My Share, currently ${myShareRateText(myShareRates.hooman)}%`}
         className="v2-tap"
         style={{ display: "flex", alignItems: "center", justifyContent: "center", border: "none", background: "none", padding: 0, cursor: "pointer", perspective: 200, flexShrink: 0 }}
       ><span
@@ -64411,8 +64757,8 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     }}
   ><span
     data-testid="receive-share-rate"
-    style={{ fontSize: myShareBadgeFontSize(`${myShareRateText(myShareRate)}%`), fontWeight: 800, color: "#fff", lineHeight: 1, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
-  >{`${myShareRateText(myShareRate)}%`}</span></span></span></button>
+    style={{ fontSize: myShareBadgeFontSize(`${myShareRateText(myShareRates.hooman)}%`), fontWeight: 800, color: "#fff", lineHeight: 1, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
+  >{`${myShareRateText(myShareRates.hooman)}%`}</span></span></span></button>
     }
   />{
     /* Recent — the last five payments actually received on this
@@ -64445,12 +64791,14 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     aria-label="Creator Share overview"
     className="v2-tap"
     style={{ width: 40, height: 40, borderRadius: "50%", border: "none", background: T.positive, boxShadow: "0 4px 12px rgba(5,150,105,0.35)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}
-  ><BarChart3 size={17} color="#fff" /></button></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "18px 18px 30px", display: "flex", flexDirection: "column", gap: 22 }}><div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, padding: "20px 18px 16px" }}>{
+  ><BarChart3 size={17} color="#fff" /></button></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "18px 18px 30px", display: "flex", flexDirection: "column", gap: 22 }}>{
+    /* Update 84: Creator Share for each side — two settings, one feature. */
+  }{hoomanShareNotice && <HoomanShareNotice ratePct={myShareRates.hooman} busy={hoomanNoticeBusy} onZero={setPersonalShareZero} onLater={keepPersonalShare} />}<ShareSideTabs side={myShareSide} rates={myShareRates} onPick={pickMyShareSide} /><div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, padding: "20px 18px 16px" }}>{
     /* The rate itself. It reads "2.00% of every payment you receive" —
        the old subtitle said "For every 100, it's 2.00", which named no
        currency and no direction, so it could be read as 2.00 of every
        100 GOING somewhere or COMING back. */
-  }<div style={{ display: "flex", alignItems: "baseline", justifyContent: "center", gap: 4 }}><span style={{ fontSize: 52, fontWeight: 800, color: T.accent, fontFamily: T.fontDisplay, letterSpacing: -2, lineHeight: 1 }}>{myShareRate.toFixed(2)}</span><span style={{ fontSize: 20, fontWeight: 800, color: T.accent }}>%</span></div><div style={{ textAlign: "center", fontSize: 12.5, fontWeight: 700, color: T.inkSoft, marginTop: 5 }}>of every payment you receive</div>{
+  }<div style={{ display: "flex", alignItems: "baseline", justifyContent: "center", gap: 4 }}><span style={{ fontSize: 52, fontWeight: 800, color: T.accent, fontFamily: T.fontDisplay, letterSpacing: -2, lineHeight: 1 }}>{myShareRate.toFixed(2)}</span><span style={{ fontSize: 20, fontWeight: 800, color: T.accent }}>%</span></div><div style={{ textAlign: "center", fontSize: 12.5, fontWeight: 700, color: T.inkSoft, marginTop: 5 }}>{myShareSide === "creator" ? "of every payment your shop receives" : "of every payment you receive personally"}</div>{
     /* Slider — fine control, 0.01 steps. */
   }<div style={{ marginTop: 18 }}><input
     type="range"
@@ -64459,7 +64807,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     step={0.01}
     value={myShareRate}
     onChange={(e) => setMyShareRate(Math.min(7, Math.max(0, parseFloat(e.target.value))))}
-    aria-label="My Share percentage"
+    aria-label={`${shareSideLabel(myShareSide)} Creator Share percentage`}
     style={{ width: "100%", accentColor: T.accent, cursor: "pointer" }}
   /><div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, fontWeight: 700, color: T.inkFaint, marginTop: -2 }}><span>0%</span><span>7%</span></div></div>{
     /* Presets — the reason the slider can stay this fine. Dragging a thumb
@@ -64785,7 +65133,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     }}
     onSaveShare={saveShareFromSetup}
     startStep={creatorSetupStart}
-    shareRate={myShareRate}
+    shareRate={myShareRates.creator}
     ccyCode={ccyCode}
     mobileNumber={mobileNumber}
     onToast={showToast2}
@@ -65928,11 +66276,11 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
        data rather than dressed up as a live figure. */
   }{showCreatorOverview && <CreatorShareOverviewScreen
     onBack={requestCloseCreatorOverview}
-    myRate={myShareRate}
+    myRate={myShareRates.creator}
     side={shareRole === "merchant" ? "creator" : "personal"}
     shopName={shareRole === "merchant" && creatorProfile ? creatorDisplayName(creatorProfile) : ""}
-    onChangeRate={() => { setShowCreatorOverview(false); setShowMyShare(true); }}
-    onPickRate={(rate) => { setShowCreatorOverview(false); setMyShareRate(rate); setShowMyShare(true); }}
+    onChangeRate={() => { setShowCreatorOverview(false); openMyShare("creator"); }}
+    onPickRate={(rate) => { setShowCreatorOverview(false); openMyShare("creator", rate); }}
     onOpenShop={async (shop) => {
       const found = await GloobalApi.resolveCreatorHandle((shop && shop.handle) || "");
       if (found) { setShowCreatorOverview(false); setOpenCreator(found); } else showToast2("Could not open that shop just now.");
@@ -70360,7 +70708,7 @@ function CoverageDashboard({ currency = "INR", signedIn = false, onOpenProjects,
     <CoverageCard style={{ padding: 14 }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}><b style={{ fontSize: 14, color: T.ink }}>Does the money add up?</b><CoveragePill tone={b.ok ? "ok" : "bad"}>{b.ok ? <><CovCheck size={11} strokeWidth={3.5} />Yes, exactly</> : `${money(Math.abs(b.difference))} ${b.difference < 0 ? "missing" : "extra"}`}</CoveragePill></div>
       <div style={{ display: "flex", gap: 14, marginTop: 12, alignItems: "flex-end" }}><div style={{ flex: 1 }}><div style={{ fontSize: 11.5, color: T.inkFaint, fontWeight: 600, marginBottom: 5 }}>Should be here</div><div style={{ height: 104, borderRadius: 12, background: "linear-gradient(#C4B5FD,#7C3AED)", display: "flex", flexDirection: "column", justifyContent: "flex-end", padding: 8, color: "#fff", fontWeight: 800, fontSize: 12.5 }}><span>{moneyFig(b.should)}</span><span style={{ fontSize: 10.5, fontWeight: 700, opacity: 0.9, marginTop: 2 }}>all money in, minus money out</span></div></div><div style={{ fontFamily: T.fontDisplay, fontWeight: 700, fontSize: 26, color: b.ok ? "#0F8A4F" : "#B42318", paddingBottom: 40 }}>{b.ok ? "=" : "≠"}</div><div style={{ flex: 1 }}><div style={{ fontSize: 11.5, color: T.inkFaint, fontWeight: 600, marginBottom: 5 }}>Is here</div><div style={{ height: Math.max(40, Math.min(104 * (b.should > 0 ? b.does / b.should : 1), 140)), borderRadius: 12, background: "#5B34E6", display: "flex", alignItems: "flex-end", padding: 8, color: "#fff", fontWeight: 800, fontSize: 12.5 }}>{moneyFig(b.does)}</div></div></div>
       {/* (30 Nov) Three short rows, not a paragraph: what "Is here" is made of. */}
-      <div data-testid="coverage-is-here" style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 5 }}>{[["People's accounts", b.parts.balances], ["Country pools · test money", b.parts.pools], ["Creator Share kept for people", b.parts.custody], ...(b.parts.feesHeld ? [["PayLater fees for the partner bank", b.parts.feesHeld]] : [])].map(([label, value]) => <div key={label} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, fontSize: 12, fontWeight: 600, color: T.inkSoft }}><span>{label}</span><b style={{ color: T.ink, fontWeight: 800, whiteSpace: "nowrap" }}>{money(value)}</b></div>)}</div>
+      <div data-testid="coverage-is-here" style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 5 }}>{[["People's accounts", b.parts.balances], ["Country pools · test money", b.parts.pools], ["Creator Share kept for people", b.parts.custody], ...(b.parts.feesHeld ? [["PayLater fees for the partner bank", b.parts.feesHeld]] : []), ...(b.parts.addedAssets ? [["Added to My Assets by people", b.parts.addedAssets]] : [])].map(([label, value]) => <div key={label} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, fontSize: 12, fontWeight: 600, color: T.inkSoft }}><span>{label}</span><b style={{ color: T.ink, fontWeight: 800, whiteSpace: "nowrap" }}>{money(value)}</b></div>)}</div>
       <div style={{ fontSize: 11, color: T.inkFaint, fontWeight: 600, marginTop: 8, lineHeight: 1.45 }}>{`Checked daily · last ${coverageClock(b.checkedAt).slice(0, 5)} · ${b.currencies} currenc${b.currencies === 1 ? "y" : "ies"}${b.unconvertible.length ? ` · could not convert ${b.unconvertible.join(", ")}` : ""}${b.unopened ? ` · ${b.unopened} corridor${b.unopened === 1 ? "" : "s"} never opened, not counted` : ""}${b.legacy ? ` · ${money(Math.abs(b.legacy))} set aside on ${new Date(b.legacySince).toLocaleDateString([], { day: "numeric", month: "short" })}` : ""}`}</div>
       {books.length ? <div style={{ display: "flex", gap: 4, marginTop: 10 }}>{books.slice().reverse().map((d) => <div key={d.day} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}><span style={{ width: 24, height: 24, borderRadius: "50%", display: "grid", placeItems: "center", background: d.ok ? "#E5F4EC" : "#FDE8E8" }}>{d.ok ? <CovCheck size={12} color="#0F8A4F" strokeWidth={3.5} /> : <CovMinus size={12} color="#B42318" strokeWidth={3.5} />}</span><span style={{ fontSize: 10, color: T.inkFaint, fontWeight: 700 }}>{new Date(`${d.day}T12:00:00Z`).toLocaleDateString([], { weekday: "short" })}</span></div>)}</div> : null}
     </CoverageCard>
@@ -75404,6 +75752,8 @@ function coinPartyName(type, reason) {
   // GLOOBAL User" — on a payment of the person's OWN Essentials, drawn the
   // moment they paid, which read as money from a stranger.
   if (type === "disbursement") return GLOOBAL_PAYOUT_NAMES[reason] || "GLOOBAL";
+  // Add to Assets moves the person's own money in and out of My Assets.
+  if (type === "assets_add" || type === "assets_takeout") return "My Assets";
   return "GLOOBAL User";
 }
 var GLOOBAL_PAYOUT_NAMES = { essentials: "My Essentials", referral_reward: "Referral reward", seed_interest: "GLOOBAL interest" };
@@ -76380,7 +76730,10 @@ function GloobalId() {
         // of an earlier lookup of the same person; the card says so.
         savedAt: user.savedAt || 0,
         // As a percent, the unit the rest of the app carries it in.
-        shareRate: (Number(user.cashbackRate) || 0) * 100
+        // Update 84: this is the HOOMAN side's rate (the lookup pays the
+        // person); the shop's own rate rides alongside for a shop QR.
+        shareRate: (Number(user.cashbackRate) || 0) * 100,
+        creatorShareRate: (Number(user.creatorShareRate ?? user.cashbackRate) || 0) * 100
       }
     };
   };
@@ -76409,7 +76762,11 @@ function GloobalId() {
       creatorHandle: (payee.creator && payee.creator.handle) || null,
       mobileNumber: payee.mobileNumber,
       currency: COUNTRY_CURRENCY[payeeCountry.iso] || "USD",
-      shareRate: payee.shareRate,
+      // Update 84: the rate of the side being paid — the shop's when this is
+      // a shop, the person's otherwise.
+      shareRate: payee.creator && payee.creator.handle
+        ? (Number.isFinite(Number(payee.creator.cashbackRate)) ? Number(payee.creator.cashbackRate) * 100 : (Number(payee.creatorShareRate ?? payee.shareRate) || 0))
+        : payee.shareRate,
       registered: true,
       // A complaint's "Send back": the amount is already decided, and the
       // case it closes rides along to the server.
@@ -76944,6 +77301,11 @@ function GloobalId() {
       creatorHandle: creator.handle || null,
       mobileNumber: "",
       currency: COUNTRY_CURRENCY[creatorCountry.iso] || "USD",
+      // Update 84: paid at the shop, so the creator side's Creator Share
+      // (the server's cashbackRate on a creator page; a Bazaar row's sharePct).
+      shareRate: Number.isFinite(Number(creator.cashbackRate)) && creator.cashbackRate !== null
+        ? Number(creator.cashbackRate) * 100
+        : (Number(creator.sharePct) || 0),
       registered: true,
       prefillAmount: Number(amount) > 0 ? String(Number(amount).toFixed(2)) : "",
       basketLines: Array.isArray(lines) && lines.length && Number(amount) > 0
