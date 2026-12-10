@@ -30,5 +30,8 @@ test("the feed row makes room for big numbers instead of pushing Save off", () =
 test("the feed's like / comment / repost / share / views / save row is one rounded box", () => {
   const line = src.split("\n").find((l) => l.includes('data-testid="social-actions"'));
   assert.match(line, /borderRadius: 22, background: HT\.cardBg \|\| T\.surface, border: `1px solid \$\{T\.line\}`/);
-  assert.match(src, /const ic = long \? 22 : 24;/);
+  // 11 Dec: a step smaller, with each count's box trimmed so it centres on its icon.
+  assert.match(src, /const ic = long \? 19 : 21;/);
+  assert.match(src, /const digits = \{ textBoxTrim: "trim-both", textBoxEdge: "cap alphabetic" \};/);
+  assert.match(src, /<span style=\{digits\}>\{socialCount\(post\.views \|\| 0\)\}<\/span>/);
 });

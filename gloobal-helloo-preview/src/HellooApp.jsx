@@ -81502,6 +81502,95 @@ function HellooSideRail({ active, onChange, badges = {}, onBazaar, onScan, socia
   return <>{fold && unfolded ? <div onClick={() => setUnfolded(false)} style={{ position: "absolute", inset: 0, zIndex: 29, background: "rgba(15,12,35,0.25)" }} /> : null}<nav aria-label="Main" data-testid="helloo-rail" data-side={side} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ position: "absolute", ...pos, bottom: "calc(18px + env(safe-area-inset-bottom, 0px))", zIndex: 30, display: "flex", flexDirection: "column", alignItems: "center", gap: 9, transform: dx ? `translateX(${dx}px)` : "none", transition: dx ? "none" : "transform 0.22s ease", touchAction: "pan-y", userSelect: "none" }}>{onScan ? <button onClick={guard(onScan)} data-testid="helloo-rail-scan" aria-label="Scan a GLOOBAL QR" title="Scan" className="v2-tap" style={round(44, false)}><HlScan size={19} color={T.inkSoft} /></button> : null}{tab("calls", "Calls", HlPhone)}{tab("chats", "Messages", HlChat)}{social ? tab("social", "GLOOBAL Social", HlSocial) : null}{social ? tab("earn", "Ads & Earn", HlEarn) : null}{onBazaar ? <button onClick={guard(onBazaar)} data-testid="helloo-bazaar-button" aria-label="GLOOBAL बाज़ार: find a shop" title="GLOOBAL बाज़ार" className="v2-tap" style={round(44, false)}><HlStore size={19} color={T.inkSoft} /></button> : null}<button onClick={guard(onPlus)} data-testid="helloo-new-chat" aria-label={plusLabel} title={plusLabel} className="v2-tap" style={round(44, false)}><HlPlus size={21} strokeWidth={2.4} color={T.inkSoft} /></button></nav></>;
 }
 
+// Swipe sideways between the main tabs: Calls <-> Messages <-> Social.
+// Never takes a swipe that already means something:
+//   - one starting within 24px of either edge (Android's back gesture);
+//   - one on something that scrolls sideways itself (story rows, a post's
+//     photos), a slider, or a box you type in;
+//   - one inside a sheet or pop-up, or anything marked data-no-tab-swipe;
+//   - a mostly up-and-down move, which stays a normal scroll (pan-y).
+var HELLOO_SWIPE_TABS = ["calls", "chats", "social"];
+function hellooSwipeBlocked(target, x, width) {
+  if (x < 24 || x > width - 24) return true;
+  // While typing, a sideways move is moving the cursor, never the screen.
+  const ae = document.activeElement;
+  if (ae && (ae.tagName === "TEXTAREA" || ae.isContentEditable || (ae.tagName === "INPUT" && !/^(checkbox|radio|button|range|submit|file)$/i.test(ae.type || "")))) return true;
+  for (let el = target; el && el !== document.body; el = el.parentElement) {
+    if (el.matches && el.matches("input,textarea,select,[contenteditable=true],[data-no-tab-swipe],[role=dialog],[aria-modal=true],[role=slider]")) return true;
+    if (el.tagName === "LABEL" && el.querySelector("input,textarea")) return true;
+    const cs = getComputedStyle(el);
+    if (/(auto|scroll)/.test(cs.overflowX) && el.scrollWidth > el.clientWidth + 2) return true;
+  }
+  return false;
+}
+function useHellooTabSwipe(active, onChange, order = HELLOO_SWIPE_TABS) {
+  // Touch events, not pointer events: each screen scrolls up and down on its
+  // own, and the phone cancels pointer events the moment a finger moves. Touch
+  // events keep coming, and a sideways move on something that does not
+  // scroll sideways scrolls nothing, so this is the only thing that acts.
+  const [dx, setDx] = useStateH1(0);
+  const g = useRefH1(null);
+  const at = order.indexOf(active);
+  const point = (e) => (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || null;
+  const onTouchStart = (e) => {
+    const p = point(e);
+    if (at < 0 || !p || (e.touches && e.touches.length > 1)) { g.current = null; return; }
+    const width = e.currentTarget.clientWidth || window.innerWidth;
+    g.current = hellooSwipeBlocked(e.target, p.clientX, width) ? null : { x: p.clientX, y: p.clientY, t: Date.now(), width, on: false, lastX: p.clientX };
+  };
+  const onTouchMove = (e) => {
+    const s = g.current; const p = point(e); if (!s || !p) return;
+    if (e.touches && e.touches.length > 1) { g.current = null; setDx(0); return; }
+    const mx = p.clientX - s.x, my = p.clientY - s.y;
+    s.lastX = p.clientX;
+    if (!s.on) {
+      if (Math.abs(my) > 12 && Math.abs(my) > Math.abs(mx)) { g.current = null; return; }
+      if (Math.abs(mx) < 14) return;
+      s.on = true;
+    }
+    const edge = (mx > 0 && at === 0) || (mx < 0 && at === order.length - 1);
+    setDx(edge ? mx * 0.15 : mx * 0.6);
+  };
+  const onTouchEnd = (e) => {
+    const s = g.current; g.current = null;
+    setDx(0);
+    if (!s || !s.on || e.type === "touchcancel") return;
+    const p = point(e); const mx = (p ? p.clientX : s.lastX) - s.x;
+    const fast = Math.abs(mx) / Math.max(1, Date.now() - s.t) > 0.5;
+    if (Math.abs(mx) > s.width * 0.22 || (fast && Math.abs(mx) > 40)) {
+      const next = order[at + (mx < 0 ? 1 : -1)];
+      if (next && onChange) onChange(next);
+    }
+  };
+  return { dx, props: { onTouchStart, onTouchMove, onTouchEnd, onTouchCancel: onTouchEnd } };
+}
+
+function HellooBottomBar({ active, onChange, badges = {}, onBazaar, onPlus, plusLabel = "New chat or call", social = true }) {
+  // Hidden while the phone's keyboard is ON SCREEN, so it never rides on top
+  // of it. Judged by the visible area shrinking, not by a box being selected:
+  // closing the keyboard with Android's Back button leaves the box selected.
+  const [typingNow, setTypingNow] = useStateH1(false);
+  useEffectH1(() => {
+    const vv = typeof window !== "undefined" ? window.visualViewport : null;
+    const editing = () => { const el = document.activeElement; return Boolean(el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !/^(checkbox|radio|button|range|submit|file)$/i.test(el.type || "")) || el.isContentEditable)); };
+    const check = () => {
+      if (vv) setTypingNow(window.innerHeight - vv.height > 150);
+      else setTypingNow(editing());
+    };
+    const later = () => setTimeout(check, 0);
+    if (vv) vv.addEventListener("resize", check);
+    window.addEventListener("resize", check);
+    document.addEventListener("focusin", later); document.addEventListener("focusout", later);
+    return () => { if (vv) vv.removeEventListener("resize", check); window.removeEventListener("resize", check); document.removeEventListener("focusin", later); document.removeEventListener("focusout", later); };
+  }, []);
+  if (typingNow) return null;
+  const items = [["calls", "Calls", HlPhone], ["chats", "Messages", HlChat], ...(social ? [["social", "GLOOBAL Social", HlSocial]] : []), ["bazaar", "GLOOBAL बाज़ार", HlStore]];
+  return <nav aria-label="Main" data-testid="helloo-bottom-bar" style={{ position: "relative", flexShrink: 0, zIndex: 30, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4, padding: "8px 14px calc(10px + env(safe-area-inset-bottom, 0px))", background: HT.screenBg || T.bg }}>{items.map(([key, label, Icon]) => {
+    const on = active === key; const n = badges[key] || 0; const dot = badges[key + "Dot"];
+    return <button key={key} onClick={() => (key === "bazaar" ? onBazaar && onBazaar() : onChange && onChange(key))} aria-current={on ? "page" : undefined} aria-label={label} title={label} className="v2-tap" style={{ position: "relative", flex: 1, maxWidth: 56, height: 38, borderRadius: 19, border: "none", background: on ? T.accentSoft : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, transition: "background 0.2s" }}><Icon size={19} strokeWidth={on ? 2.3 : 1.9} color={on ? T.accent : T.inkSoft} />{n > 0 ? <span style={{ position: "absolute", top: 1, right: "calc(50% - 20px)", minWidth: 17, height: 17, borderRadius: 9, background: T.negative, color: "#fff", fontSize: 10.5, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 5px", border: `2px solid ${HT.screenBg || T.bg}` }}>{n}</span> : dot ? <span style={{ position: "absolute", top: 6, right: "calc(50% - 15px)", width: 9, height: 9, borderRadius: "50%", background: T.negative, border: `2px solid ${HT.screenBg || T.bg}` }} /> : null}</button>;
+  })}<button onClick={onPlus} data-testid="helloo-new-chat" aria-label={plusLabel} title={plusLabel} className="v2-tap" style={{ width: 54, height: 54, flexShrink: 0, borderRadius: "50%", border: "none", background: T.gradButton, boxShadow: HT.buttonGlow || "0 8px 20px rgba(76,29,149,0.3)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 }}><HlPlus size={25} strokeWidth={2.4} color={HT.onAccent || "#fff"} /></button></nav>;
+}
+
 function HellooTabBar({ active, onChange, badges = {} }) {
   const at = HELLOO_SIDES.findIndex((s) => s.key === active);
   const idx = at < 0 ? 0 : at;
@@ -82078,7 +82167,7 @@ function HellooChatsScreen({ onBazaar, paidCards = [], me, chats, onOpen, onStar
   // always comes up empty reads as a part of the app that does not work.
   const filters = [["all", "All", 0], ["unread", "Unread", chats.filter((c) => c.unread).length], chats.some((c) => c.person.group) && ["groups", "Groups", 0], chats.some((c) => c.person.handle) && ["shops", "Shops", 0]].filter(Boolean);
   const shown = chats.filter((c) => filter === "all" || (filter === "unread" && c.unread) || (filter === "groups" && c.person.group) || (filter === "shops" && c.person.handle));
-  return <HellooScreen><HellooTop big title={<span style={{ fontSize: 26 }}><HellooWordmark /></span>} right={<><button onClick={onMe} aria-label="Me: profile, price and settings" className="v2-tap" style={{ border: "none", background: "none", padding: 0, cursor: "pointer", borderRadius: "50%", display: "inline-flex" }}><HellooMeAvatar me={me} size={40} /></button></>} /><div style={{ padding: "0 16px 10px", flexShrink: 0 }}><label style={{ display: "flex", alignItems: "center", gap: 8, background: T.surface, border: `1px solid ${T.line}`, borderRadius: 999, padding: "10px 14px" }}><HlSearch size={17} color={T.inkFaint} /><input value={query} onFocus={() => setPeek(true)} onChange={(e) => onSearch && onSearch(e.target.value)} data-testid="helloo-find" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} placeholder={waiting && !peek ? `${waiting} waiting · tap to see` : "Type a name to open a chat"} style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "none", fontSize: 14, color: T.ink, fontFamily: T.fontBody }} />{peek ? <button onClick={() => { setPeek(false); if (onSearch) onSearch(""); }} aria-label="Close" data-testid="helloo-peek-close" className="v2-tap" style={{ border: "none", background: "none", padding: 0, cursor: "pointer", display: "flex" }}><HlX size={17} color={T.inkFaint} /></button> : null}</label>{/* The filters sort what a search found. With nothing typed there is
+  return <HellooScreen><HellooTop big title={<span style={{ fontSize: 26 }}><HellooWordmark /></span>} right={<>{onScan ? <button onClick={onScan} aria-label="Scan a GLOOBAL QR" data-testid="helloo-top-scan" className="v2-tap" style={{ width: 40, height: 40, borderRadius: "50%", border: `1px solid ${T.line}`, background: T.surface, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 }}><HlScan size={19} color={T.inkSoft} /></button> : null}<button onClick={onMe} aria-label="Me: profile, price and settings" className="v2-tap" style={{ border: "none", background: "none", padding: 0, cursor: "pointer", borderRadius: "50%", display: "inline-flex" }}><HellooMeAvatar me={me} size={40} /></button></>} /><div style={{ padding: "0 16px 10px", flexShrink: 0 }}><label style={{ display: "flex", alignItems: "center", gap: 8, background: T.surface, border: `1px solid ${T.line}`, borderRadius: 999, padding: "10px 14px" }}><HlSearch size={17} color={T.inkFaint} /><input value={query} onFocus={() => setPeek(true)} onChange={(e) => onSearch && onSearch(e.target.value)} data-testid="helloo-find" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} placeholder={waiting && !peek ? `${waiting} waiting · tap to see` : "Type a name to open a chat"} style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "none", fontSize: 14, color: T.ink, fontFamily: T.fontBody }} />{peek ? <button onClick={() => { setPeek(false); if (onSearch) onSearch(""); }} aria-label="Close" data-testid="helloo-peek-close" className="v2-tap" style={{ border: "none", background: "none", padding: 0, cursor: "pointer", display: "flex" }}><HlX size={17} color={T.inkFaint} /></button> : null}</label>{/* The filters sort what a search found. With nothing typed there is
             nothing to sort — and "Unread" on its own would be the list. */
           query.trim() && shown.length > 1 ? <div style={{ display: "flex", gap: 8, marginTop: 10, overflowX: "auto", scrollbarWidth: "none" }}>{filters.map(([k, l, n]) => <HellooChip key={k} on={filter === k} count={n} onClick={() => onFilter && onFilter(k)}>{l}</HellooChip>)}</div> : null}</div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0 16px 290px" }}>{banner}{peeking ? <div data-testid="helloo-peek"><div style={{ display: "flex", justifyContent: "space-between", margin: "2px 4px 7px", fontSize: 10.5, fontWeight: 800, letterSpacing: 0.9, textTransform: "uppercase", color: T.inkSoft }}><span>Unread</span><span>{unreadChats.length}</span></div>{unreadChats.length ? <HellooCard>{unreadChats.map((c, i) => <HellooChatRow key={c.id} chat={c} onOpen={onOpen} first={i === 0} onHold={onHold} />)}</HellooCard> : <HellooCard style={{ padding: "14px 16px", fontSize: 13, color: T.inkSoft, textAlign: "center" }}>No unread messages</HellooCard>}<div style={{ display: "flex", justifyContent: "space-between", margin: "16px 4px 7px", fontSize: 10.5, fontWeight: 800, letterSpacing: 0.9, textTransform: "uppercase", color: T.inkSoft }}><span>Requests</span><span>{requests.length}</span></div>{requests.length ? <HellooCard>{requests.map((q, i) => <button key={q.id} onClick={onRequests} data-testid="helloo-peek-request" className="v2-tap" style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", border: "none", borderTop: i ? `1px solid ${T.line}` : "none", background: "none", cursor: "pointer", textAlign: "left", fontFamily: T.fontBody }}><HellooAvatar person={q.person} size={42} /><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "100%" }}><span style={{ minWidth: 0, fontSize: 14.5, fontWeight: 800, color: T.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{q.person.handle || q.person.name}</span>{q.person && !q.person.group ? <HellooBadge tier={q.person.badge || 1} size={12.5} /> : null}</span><span style={{ display: "block", fontSize: 12.5, color: T.inkSoft, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{q.text || "wants to reach you"}</span></span><span style={{ fontSize: 12, fontWeight: 800, color: T.accent, background: T.accentSoft, borderRadius: 999, padding: "6px 11px", flexShrink: 0 }}>Answer</span></button>)}</HellooCard> : <HellooCard style={{ padding: "14px 16px", fontSize: 13, color: T.inkSoft, textAlign: "center" }}>No requests</HellooCard>}</div> : <><HellooRequestsRow requests={requests} onOpen={onRequests} />{/* Nothing typed: the paid business messages, then the count. */
         !query.trim() && paidCards.length ? <div data-testid="helloo-paid-cards"><div style={{ display: "flex", justifyContent: "space-between", margin: "2px 4px 7px", fontSize: 10.5, fontWeight: 800, letterSpacing: 0.9, textTransform: "uppercase", color: T.inkSoft }}><span>Paid to reach you</span><span>{paidCards.length}</span></div>{paidCards.map((c) => <HellooPaidCard key={c.id} chat={c} onOpen={onOpen} />)}</div> : null}{shown.length === 0 ? empty : <HellooCard>{shown.map((c, i) => <HellooChatRow key={c.id} chat={c} onOpen={onOpen} first={i === 0} onHold={onHold} />)}</HellooCard>}</>}<div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, marginTop: 14, fontSize: 11.5, fontWeight: 700, color: HT.free }}><HlLock size={13} />Private to you and the people you talk to</div></div></HellooScreen>;
@@ -84171,16 +84260,19 @@ function SocialPostCard({ post, photos, act, muted, onMuted }) {
       // (10 Dec) The row now sits in its own rounded box, a little narrower,
       // so it turns compact a little sooner.
       const long = [post.likes, post.comments, post.mine ? 0 : post.reposts, post.views].reduce((t, v) => t + (v ? socialCount(v).length : 0), 0) > 9;
-      const ic = long ? 22 : 24;
-      const cell = { height: 34, minWidth: 24, border: "none", background: "none", padding: 0, margin: 0, display: "inline-flex", alignItems: "center", gap: long ? 3 : 5, fontSize: long ? 12 : 13, fontWeight: 800, lineHeight: 1, fontFamily: T.fontBody, fontVariantNumeric: "tabular-nums", color: T.ink, flexShrink: 0 };
-      const n = (v) => (v ? <span>{socialCount(v)}</span> : null);
+      const ic = long ? 19 : 21;
+      const cell = { height: 34, minWidth: 24, border: "none", background: "none", padding: 0, margin: 0, display: "inline-flex", alignItems: "center", gap: long ? 3 : 4, fontSize: long ? 12 : 12.5, fontWeight: 800, lineHeight: 1, fontFamily: T.fontBody, fontVariantNumeric: "tabular-nums", color: T.ink, flexShrink: 0 };
+      // Each count's box trimmed to its digits' height, so it centres on the
+      // icon exactly (before, the font's extra space below set it ~1.5px high).
+      const digits = { textBoxTrim: "trim-both", textBoxEdge: "cap alphabetic" };
+      const n = (v) => (v ? <span style={digits}>{socialCount(v)}</span> : null);
       return <div data-testid="social-actions" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: long ? 5 : "clamp(4px, calc((100vw - 320px) / 6.5), 12px)", rowGap: 0, margin: "10px 12px 4px", padding: "4px 14px", borderRadius: 22, background: HT.cardBg || T.surface, border: `1px solid ${T.line}`, boxShadow: "0 2px 10px rgba(23,19,43,0.06)" }}>
         <button onClick={() => act.like(post, !post.liked)} data-testid="social-like" aria-label={post.liked ? "Unlike" : "Like"} aria-pressed={post.liked} className="v2-tap" style={Object.assign({}, cell, { cursor: "pointer" })}><SxHeart size={ic} strokeWidth={1.9} color={post.liked ? "#E11D48" : T.ink} fill={post.liked ? "#E11D48" : "none"} />{n(post.likes)}</button>
         <button onClick={() => act.comments(post)} aria-label="Comments" className="v2-tap" style={Object.assign({}, cell, { cursor: "pointer" })}><SxComment size={ic} strokeWidth={1.9} color={T.ink} />{n(post.comments)}</button>
         {!post.mine ? <button onClick={() => act.repost(post, !post.reposted)} data-testid="social-repost" aria-label={post.reposted ? "Take back your repost" : "Repost to your followers"} aria-pressed={Boolean(post.reposted)} className="v2-tap" style={Object.assign({}, cell, { cursor: "pointer", color: post.reposted ? "#16A34A" : T.ink })}><SxRepost size={ic} strokeWidth={post.reposted ? 2.4 : 1.9} color={post.reposted ? "#16A34A" : T.ink} />{n(post.reposts)}</button> : null}
         <button onClick={() => act.share(post)} aria-label="Share" className="v2-tap" style={Object.assign({}, cell, { cursor: "pointer" })}><HlSend size={ic} strokeWidth={1.9} color={T.ink} /></button>
         <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", columnGap: long ? 5 : "clamp(4px, calc((100vw - 300px) / 6.5), 14px)" }}>
-        <span data-testid="social-views" title="Different people who saw this" aria-label={`${post.views || 0} ${(post.views || 0) === 1 ? "person" : "people"} saw this`} style={Object.assign({}, cell, { color: T.inkSoft })}><SxViews size={ic} strokeWidth={1.9} color={T.inkSoft} /><span>{socialCount(post.views || 0)}</span></span>
+        <span data-testid="social-views" title="Different people who saw this" aria-label={`${post.views || 0} ${(post.views || 0) === 1 ? "person" : "people"} saw this`} style={Object.assign({}, cell, { color: T.inkSoft })}><SxViews size={ic} strokeWidth={1.9} color={T.inkSoft} /><span style={digits}>{socialCount(post.views || 0)}</span></span>
         <button onClick={() => act.save(post, !post.saved)} data-testid="social-save" aria-label={post.saved ? "Remove from saved" : "Save"} aria-pressed={Boolean(post.saved)} className="v2-tap" style={Object.assign({}, cell, { cursor: "pointer" })}><SxSave size={ic} strokeWidth={1.9} color={T.ink} fill={post.saved ? T.ink : "none"} /></button>
         </span>
       </div>;
@@ -88180,6 +88272,8 @@ function HellooRoot() {
   const scanFileRef = useRefH9(null);
   // For you or Explore: Explore shows only its reels button, not the side menu.
   const [socialView, setSocialView] = useStateH9("feed");
+  // On Explore, Social's own swipe (back to For you) is the only one.
+  const tabSwipe = useHellooTabSwipe(tab === "social" && socialView === "explore" ? "explore" : tab, (t) => { setTab(t); setSheet(null); });
   // The person behind a call in Recents, on the same card Contacts opens.
   const [callCard, setCallCard] = useStateH9(null);
   const [mediaUrls, setMediaUrls] = useStateH9({}); // messageId -> object URL
@@ -90316,7 +90410,7 @@ function HellooRoot() {
   }
 
   // ── Tabs ─────────────────────────────────────────────────────────────
-  return shell(<div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}><div style={{ flex: 1, minHeight: 0, position: "relative" }}>
+  return shell(<div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}><div data-testid="helloo-tab-swipe" onTouchStart={tabSwipe.props.onTouchStart} onTouchMove={tabSwipe.props.onTouchMove} onTouchEnd={tabSwipe.props.onTouchEnd} onTouchCancel={tabSwipe.props.onTouchCancel} style={{ flex: 1, minHeight: 0, position: "relative", transform: tabSwipe.dx ? `translateX(${tabSwipe.dx}px)` : "none", transition: tabSwipe.dx ? "none" : "transform 0.2s ease" }}>
     {tab === "chats" && <HellooChatsScreen unreadChats={rows.filter((c) => c.unread > 0 && !c.private)} onBazaar={() => setScreen("bazaar")} paidCards={paidCards} me={me} chats={shownRows} query={query} onSearch={setQuery} filter={filter} onFilter={setFilter} onOpen={(c) => openChat(c.id)} onHold={(c) => setHeldChat(c)} onStart={() => setSheet("start")} onScan={() => setScreen("scan")} onMore={() => setSheet("more")} onMe={openMeOrFaces} onContacts={() => { setContactQuery(""); refreshContacts(); setScreen("contacts"); }} onAdd={() => setSheet("add")} banner={<>{groupInvites.length ? <div data-testid="helloo-group-invites">{groupInvites.map((inv) => <HellooGroupInviteCard key={inv.chatId} invite={inv} busy={inviteBusy === inv.chatId} onJoin={() => joinGroup(inv)} onDecline={() => declineGroup(inv)} />)}</div> : null}{faceBanner}{banner}</>} empty={empty} requests={asks.map((a) => ({ id: a.id, person: hellooPersonFrom(a.person, photos), text: a.text }))} onRequests={() => { refreshAsks(); setScreen("requests"); }} />}
     {heldChat && <HellooChatActions chat={heldChat} onClose={() => setHeldChat(null)} items={[
       hellooIsBusiness(heldChat.person)
@@ -90363,7 +90457,7 @@ function HellooRoot() {
       return <HellooContactCard p={p} onClose={() => { setSheet(null); setCallCard(null); }} onMessage={(x) => openChatWith(x.accountId, false, true)} onCall={(x) => startCall(x, false)} onVideo={(x) => startCall(x, true)} onShop={(x) => { Promise.resolve(openChatWith(x.accountId)).then(() => openMenu(x)).catch(() => {}); }} shops={(personShops[p.accountId] || []).map((c) => Object.assign({}, hellooPersonFrom(c, photos), { handle: c.handle }))} onOpenShop={(sp) => openChatWith(sp.accountId, true)} onOpen={(x) => openChatWith(x.accountId, true, true)} onSaveName={saveContactName} onSaveToggle={(x) => saveContact(x, !x.saved)} onRemove={known ? (x) => { const name = x.handle || (x.name || "").split(" ")[0]; hellooApi.hideContact(x.accountId, true).then(() => { refreshContacts(); setToast(`${name} is out of your contacts · back if you pay or chat again`); }).catch((err) => setToast(err.message || "Couldn't remove them.")); } : undefined} />;
     })() : null}
     {sheet === "start" && <HellooStartSheet suggested={contacts.slice(0, 8)} onPick={contactPick} onNewGroup={() => startGroup("group")} onNewAnnounce={() => startGroup("announce")} onPad={() => { setDial({ value: "", status: "", match: null }); setSheet("dial"); }} onScan={() => { setSheet(null); setScreen("scan"); }} onContacts={() => { setSheet(null); setContactQuery(""); refreshContacts(); setScreen("contacts"); }} onClose={() => setSheet(null)} />}
-  {tab === "social" && socialView === "explore" ? null : <HellooSideRail social fold={tab === "social" || tab === "earn"} active={tab} onChange={(t) => { setTab(t); setSheet(null); }} badges={{ chats: unread, calls: missedCount }} onBazaar={() => setScreen("bazaar")} onScan={() => setScreen("scan")} plusLabel={tab === "social" ? "New post" : tab === "calls" ? "Dial a GLOOBAL ID" : "New chat or call"} onPlus={tab === "social" ? () => setSocialCompose((n) => n + 1) : tab === "calls" ? () => { setDial({ value: "", status: "", match: null }); setSheet("dial"); } : () => setSheet("start")} />}</div></div>);
+  </div>{tab === "social" && socialView === "explore" ? null : <HellooBottomBar social active={tab === "earn" ? "bazaar" : tab} onChange={(t) => { setTab(t); setSheet(null); }} badges={{ chats: unread, calls: missedCount }} onBazaar={() => setScreen("bazaar")} onScan={() => setScreen("scan")} plusLabel={tab === "social" ? "New post" : tab === "calls" ? "Dial a GLOOBAL ID" : "New chat or call"} onPlus={tab === "social" ? () => setSocialCompose((n) => n + 1) : tab === "calls" ? () => { setDial({ value: "", status: "", match: null }); setSheet("dial"); } : () => setSheet("start")} />}</div>);
 }
 
 export { HellooRoot as default };

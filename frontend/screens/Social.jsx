@@ -498,16 +498,19 @@ function SocialPostCard({ post, photos, act, muted, onMuted }) {
       // (10 Dec) The row now sits in its own rounded box, a little narrower,
       // so it turns compact a little sooner.
       const long = [post.likes, post.comments, post.mine ? 0 : post.reposts, post.views].reduce((t, v) => t + (v ? socialCount(v).length : 0), 0) > 9;
-      const ic = long ? 22 : 24;
-      const cell = { height: 34, minWidth: 24, border: "none", background: "none", padding: 0, margin: 0, display: "inline-flex", alignItems: "center", gap: long ? 3 : 5, fontSize: long ? 12 : 13, fontWeight: 800, lineHeight: 1, fontFamily: T.fontBody, fontVariantNumeric: "tabular-nums", color: T.ink, flexShrink: 0 };
-      const n = (v) => (v ? <span>{socialCount(v)}</span> : null);
+      const ic = long ? 19 : 21;
+      const cell = { height: 34, minWidth: 24, border: "none", background: "none", padding: 0, margin: 0, display: "inline-flex", alignItems: "center", gap: long ? 3 : 4, fontSize: long ? 12 : 12.5, fontWeight: 800, lineHeight: 1, fontFamily: T.fontBody, fontVariantNumeric: "tabular-nums", color: T.ink, flexShrink: 0 };
+      // Each count's box trimmed to its digits' height, so it centres on the
+      // icon exactly (before, the font's extra space below set it ~1.5px high).
+      const digits = { textBoxTrim: "trim-both", textBoxEdge: "cap alphabetic" };
+      const n = (v) => (v ? <span style={digits}>{socialCount(v)}</span> : null);
       return <div data-testid="social-actions" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: long ? 5 : "clamp(4px, calc((100vw - 320px) / 6.5), 12px)", rowGap: 0, margin: "10px 12px 4px", padding: "4px 14px", borderRadius: 22, background: HT.cardBg || T.surface, border: `1px solid ${T.line}`, boxShadow: "0 2px 10px rgba(23,19,43,0.06)" }}>
         <button onClick={() => act.like(post, !post.liked)} data-testid="social-like" aria-label={post.liked ? "Unlike" : "Like"} aria-pressed={post.liked} className="v2-tap" style={Object.assign({}, cell, { cursor: "pointer" })}><SxHeart size={ic} strokeWidth={1.9} color={post.liked ? "#E11D48" : T.ink} fill={post.liked ? "#E11D48" : "none"} />{n(post.likes)}</button>
         <button onClick={() => act.comments(post)} aria-label="Comments" className="v2-tap" style={Object.assign({}, cell, { cursor: "pointer" })}><SxComment size={ic} strokeWidth={1.9} color={T.ink} />{n(post.comments)}</button>
         {!post.mine ? <button onClick={() => act.repost(post, !post.reposted)} data-testid="social-repost" aria-label={post.reposted ? "Take back your repost" : "Repost to your followers"} aria-pressed={Boolean(post.reposted)} className="v2-tap" style={Object.assign({}, cell, { cursor: "pointer", color: post.reposted ? "#16A34A" : T.ink })}><SxRepost size={ic} strokeWidth={post.reposted ? 2.4 : 1.9} color={post.reposted ? "#16A34A" : T.ink} />{n(post.reposts)}</button> : null}
         <button onClick={() => act.share(post)} aria-label="Share" className="v2-tap" style={Object.assign({}, cell, { cursor: "pointer" })}><HlSend size={ic} strokeWidth={1.9} color={T.ink} /></button>
         <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", columnGap: long ? 5 : "clamp(4px, calc((100vw - 300px) / 6.5), 14px)" }}>
-        <span data-testid="social-views" title="Different people who saw this" aria-label={`${post.views || 0} ${(post.views || 0) === 1 ? "person" : "people"} saw this`} style={Object.assign({}, cell, { color: T.inkSoft })}><SxViews size={ic} strokeWidth={1.9} color={T.inkSoft} /><span>{socialCount(post.views || 0)}</span></span>
+        <span data-testid="social-views" title="Different people who saw this" aria-label={`${post.views || 0} ${(post.views || 0) === 1 ? "person" : "people"} saw this`} style={Object.assign({}, cell, { color: T.inkSoft })}><SxViews size={ic} strokeWidth={1.9} color={T.inkSoft} /><span style={digits}>{socialCount(post.views || 0)}</span></span>
         <button onClick={() => act.save(post, !post.saved)} data-testid="social-save" aria-label={post.saved ? "Remove from saved" : "Save"} aria-pressed={Boolean(post.saved)} className="v2-tap" style={Object.assign({}, cell, { cursor: "pointer" })}><SxSave size={ic} strokeWidth={1.9} color={T.ink} fill={post.saved ? T.ink : "none"} /></button>
         </span>
       </div>;

@@ -132,6 +132,95 @@ function HellooSideRail({ active, onChange, badges = {}, onBazaar, onScan, socia
   return <>{fold && unfolded ? <div onClick={() => setUnfolded(false)} style={{ position: "absolute", inset: 0, zIndex: 29, background: "rgba(15,12,35,0.25)" }} /> : null}<nav aria-label="Main" data-testid="helloo-rail" data-side={side} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ position: "absolute", ...pos, bottom: "calc(18px + env(safe-area-inset-bottom, 0px))", zIndex: 30, display: "flex", flexDirection: "column", alignItems: "center", gap: 9, transform: dx ? `translateX(${dx}px)` : "none", transition: dx ? "none" : "transform 0.22s ease", touchAction: "pan-y", userSelect: "none" }}>{onScan ? <button onClick={guard(onScan)} data-testid="helloo-rail-scan" aria-label="Scan a GLOOBAL QR" title="Scan" className="v2-tap" style={round(44, false)}><HlScan size={19} color={T.inkSoft} /></button> : null}{tab("calls", "Calls", HlPhone)}{tab("chats", "Messages", HlChat)}{social ? tab("social", "GLOOBAL Social", HlSocial) : null}{social ? tab("earn", "Ads & Earn", HlEarn) : null}{onBazaar ? <button onClick={guard(onBazaar)} data-testid="helloo-bazaar-button" aria-label="GLOOBAL बाज़ार: find a shop" title="GLOOBAL बाज़ार" className="v2-tap" style={round(44, false)}><HlStore size={19} color={T.inkSoft} /></button> : null}<button onClick={guard(onPlus)} data-testid="helloo-new-chat" aria-label={plusLabel} title={plusLabel} className="v2-tap" style={round(44, false)}><HlPlus size={21} strokeWidth={2.4} color={T.inkSoft} /></button></nav></>;
 }
 
+// Swipe sideways between the main tabs: Calls <-> Messages <-> Social.
+// Never takes a swipe that already means something:
+//   - one starting within 24px of either edge (Android's back gesture);
+//   - one on something that scrolls sideways itself (story rows, a post's
+//     photos), a slider, or a box you type in;
+//   - one inside a sheet or pop-up, or anything marked data-no-tab-swipe;
+//   - a mostly up-and-down move, which stays a normal scroll (pan-y).
+var HELLOO_SWIPE_TABS = ["calls", "chats", "social"];
+function hellooSwipeBlocked(target, x, width) {
+  if (x < 24 || x > width - 24) return true;
+  // While typing, a sideways move is moving the cursor, never the screen.
+  const ae = document.activeElement;
+  if (ae && (ae.tagName === "TEXTAREA" || ae.isContentEditable || (ae.tagName === "INPUT" && !/^(checkbox|radio|button|range|submit|file)$/i.test(ae.type || "")))) return true;
+  for (let el = target; el && el !== document.body; el = el.parentElement) {
+    if (el.matches && el.matches("input,textarea,select,[contenteditable=true],[data-no-tab-swipe],[role=dialog],[aria-modal=true],[role=slider]")) return true;
+    if (el.tagName === "LABEL" && el.querySelector("input,textarea")) return true;
+    const cs = getComputedStyle(el);
+    if (/(auto|scroll)/.test(cs.overflowX) && el.scrollWidth > el.clientWidth + 2) return true;
+  }
+  return false;
+}
+function useHellooTabSwipe(active, onChange, order = HELLOO_SWIPE_TABS) {
+  // Touch events, not pointer events: each screen scrolls up and down on its
+  // own, and the phone cancels pointer events the moment a finger moves. Touch
+  // events keep coming, and a sideways move on something that does not
+  // scroll sideways scrolls nothing, so this is the only thing that acts.
+  const [dx, setDx] = useStateH1(0);
+  const g = useRefH1(null);
+  const at = order.indexOf(active);
+  const point = (e) => (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || null;
+  const onTouchStart = (e) => {
+    const p = point(e);
+    if (at < 0 || !p || (e.touches && e.touches.length > 1)) { g.current = null; return; }
+    const width = e.currentTarget.clientWidth || window.innerWidth;
+    g.current = hellooSwipeBlocked(e.target, p.clientX, width) ? null : { x: p.clientX, y: p.clientY, t: Date.now(), width, on: false, lastX: p.clientX };
+  };
+  const onTouchMove = (e) => {
+    const s = g.current; const p = point(e); if (!s || !p) return;
+    if (e.touches && e.touches.length > 1) { g.current = null; setDx(0); return; }
+    const mx = p.clientX - s.x, my = p.clientY - s.y;
+    s.lastX = p.clientX;
+    if (!s.on) {
+      if (Math.abs(my) > 12 && Math.abs(my) > Math.abs(mx)) { g.current = null; return; }
+      if (Math.abs(mx) < 14) return;
+      s.on = true;
+    }
+    const edge = (mx > 0 && at === 0) || (mx < 0 && at === order.length - 1);
+    setDx(edge ? mx * 0.15 : mx * 0.6);
+  };
+  const onTouchEnd = (e) => {
+    const s = g.current; g.current = null;
+    setDx(0);
+    if (!s || !s.on || e.type === "touchcancel") return;
+    const p = point(e); const mx = (p ? p.clientX : s.lastX) - s.x;
+    const fast = Math.abs(mx) / Math.max(1, Date.now() - s.t) > 0.5;
+    if (Math.abs(mx) > s.width * 0.22 || (fast && Math.abs(mx) > 40)) {
+      const next = order[at + (mx < 0 ? 1 : -1)];
+      if (next && onChange) onChange(next);
+    }
+  };
+  return { dx, props: { onTouchStart, onTouchMove, onTouchEnd, onTouchCancel: onTouchEnd } };
+}
+
+function HellooBottomBar({ active, onChange, badges = {}, onBazaar, onPlus, plusLabel = "New chat or call", social = true }) {
+  // Hidden while the phone's keyboard is ON SCREEN, so it never rides on top
+  // of it. Judged by the visible area shrinking, not by a box being selected:
+  // closing the keyboard with Android's Back button leaves the box selected.
+  const [typingNow, setTypingNow] = useStateH1(false);
+  useEffectH1(() => {
+    const vv = typeof window !== "undefined" ? window.visualViewport : null;
+    const editing = () => { const el = document.activeElement; return Boolean(el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !/^(checkbox|radio|button|range|submit|file)$/i.test(el.type || "")) || el.isContentEditable)); };
+    const check = () => {
+      if (vv) setTypingNow(window.innerHeight - vv.height > 150);
+      else setTypingNow(editing());
+    };
+    const later = () => setTimeout(check, 0);
+    if (vv) vv.addEventListener("resize", check);
+    window.addEventListener("resize", check);
+    document.addEventListener("focusin", later); document.addEventListener("focusout", later);
+    return () => { if (vv) vv.removeEventListener("resize", check); window.removeEventListener("resize", check); document.removeEventListener("focusin", later); document.removeEventListener("focusout", later); };
+  }, []);
+  if (typingNow) return null;
+  const items = [["calls", "Calls", HlPhone], ["chats", "Messages", HlChat], ...(social ? [["social", "GLOOBAL Social", HlSocial]] : []), ["bazaar", "GLOOBAL बाज़ार", HlStore]];
+  return <nav aria-label="Main" data-testid="helloo-bottom-bar" style={{ position: "relative", flexShrink: 0, zIndex: 30, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4, padding: "8px 14px calc(10px + env(safe-area-inset-bottom, 0px))", background: HT.screenBg || T.bg }}>{items.map(([key, label, Icon]) => {
+    const on = active === key; const n = badges[key] || 0; const dot = badges[key + "Dot"];
+    return <button key={key} onClick={() => (key === "bazaar" ? onBazaar && onBazaar() : onChange && onChange(key))} aria-current={on ? "page" : undefined} aria-label={label} title={label} className="v2-tap" style={{ position: "relative", flex: 1, maxWidth: 56, height: 38, borderRadius: 19, border: "none", background: on ? T.accentSoft : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, transition: "background 0.2s" }}><Icon size={19} strokeWidth={on ? 2.3 : 1.9} color={on ? T.accent : T.inkSoft} />{n > 0 ? <span style={{ position: "absolute", top: 1, right: "calc(50% - 20px)", minWidth: 17, height: 17, borderRadius: 9, background: T.negative, color: "#fff", fontSize: 10.5, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 5px", border: `2px solid ${HT.screenBg || T.bg}` }}>{n}</span> : dot ? <span style={{ position: "absolute", top: 6, right: "calc(50% - 15px)", width: 9, height: 9, borderRadius: "50%", background: T.negative, border: `2px solid ${HT.screenBg || T.bg}` }} /> : null}</button>;
+  })}<button onClick={onPlus} data-testid="helloo-new-chat" aria-label={plusLabel} title={plusLabel} className="v2-tap" style={{ width: 54, height: 54, flexShrink: 0, borderRadius: "50%", border: "none", background: T.gradButton, boxShadow: HT.buttonGlow || "0 8px 20px rgba(76,29,149,0.3)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 }}><HlPlus size={25} strokeWidth={2.4} color={HT.onAccent || "#fff"} /></button></nav>;
+}
+
 function HellooTabBar({ active, onChange, badges = {} }) {
   const at = HELLOO_SIDES.findIndex((s) => s.key === active);
   const idx = at < 0 ? 0 : at;
