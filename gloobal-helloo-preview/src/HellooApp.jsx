@@ -573,6 +573,7 @@ import { useState as useStateH7, useEffect as useEffectH7, useRef as useRefH7 } 
 import { useState as useStateH8 } from "react";
 import { useState as useStateH51, useEffect as useEffectH50, useRef as useRefH51 } from "react";
 import { Gamepad2 as HlGame, X as HlGameX, RotateCcw as HlGameAgain } from "lucide-react";
+import { useState as useStateH52, useEffect as useEffectH51, useRef as useRefH52 } from "react";
 import { useState as useStateH10 } from "react";
 import { useState as useStateH40, useEffect as useEffectH40, useRef as useRefH40, useCallback as useCallbackH40 } from "react";
 import { BarChart2 as SxViews, Users as SxVisitors, Heart as SxHeart, MessageCircle as SxComment, Coins as SxCoins, Grid3x3 as SxGrid, Clapperboard as SxReels, PlaySquare as SxVideo, CircleDashed as SxStory, Images as SxPost, MoreHorizontal as SxMore, Volume2 as SxSound, VolumeX as SxMute, ImagePlus as SxAddPic, Tag as SxTag, TrendingUp as SxTrend, SlidersHorizontal as SxFilter, Hash as SxHash, Copy as SxCopy, Clock as SxClock, Eye as SxEye, EyeOff as SxEyeOff, Repeat2 as SxRepost, Bookmark as SxSave, AtSign as SxAt, History as SxMine, Menu as SxLines, Library as SxSaved, FolderPlus as SxNewFolder, Globe2 as SxGlobe, Lock as SxLock, Play as SxPlay, Pause as SxPause, RotateCcw as SxReplay, ChevronsDown as SxAutoNext } from "lucide-react";
@@ -83799,16 +83800,19 @@ function HellooGameArt({ kind, size = 54 }) {
   if (kind === "chess") return <svg width={s} height={s} viewBox="0 0 54 54" aria-hidden="true"><rect width="54" height="54" rx="16" fill="#EDE9FE" />{[0, 1, 2, 3].map((r) => [0, 1, 2, 3].map((c) => (r + c) % 2 ? <rect key={r + "" + c} x={11 + c * 8} y={11 + r * 8} width="8" height="8" fill="#8B5CF6" /> : null))}<text x="27" y="35" textAnchor="middle" fontSize="22" fill="#1E1B4B">♞</text></svg>;
   if (kind === "ludo") return <svg width={s} height={s} viewBox="0 0 54 54" aria-hidden="true"><rect width="54" height="54" rx="16" fill="#fff" stroke="#E5E7EB" /><rect x="9" y="9" width="15" height="15" rx="3" fill="#EF4444" /><rect x="30" y="9" width="15" height="15" rx="3" fill="#22C55E" /><rect x="9" y="30" width="15" height="15" rx="3" fill="#3B82F6" /><rect x="30" y="30" width="15" height="15" rx="3" fill="#EAB308" /><path d="M27 21l6 6-6 6-6-6z" fill="#7C3AED" /></svg>;
   if (kind === "fruit") return <svg width={s} height={s} viewBox="0 0 54 54" aria-hidden="true"><rect width="54" height="54" rx="16" fill="#DCFCE7" /><ellipse cx="22" cy="30" rx="10" ry="12" fill="#F59E0B" transform="rotate(-20 22 30)" /><path d="M24 18c2-4 6-5 8-4-2 3-5 4-8 4z" fill="#16A34A" /><circle cx="36" cy="22" r="7" fill="#78350F" /><path d="M10 44L44 10" stroke="#fff" strokeWidth="3" strokeLinecap="round" opacity="0.9" /></svg>;
+  if (kind === "c4") return <svg width={s} height={s} viewBox="0 0 54 54" aria-hidden="true"><rect width="54" height="54" rx="16" fill="#DBEAFE" /><rect x="9" y="12" width="36" height="30" rx="5" fill="#2563EB" />{[0, 1, 2, 3].map((c) => [0, 1, 2].map((r) => <circle key={c + "" + r} cx={15 + c * 8} cy={18 + r * 9} r="3.2" fill={r === 2 && c < 3 ? (c % 2 ? "#FACC15" : "#EF4444") : r === 1 && c === 1 ? "#EF4444" : "#fff"} />))}</svg>;
+  if (kind === "word") return <svg width={s} height={s} viewBox="0 0 54 54" aria-hidden="true"><rect width="54" height="54" rx="16" fill="#ECFCCB" />{["#16A34A", "#CA8A04", "#94A3B8", "#16A34A", "#16A34A"].map((c, i) => <rect key={i} x={7 + i * 8.4} y="21" width="7" height="12" rx="2" fill={c} />)}</svg>;
   if (kind === "sudoku") return <svg width={s} height={s} viewBox="0 0 54 54" aria-hidden="true"><rect width="54" height="54" rx="16" fill="#E0F2FE" /><rect x="11" y="11" width="32" height="32" rx="3" fill="#fff" stroke="#0369A1" strokeWidth="1.6" /><path d="M21.7 11v32M32.3 11v32M11 21.7h32M11 32.3h32" stroke="#0369A1" strokeWidth="1" /><text x="16.3" y="19.5" fontSize="8" textAnchor="middle" fill="#0C4A6E" fontWeight="700">5</text><text x="27" y="30" fontSize="8" textAnchor="middle" fill="#0C4A6E" fontWeight="700">3</text></svg>;
   return null;
 }
 
 // ── The Play sheet ───────────────────────────────────────────────────────
-function HellooGamesSheet({ person, group = false, onClose, onTtt, onFruit }) {
+// Four to a row, so seven games and the note fit a small phone unscrolled.
+function HellooGamesSheet({ person, group = false, onClose, onTtt, onC4, onLudo, onFruit, onWord }) {
   const first = person && person.name ? String(person.name).split(" ")[0] : "them";
-  const tile = (kind, name, sub, testid, onPick, soon = false) => <button key={kind} type="button" data-testid={testid} disabled={!onPick} onClick={onPick} className="v2-tap" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: "10px 4px", border: "none", background: "none", cursor: onPick ? "pointer" : "default", opacity: onPick ? 1 : 0.45, fontFamily: T.fontBody }}><HellooGameArt kind={kind} size={58} /><span style={{ fontSize: 12.5, fontWeight: 800, color: T.ink }}>{name}</span><span style={{ fontSize: 10.5, fontWeight: 700, color: soon ? T.accent : T.inkFaint, marginTop: -4 }}>{sub}</span></button>;
+  const tile = (kind, name, sub, testid, onPick, soon = false) => <button key={kind} type="button" data-testid={testid} disabled={!onPick} onClick={onPick} className="v2-tap" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5, padding: "8px 2px", minWidth: 0, border: "none", background: "none", cursor: onPick ? "pointer" : "default", opacity: onPick ? 1 : 0.45, fontFamily: T.fontBody }}><HellooGameArt kind={kind} size={50} /><span style={{ fontSize: 12, fontWeight: 800, color: T.ink, lineHeight: 1.15, textAlign: "center" }}>{name}</span><span style={{ fontSize: 10.5, fontWeight: 700, color: soon ? T.accent : T.inkFaint, marginTop: -3, textAlign: "center" }}>{sub}</span></button>;
   const head = (t) => <div style={{ fontSize: 11, fontWeight: 800, color: T.inkSoft, textTransform: "uppercase", letterSpacing: 0.5, margin: "6px 2px 2px" }}>{t}</div>;
-  return <HellooSheet onClose={onClose} label="Play" title="Play"><div data-testid="games-sheet">{head(group ? "Play in this group" : `Play with ${first}`)}<div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)" }}>{tile("ttt", "Tic-tac-toe", group ? "For two" : "1 min", "game-ttt", group ? null : onTtt)}{tile("chess", "Chess", "Soon", "game-chess", null, true)}{tile("ludo", "Ludo", "Soon", "game-ludo", null, true)}</div>{head("Play alone while you wait")}<div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)" }}>{tile("fruit", "Phal Kaat", "1 min rounds", "game-fruit", onFruit)}{tile("sudoku", "Sudoku", "Soon", "game-sudoku", null, true)}</div><div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, padding: "10px 12px", borderRadius: 14, background: T.surfaceAlt, fontSize: 11.5, fontWeight: 600, color: T.inkSoft }}><HlShield size={14} color={T.inkSoft} />Just for fun: no money, no bets, no prizes.</div></div></HellooSheet>;
+  return <HellooSheet onClose={onClose} label="Play" title="Play"><div data-testid="games-sheet">{head(group ? "Play in this group" : `Play with ${first}`)}<div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>{tile("ttt", "Tic-tac-toe", group ? "For two" : "1 min", "game-ttt", group ? null : onTtt)}{tile("c4", "Connect Four", group ? "For two" : "Take turns", "game-c4", group ? null : onC4)}{tile("ludo", "Ludo", "2 to 4 players", "game-ludo", onLudo)}{tile("chess", "Chess", "Soon", "game-chess", null, true)}</div>{head("Play alone while you wait")}<div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>{tile("fruit", "Phal Kaat", "1 min rounds", "game-fruit", onFruit)}{tile("word", "Word of the day", "Daily", "game-word", onWord)}{tile("sudoku", "Sudoku", "Soon", "game-sudoku", null, true)}</div><div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, padding: "10px 12px", borderRadius: 14, background: T.surfaceAlt, fontSize: 11.5, fontWeight: 600, color: T.inkSoft }}><HlShield size={14} color={T.inkSoft} />Just for fun: no money, no bets, no prizes.</div></div></HellooSheet>;
 }
 
 // ── Tic-tac-toe ──────────────────────────────────────────────────────────
@@ -83831,6 +83835,9 @@ function HellooTttBoard({ board = ".........", line = [], size = 240, onCell, mi
 
 function HellooGameCard({ m, person }) {
   const g = m.game || {};
+  if (g.type === "c4") return <HellooC4Card m={m} person={person} />;
+  if (g.type === "ludo") return <HellooLudoCard m={m} />;
+  if (g.type === "word") return <HellooWordCard m={m} />;
   const card = { width: 236, borderRadius: 18, overflow: "hidden", background: T.surface, boxShadow: T.shadowCard, border: `1px solid ${T.line}` };
   const btn = (label, on, onClick, testid) => <button type="button" data-testid={testid} onClick={onClick} disabled={!onClick} className="v2-tap" style={{ padding: "7px 14px", borderRadius: 999, border: "none", background: on ? T.gradButton : T.surfaceAlt, color: on ? "#fff" : T.inkSoft, fontSize: 12.5, fontWeight: 800, cursor: onClick ? "pointer" : "default", fontFamily: T.fontBody, flexShrink: 0 }}>{label}</button>;
   if (g.type === "fruit") {
@@ -84003,6 +84010,311 @@ function HellooPhalKaat({ onClose, onSend }) {
   }, [round]);
   const roundBtn = (label, onClick, testid, solid = false) => <button type="button" data-testid={testid} onClick={onClick} className="v2-tap" style={{ flex: 1, minHeight: 50, borderRadius: 999, border: solid ? "none" : "1px solid rgba(255,255,255,0.25)", background: solid ? "linear-gradient(135deg,#FB923C,#EA580C)" : "rgba(255,255,255,0.08)", color: "#fff", fontSize: 14.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>{label}</button>;
   return <div data-testid="phal-kaat" role="dialog" aria-modal="true" aria-label="Phal Kaat" style={{ position: "absolute", inset: 0, zIndex: 90, background: "radial-gradient(120% 80% at 50% 0%, #1E3A8A 0%, #0F172A 70%)", overflow: "hidden", fontFamily: T.fontBody, touchAction: "none", userSelect: "none" }}><canvas ref={canvas} data-testid="phal-canvas" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", touchAction: "none" }} /><div style={{ position: "absolute", top: "calc(14px + env(safe-area-inset-top, 0px))", left: 16, right: 12, display: "flex", alignItems: "center", justifyContent: "space-between", color: "#fff", pointerEvents: "none" }}><span><span style={{ display: "block", fontSize: 11, fontWeight: 800, opacity: 0.7, letterSpacing: 0.5 }}>PHAL KAAT</span><span data-testid="phal-score" style={{ display: "block", fontSize: 34, fontWeight: 900, fontFamily: T.fontDisplay, lineHeight: 1 }}>{hud.score}</span></span><span style={{ display: "flex", alignItems: "center", gap: 10 }}><span data-testid="phal-time" style={{ padding: "6px 12px", borderRadius: 999, background: "rgba(255,255,255,0.14)", fontSize: 14, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{`0:${String(hud.left).padStart(2, "0")}`}</span><span data-testid="phal-lives" aria-label={`${hud.lives} lives`} style={{ fontSize: 16, letterSpacing: 1 }}>{"❤️".repeat(hud.lives)}{"🤍".repeat(Math.max(0, 3 - hud.lives))}</span><button type="button" data-testid="phal-end" onClick={() => finish("ended")} aria-label="End this round" style={{ pointerEvents: "auto", width: 36, height: 36, borderRadius: "50%", border: "none", background: "rgba(255,255,255,0.14)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 }}><HlGameX size={18} color="#fff" /></button></span></div>{!result ? <div style={{ position: "absolute", bottom: "calc(24px + env(safe-area-inset-bottom, 0px))", left: 0, right: 0, textAlign: "center", color: "rgba(255,255,255,0.55)", fontSize: 12, fontWeight: 700, pointerEvents: "none" }}>Swipe across the fruit · don't cut the chilli 🌶️</div> : <div data-testid="phal-result" style={{ position: "absolute", inset: 0, background: "rgba(15,23,42,0.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 22 }}><div style={{ width: "100%", maxWidth: 340, borderRadius: 26, padding: "26px 20px 18px", background: "rgba(30,41,59,0.95)", border: "1px solid rgba(255,255,255,0.1)", textAlign: "center", color: "#fff" }}><div style={{ fontSize: 13, fontWeight: 800, opacity: 0.7 }}>{result.why === "chilli" ? "Too much chilli! 🌶️" : result.why === "time" ? "Time!" : "Round over"}</div><div data-testid="phal-final" style={{ fontSize: 54, fontWeight: 900, fontFamily: T.fontDisplay, lineHeight: 1.1, marginTop: 6 }}>{result.score}</div><div style={{ fontSize: 13, fontWeight: 700, color: result.newBest ? "#FDE68A" : "rgba(255,255,255,0.6)", marginTop: 2 }}>{result.newBest ? "New best! 🎉" : `Your best: ${result.best}`}</div><div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 20 }}>{onSend ? roundBtn(sent ? "Sent to the chat ✓" : "Send to the chat: beat my score", sent ? undefined : () => { setSent(true); onSend(result.score); }, "phal-send", !sent) : null}<div style={{ display: "flex", gap: 10 }}>{roundBtn(<span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><HlGameAgain size={16} />Play again</span>, () => setRound((n) => n + 1), "phal-again")}{roundBtn("Close", onClose, "phal-close")}</div></div></div></div>}</div>;
+}
+
+
+// ───── helloo: screens/GamesBoards.jsx ─────
+// src/screens/GamesBoards.jsx
+//
+// More games in a chat (11 Dec 2026): Connect Four, Ludo and Word of the day.
+// As with tic-tac-toe, the server (GLOOBAL lib/hellooGames.js, lib/hellooWord.js)
+// owns every rule: it drops the discs, rolls Ludo's dice, checks each guess.
+// The phone only draws what the server sends and asks for a move.
+//
+// Just for fun: no money, no bets, no prizes — ever.
+
+var HELLOO_LUDO_COLORS = ["red", "green", "yellow", "blue"];
+var HELLOO_LUDO_NAMES = { red: "Red", green: "Green", yellow: "Yellow", blue: "Blue" };
+var HELLOO_LUDO_FILL = { red: "#EF4444", green: "#22C55E", yellow: "#EAB308", blue: "#3B82F6" };
+var HELLOO_LUDO_SOFT = { red: "#FEE2E2", green: "#DCFCE7", yellow: "#FEF9C3", blue: "#DBEAFE" };
+var HELLOO_C4_FILL = { x: "#EF4444", o: "#FACC15" };
+
+// ── Shared ───────────────────────────────────────────────────────────────
+function hellooFirstName(person, fallback = "Them") { return person && person.name ? String(person.name).split(" ")[0] : fallback; }
+function hellooViewport() {
+  const w = typeof window !== "undefined" ? window.innerWidth : 360;
+  const h = typeof window !== "undefined" ? window.innerHeight : 640;
+  return { w, h };
+}
+// The sheet every board opens in: slides up over the chat, scrolls when a
+// short phone cannot fit it, and Back closes it.
+function HellooBoardFrame({ testid, label, title, sub, state, children, say, sayColor, error, buttons, onClose }) {
+  useHellooBackLayer(true, onClose);
+  return <div role="dialog" aria-modal="true" aria-label={label || title} data-testid={testid} data-state={state} style={{ position: "absolute", inset: 0, zIndex: 70, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}><div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(15,12,35,0.35)" }} /><div style={{ position: "relative", maxHeight: "100%", overflowY: "auto", overscrollBehavior: "contain", background: T.bg, borderRadius: "26px 26px 0 0", padding: "10px 16px calc(16px + env(safe-area-inset-bottom, 0px))", boxShadow: "0 -12px 40px rgba(15,12,35,0.25)", boxSizing: "border-box" }}><div style={{ width: 40, height: 4, borderRadius: 99, background: T.line, margin: "0 auto 10px" }} /><div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 10 }}><span style={{ fontSize: 17, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</span><span style={{ fontSize: 12, fontWeight: 700, color: T.inkFaint, flexShrink: 0 }}>{sub}</span></div>{children}{say ? <div data-testid={`${testid}-say`} style={{ textAlign: "center", marginTop: 12, fontSize: 15, fontWeight: 800, color: sayColor || T.inkSoft }}>{say}</div> : null}{error ? <div role="alert" data-testid={`${testid}-error`} style={{ textAlign: "center", marginTop: 6, fontSize: 12.5, fontWeight: 700, color: T.negative }}>{error}</div> : null}<div style={{ display: "flex", gap: 10, marginTop: 14 }}><button type="button" onClick={onClose} className="v2-tap" style={{ flex: 1, minHeight: 48, borderRadius: 999, border: `1px solid ${T.line}`, background: T.surface, color: T.inkSoft, fontSize: 14, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>Back to chat</button>{buttons}</div></div></div>;
+}
+function hellooBigButton(label, onClick, testid, disabled = false) {
+  return <button key={testid} type="button" data-testid={testid} onClick={onClick} disabled={disabled || !onClick} className="v2-tap" style={{ flex: 1, minHeight: 48, borderRadius: 999, border: "none", background: disabled ? T.surfaceAlt : T.gradButton, color: disabled ? T.inkFaint : "#fff", fontSize: 14, fontWeight: 800, cursor: disabled ? "default" : "pointer", fontFamily: T.fontBody }}>{label}</button>;
+}
+function hellooCardShell(testid, state, top, title, line, lineColor, button) {
+  return <div data-testid={testid} data-state={state} style={{ width: 236, maxWidth: "100%", borderRadius: 18, overflow: "hidden", background: T.surface, boxShadow: T.shadowCard, border: `1px solid ${T.line}` }}>{top}<div style={{ padding: "10px 12px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 13, fontWeight: 800, color: T.ink }}>{title}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: lineColor, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{line}</span></span>{button}</div></div>;
+}
+function hellooCardButton(label, on, onClick, testid) {
+  return <button type="button" data-testid={testid} onClick={onClick} disabled={!onClick} className="v2-tap" style={{ padding: "7px 14px", borderRadius: 999, border: "none", background: on ? T.gradButton : T.surfaceAlt, color: on ? "#fff" : T.inkSoft, fontSize: 12.5, fontWeight: 800, cursor: onClick ? "pointer" : "default", fontFamily: T.fontBody, flexShrink: 0 }}>{label}</button>;
+}
+
+// ── Connect Four ─────────────────────────────────────────────────────────
+// 7 columns, 6 rows, top row first. Red (x) began it and goes first.
+function HellooC4Board({ board = ".".repeat(42), line = [], last = -1, width = 300, onColumn, disabled = false }) {
+  const c = width / 7, h = c * 6;
+  const full = (col) => board[col] !== ".";
+  return <div style={{ position: "relative", width, height: h }}><svg width={width} height={h} viewBox={`0 0 ${width} ${h}`} style={{ position: "absolute", inset: 0 }} aria-hidden="true"><rect width={width} height={h} rx={c * 0.32} fill="#2563EB" />{board.split("").map((ch, i) => { const cx = (i % 7) * c + c / 2, cy = Math.floor(i / 7) * c + c / 2, r = c * 0.36; const win = line && line.includes(i); return <g key={i}><circle cx={cx} cy={cy} r={r} fill={ch === "." ? "#EFF6FF" : HELLOO_C4_FILL[ch]} />{win ? <circle cx={cx} cy={cy} r={r * 0.55} fill="none" stroke="#fff" strokeWidth={Math.max(2, c * 0.07)} /> : i === last ? <circle cx={cx} cy={cy} r={r * 0.18} fill="rgba(255,255,255,0.85)" /> : null}</g>; })}</svg>{onColumn ? <div style={{ position: "absolute", inset: 0, display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>{Array.from({ length: 7 }, (_, col) => <button key={col} type="button" data-testid={`c4-col-${col}`} aria-label={full(col) ? `Column ${col + 1}, full` : `Drop in column ${col + 1}`} disabled={disabled || full(col)} onClick={() => onColumn(col)} style={{ border: "none", background: "transparent", cursor: disabled || full(col) ? "default" : "pointer", padding: 0 }} />)}</div> : null}</div>;
+}
+function HellooC4Card({ m, person }) {
+  const g = m.game || {};
+  const state = hellooTttMine(m);
+  const first = hellooFirstName(person);
+  const line = { "your-turn": ["Your turn", "#059669"], "their-turn": [`${first}'s turn`, T.inkFaint], won: ["You won 🎉", "#059669"], lost: [`${first} won`, T.inkSoft], draw: ["A draw", T.inkSoft], starting: ["Sending…", T.inkFaint], over: ["Game over", T.inkSoft] }[state];
+  const over = state === "won" || state === "lost" || state === "draw" || state === "over";
+  const top = <button type="button" onClick={m.onPlay} disabled={!m.onPlay} aria-label="Open the board" style={{ display: "flex", justifyContent: "center", width: "100%", padding: 10, border: "none", background: "#DBEAFE", cursor: m.onPlay ? "pointer" : "default" }}><HellooC4Board board={g.board} line={g.line} last={g.last} width={154} /></button>;
+  return hellooCardShell("game-card-c4", state, top, "Connect Four", line[0], line[1], over ? hellooCardButton("Again", true, m.onAgain, "game-card-again") : hellooCardButton(state === "your-turn" ? "Play" : "View", state === "your-turn", m.onPlay, "game-card-play"));
+}
+function HellooC4Sheet({ m, person, onMove, onClose, onAgain, busy = false, error = "" }) {
+  const g = (m && m.game) || {};
+  const state = m ? hellooTttMine(m) : "starting";
+  const first = hellooFirstName(person);
+  const me = m && m.myMark === "o" ? "Yellow" : "Red";
+  const say = { "your-turn": `Your turn · you are ${me} · tap a column`, "their-turn": `Waiting for ${first}…`, won: "Four in a row: you won 🎉", lost: `${first} won`, draw: "The board is full: a draw", starting: "Starting…", over: "Game over" }[state];
+  const over = state === "won" || state === "lost" || state === "draw" || state === "over";
+  const { w, h } = hellooViewport();
+  // Wide as the phone allows, but short enough to leave room for the words
+  // and buttons on a small phone.
+  const width = Math.max(196, Math.min(340, w - 36, ((h - 250) * 7) / 6));
+  return <HellooBoardFrame testid="c4-sheet" label="Connect Four" title="Connect Four" sub={`you vs ${first}`} state={state} say={busy ? "Sending your move…" : say} sayColor={state === "your-turn" || state === "won" ? "#059669" : T.inkSoft} error={error} onClose={onClose} buttons={over && onAgain ? hellooBigButton("New game", onAgain, "c4-again") : null}><div style={{ display: "flex", justifyContent: "center" }}><HellooC4Board board={g.board} line={g.line} last={g.last} width={width} onColumn={onMove} disabled={busy || state !== "your-turn"} /></div></HellooBoardFrame>;
+}
+
+// ── Ludo ─────────────────────────────────────────────────────────────────
+// The 15 x 15 board. The shared track has 52 squares, numbered from Red's
+// start and going clockwise; each colour starts 13 further on. A token's
+// place (from the server): -1 at home base, 0-50 round the track from its
+// own start, 51-55 up its own coloured lane, 56 home.
+var HELLOO_LUDO_TRACK = (() => {
+  const t = [];
+  for (let x = 1; x <= 5; x++) t.push([x, 6]);
+  for (let y = 5; y >= 0; y--) t.push([6, y]);
+  t.push([7, 0]);
+  t.push([8, 0]);
+  for (let y = 1; y <= 5; y++) t.push([8, y]);
+  for (let x = 9; x <= 14; x++) t.push([x, 6]);
+  t.push([14, 7]);
+  t.push([14, 8]);
+  for (let x = 13; x >= 9; x--) t.push([x, 8]);
+  for (let y = 9; y <= 14; y++) t.push([8, y]);
+  t.push([7, 14]);
+  t.push([6, 14]);
+  for (let y = 13; y >= 9; y--) t.push([6, y]);
+  for (let x = 5; x >= 0; x--) t.push([x, 8]);
+  t.push([0, 7]);
+  t.push([0, 6]);
+  return t;
+})();
+var HELLOO_LUDO_START = [0, 13, 26, 39];
+var HELLOO_LUDO_SAFE = [0, 8, 13, 21, 26, 34, 39, 47];
+var HELLOO_LUDO_LANE = [
+  [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]],
+  [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5]],
+  [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]],
+  [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9]],
+];
+var HELLOO_LUDO_BASE = [[0, 0], [9, 0], [9, 9], [0, 9]];
+var HELLOO_LUDO_HOME = [[6.35, 7], [7, 6.35], [7.65, 7], [7, 7.65]];
+// Centre of a token, in squares.
+function hellooLudoSpot(seat, token, p) {
+  if (p < 0) { const [bx, by] = HELLOO_LUDO_BASE[seat]; return [bx + 2 + (token % 2) * 2, by + 2 + Math.floor(token / 2) * 2]; }
+  if (p >= 56) { const [hx, hy] = HELLOO_LUDO_HOME[seat]; return [hx + 0.5, hy + 0.5]; }
+  if (p >= 51) { const [x, y] = HELLOO_LUDO_LANE[seat][p - 51]; return [x + 0.5, y + 0.5]; }
+  const [x, y] = HELLOO_LUDO_TRACK[(HELLOO_LUDO_START[seat] + p) % 52];
+  return [x + 0.5, y + 0.5];
+}
+function hellooLudoCanMove(p, dice) {
+  if (p >= 56) return false;
+  if (p < 0) return dice === 6;
+  return p + dice <= 56;
+}
+function hellooLudoSeat(m) { return m && typeof m.mySeat === "number" ? m.mySeat : -1; }
+function hellooLudoMovable(g, seat) {
+  if (!g || g.status !== "playing" || seat < 0 || g.turnSeat !== seat || !g.dice) return [];
+  return [0, 1, 2, 3].filter((t) => hellooLudoCanMove(Number((g.tokens || [])[seat * 4 + t]), g.dice));
+}
+function hellooLudoState(m) {
+  const g = (m && m.game) || {};
+  const seat = hellooLudoSeat(m);
+  if (g.status === "over") return String(g.winner) === String(seat) ? "won" : "lost";
+  if (g.status === "waiting") return seat < 0 ? "can-join" : seat === 0 ? ((g.seats || []).length >= 2 ? "can-start" : "waiting") : "waiting";
+  if (!g.status) return "starting";
+  if (seat < 0) return "watching";
+  return g.turnSeat === seat ? (g.dice ? "move" : "roll") : "their-turn";
+}
+function hellooLudoWho(g, seat, mySeat) { return seat === mySeat ? "You" : HELLOO_LUDO_NAMES[HELLOO_LUDO_COLORS[seat]] || "Someone"; }
+function hellooLudoLast(g, mySeat) {
+  const l = g && g.last;
+  if (!l || typeof l.seat !== "number") return "";
+  const who = hellooLudoWho(g, l.seat, mySeat);
+  if (l.kind === "join") return `${who === "You" ? "You" : who} joined`;
+  if (l.kind === "start") return "Game on";
+  if (l.kind === "roll") return `${who} rolled ${l.dice}`;
+  if (l.kind === "skip") return `${who} rolled ${l.dice}: no move`;
+  if (l.kind === "move") return l.captured ? `${who} cut a token!` : l.to >= 56 ? `${who} got a token home` : `${who} moved ${l.dice}`;
+  return "";
+}
+function HellooLudoDice({ value = 0, size = 44, color = "#7C3AED" }) {
+  const pips = { 1: [[2, 2]], 2: [[1, 1], [3, 3]], 3: [[1, 1], [2, 2], [3, 3]], 4: [[1, 1], [3, 1], [1, 3], [3, 3]], 5: [[1, 1], [3, 1], [2, 2], [1, 3], [3, 3]], 6: [[1, 1], [3, 1], [1, 2], [3, 2], [1, 3], [3, 3]] }[value] || [];
+  return <svg width={size} height={size} viewBox="0 0 44 44" aria-label={value ? `Dice: ${value}` : "Dice"} role="img"><rect x="2" y="2" width="40" height="40" rx="10" fill="#fff" stroke={color} strokeWidth="2.4" />{pips.map(([x, y], i) => <circle key={i} cx={x * 10 + 2} cy={y * 10 + 2} r="3.6" fill={color} />)}{value ? null : <text x="22" y="28" textAnchor="middle" fontSize="16" fontWeight="900" fill={color}>?</text>}</svg>;
+}
+function HellooLudoBoard({ g, size = 300, mySeat = -1, movable = [], onToken, disabled = false }) {
+  const u = size / 15;
+  const seats = (g && g.seats) || [];
+  const tokens = (g && g.tokens) || [];
+  const cells = [];
+  HELLOO_LUDO_TRACK.forEach(([x, y], i) => {
+    const startOf = HELLOO_LUDO_START.indexOf(i);
+    cells.push(<rect key={`t${i}`} x={x * u} y={y * u} width={u} height={u} fill={startOf >= 0 ? HELLOO_LUDO_FILL[HELLOO_LUDO_COLORS[startOf]] : "#fff"} stroke="#CBD5E1" strokeWidth={0.6} />);
+    if (HELLOO_LUDO_SAFE.includes(i) && startOf < 0) cells.push(<text key={`s${i}`} x={x * u + u / 2} y={y * u + u * 0.72} textAnchor="middle" fontSize={u * 0.62} fill="#94A3B8">★</text>);
+  });
+  HELLOO_LUDO_LANE.forEach((lane, s) => lane.forEach(([x, y], i) => cells.push(<rect key={`l${s}-${i}`} x={x * u} y={y * u} width={u} height={u} fill={HELLOO_LUDO_FILL[HELLOO_LUDO_COLORS[s]]} stroke="#CBD5E1" strokeWidth={0.6} />)));
+  const bases = HELLOO_LUDO_BASE.map(([bx, by], s) => { const c = HELLOO_LUDO_COLORS[s]; const inGame = s < seats.length; return <g key={`b${s}`} opacity={inGame || !seats.length ? 1 : 0.35}><rect x={bx * u} y={by * u} width={6 * u} height={6 * u} fill={HELLOO_LUDO_FILL[c]} /><rect x={(bx + 1) * u} y={(by + 1) * u} width={4 * u} height={4 * u} rx={u * 0.6} fill="#fff" />{[0, 1, 2, 3].map((t) => <circle key={t} cx={(bx + 2 + (t % 2) * 2) * u} cy={(by + 2 + Math.floor(t / 2) * 2) * u} r={u * 0.62} fill={HELLOO_LUDO_SOFT[c]} />)}</g>; });
+  const mid = 7.5 * u;
+  const centre = <g key="centre">{[["red", `${6 * u},${6 * u} ${6 * u},${9 * u} ${mid},${mid}`], ["green", `${6 * u},${6 * u} ${9 * u},${6 * u} ${mid},${mid}`], ["yellow", `${9 * u},${6 * u} ${9 * u},${9 * u} ${mid},${mid}`], ["blue", `${6 * u},${9 * u} ${9 * u},${9 * u} ${mid},${mid}`]].map(([c, pts]) => <polygon key={c} points={pts} fill={HELLOO_LUDO_FILL[c]} />)}</g>;
+  // Tokens, nudged apart when two share a square.
+  const placed = [];
+  const count = {};
+  seats.forEach((_, s) => [0, 1, 2, 3].forEach((t) => {
+    const p = Number(tokens[s * 4 + t]);
+    const [x, y] = hellooLudoSpot(s, t, Number.isFinite(p) ? p : -1);
+    const key = `${x},${y}`;
+    const n = count[key] = (count[key] || 0) + 1;
+    placed.push({ s, t, p, x: x + (n - 1) * 0.22, y: y - (n - 1) * 0.22 });
+  }));
+  const ring = movable.length && !disabled;
+  return <div style={{ position: "relative", width: size, height: size }}><svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ position: "absolute", inset: 0, borderRadius: 14 }} aria-hidden="true"><rect width={size} height={size} fill="#F8FAFC" />{bases}{cells}{centre}{placed.map(({ s, t, x, y }) => { const c = HELLOO_LUDO_FILL[HELLOO_LUDO_COLORS[s]]; const glow = ring && s === mySeat && movable.includes(t); return <g key={`k${s}-${t}`}>{glow ? <circle cx={x * u} cy={y * u} r={u * 0.78} fill="none" stroke="#7C3AED" strokeWidth={Math.max(2, u * 0.14)}><animate attributeName="r" values={`${u * 0.62};${u * 0.86};${u * 0.62}`} dur="1.1s" repeatCount="indefinite" /></circle> : null}<circle cx={x * u} cy={y * u} r={u * 0.42} fill={c} stroke="#fff" strokeWidth={Math.max(1.4, u * 0.12)} /><circle cx={x * u - u * 0.1} cy={y * u - u * 0.12} r={u * 0.12} fill="rgba(255,255,255,0.7)" /></g>; })}</svg>{onToken && ring ? placed.filter(({ s, t }) => s === mySeat && movable.includes(t)).map(({ t, x, y }) => { const hit = Math.max(36, u * 1.6); return <button key={t} type="button" data-testid={`ludo-token-${t}`} aria-label={`Move token ${t + 1}`} onClick={() => onToken(t)} style={{ position: "absolute", left: x * u - hit / 2, top: y * u - hit / 2, width: hit, height: hit, borderRadius: "50%", border: "none", background: "transparent", cursor: "pointer", padding: 0 }} />; }) : null}</div>;
+}
+function HellooLudoSeats({ g, mySeat }) {
+  const seats = (g && g.seats) || [];
+  const tokens = (g && g.tokens) || [];
+  return <div data-testid="ludo-seats" style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center" }}>{seats.map((_, s) => { const c = HELLOO_LUDO_COLORS[s]; const home = [0, 1, 2, 3].filter((t) => Number(tokens[s * 4 + t]) >= 56).length; const turn = g.status === "playing" && g.turnSeat === s; return <span key={s} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 9px", borderRadius: 999, background: HELLOO_LUDO_SOFT[c], border: `2px solid ${turn ? HELLOO_LUDO_FILL[c] : "transparent"}`, fontSize: 12, fontWeight: 800, color: T.ink }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: HELLOO_LUDO_FILL[c] }} />{s === mySeat ? "You" : HELLOO_LUDO_NAMES[c]}{home ? <span style={{ fontWeight: 700, color: T.inkSoft }}>· {home} home</span> : null}</span>; })}</div>;
+}
+function HellooLudoCard({ m }) {
+  const g = m.game || {};
+  const seat = hellooLudoSeat(m);
+  const state = hellooLudoState(m);
+  const n = (g.seats || []).length;
+  const turnName = HELLOO_LUDO_NAMES[HELLOO_LUDO_COLORS[g.turnSeat]] || "";
+  const winName = HELLOO_LUDO_NAMES[HELLOO_LUDO_COLORS[Number(g.winner)]] || "Someone";
+  const line = { "can-join": [`${n} of 4 in · join in`, "#059669"], "can-start": [`${n} of 4 in · start when ready`, "#059669"], waiting: [n < 2 ? "Waiting for players" : `${n} of 4 in · waiting to start`, T.inkFaint], roll: ["Your turn · roll", "#059669"], move: ["Your turn · move", "#059669"], "their-turn": [`${turnName}'s turn`, T.inkFaint], watching: [`${turnName}'s turn`, T.inkFaint], won: ["You won 🎉", "#059669"], lost: [`${winName} won`, T.inkSoft], starting: ["Sending…", T.inkFaint] }[state];
+  const top = <button type="button" onClick={m.onPlay} disabled={!m.onPlay} aria-label="Open the board" style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", padding: 12, border: "none", background: "linear-gradient(135deg,#F5F3FF,#FEF3C7)", cursor: m.onPlay ? "pointer" : "default", textAlign: "left" }}><HellooGameArt kind="ludo" size={46} /><span style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>{HELLOO_LUDO_COLORS.map((c, s) => <span key={c} title={s < n ? (s === seat ? "You" : HELLOO_LUDO_NAMES[c]) : "Free seat"} style={{ width: 22, height: 22, borderRadius: "50%", background: s < n ? HELLOO_LUDO_FILL[c] : "transparent", border: `2px ${s < n ? "solid" : "dashed"} ${s < n ? "#fff" : "#CBD5E1"}`, boxShadow: s === seat ? `0 0 0 2px ${HELLOO_LUDO_FILL[c]}` : "none", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 9, fontWeight: 900, color: "#fff" }}>{s === seat ? "YOU" : ""}</span>)}</span></button>;
+  const btn = state === "can-join" ? hellooCardButton("Join", true, m.onAct ? () => m.onAct({ action: "join" }) : null, "game-card-join")
+    : state === "can-start" ? hellooCardButton("Start", true, m.onAct ? () => m.onAct({ action: "start" }) : null, "game-card-start")
+    : state === "won" || state === "lost" ? hellooCardButton("Again", true, m.onAgain, "game-card-again")
+    : hellooCardButton(state === "roll" || state === "move" ? "Play" : "View", state === "roll" || state === "move", m.onPlay, "game-card-play");
+  return hellooCardShell("game-card-ludo", state, top, "Ludo", line[0], line[1], btn);
+}
+function HellooLudoSheet({ m, onAct, onClose, onAgain, busy = false, error = "" }) {
+  const g = (m && m.game) || {};
+  const seat = hellooLudoSeat(m);
+  const state = hellooLudoState(m);
+  const movable = hellooLudoMovable(g, seat);
+  const n = (g.seats || []).length;
+  const mine = seat >= 0 ? HELLOO_LUDO_COLORS[seat] : "";
+  const turnName = HELLOO_LUDO_NAMES[HELLOO_LUDO_COLORS[g.turnSeat]] || "";
+  const winName = HELLOO_LUDO_NAMES[HELLOO_LUDO_COLORS[Number(g.winner)]] || "Someone";
+  const say = { "can-join": "Join to play: up to four", "can-start": `${n} players in · start when ready`, waiting: seat === 0 ? "Waiting for someone to join" : "Waiting for the game to start", roll: "Your turn · roll the dice", move: `You rolled ${g.dice} · tap a glowing token`, "their-turn": `${turnName}'s turn`, watching: `${turnName}'s turn`, won: "All four home: you won 🎉", lost: `${winName} won`, starting: "Starting…" }[state];
+  const { w, h } = hellooViewport();
+  const size = Math.max(220, Math.min(340, w - 32, h - 330));
+  const lastSaid = hellooLudoLast(g, seat);
+  const shown = g.dice || (g.last && g.last.dice) || 0;
+  const buttons = state === "can-join" ? hellooBigButton("Join", () => onAct({ action: "join" }), "ludo-join", busy)
+    : state === "can-start" ? hellooBigButton("Start", () => onAct({ action: "start" }), "ludo-start", busy)
+    : state === "roll" ? hellooBigButton("Roll", () => onAct({ action: "roll" }), "ludo-roll", busy)
+    : (state === "won" || state === "lost") && onAgain ? hellooBigButton("New game", onAgain, "ludo-again")
+    : null;
+  return <HellooBoardFrame testid="ludo-sheet" label="Ludo" title="Ludo" sub={mine ? `you are ${HELLOO_LUDO_NAMES[mine]}` : `${n} of 4 in`} state={state} say={busy ? "Sending…" : say} sayColor={state === "roll" || state === "move" || state === "won" ? "#059669" : T.inkSoft} error={error} onClose={onClose} buttons={buttons}><div style={{ display: "flex", justifyContent: "center" }}><HellooLudoBoard g={g} size={size} mySeat={seat} movable={movable} disabled={busy} onToken={(t) => onAct({ action: "move", token: t })} /></div><div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, marginTop: 10 }}><HellooLudoDice value={shown} size={38} color={g.last ? HELLOO_LUDO_FILL[HELLOO_LUDO_COLORS[g.last.seat]] || "#7C3AED" : "#7C3AED"} /><span data-testid="ludo-last" style={{ fontSize: 13, fontWeight: 700, color: T.inkSoft, minWidth: 0 }}>{lastSaid || "Roll a 6 to bring a token out"}</span></div><div style={{ marginTop: 10 }}><HellooLudoSeats g={g} mySeat={seat} /></div></HellooBoardFrame>;
+}
+
+// ── Word of the day ──────────────────────────────────────────────────────
+// One five-letter English word a day, six tries. The server checks each try
+// and keeps the game, so it is the same on every phone and nobody can peek.
+var HELLOO_WORD_COLORS = { g: "#16A34A", y: "#CA8A04", x: "#94A3B8" };
+var HELLOO_WORD_KEYS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+function hellooWordTz() { try { return -new Date().getTimezoneOffset(); } catch (e) { return 0; } }
+function hellooWordDayText(day) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ""));
+  if (!m) return "";
+  return `${Number(m[3])} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[2]) - 1]}`;
+}
+function HellooWordScreen({ onClose, onShare }) {
+  useHellooBackLayer(true, onClose);
+  const [word, setWord] = useStateH52(null);
+  const [cur, setCur] = useStateH52("");
+  const [busy, setBusy] = useStateH52(false);
+  const [err, setErr] = useStateH52("");
+  const [shared, setShared] = useStateH52(false);
+  const [shake, setShake] = useStateH52(0);
+  const curRef = useRefH52("");
+  curRef.current = cur;
+  useEffectH51(() => {
+    let live = true;
+    hellooApi.wordToday(hellooWordTz()).then((r) => { if (live) setWord(r && r.word ? r.word : null); }).catch((e) => { if (live) setErr((e && e.message) || "Word of the day is not loading right now."); });
+    return () => { live = false; };
+  }, []);
+  const done = Boolean(word && word.done);
+  const tap = async (k) => {
+    if (!word || done || busy) return;
+    setErr("");
+    if (k === "back") { setCur((c) => c.slice(0, -1)); return; }
+    if (k === "enter") {
+      const g = curRef.current;
+      if (g.length !== 5) { setErr("Five letters, please."); setShake((n) => n + 1); return; }
+      setBusy(true);
+      try {
+        const r = await hellooApi.wordGuess(g, hellooWordTz());
+        if (r && r.word) { setWord(r.word); setCur(""); }
+      } catch (e) {
+        const b = e && e.body;
+        setErr((b && b.message) || (e && e.message) || "That did not go through.");
+        setShake((n) => n + 1);
+      }
+      setBusy(false);
+      return;
+    }
+    setCur((c) => (c.length < 5 ? c + k : c));
+  };
+  const tapRef = useRefH52(tap);
+  tapRef.current = tap;
+  useEffectH51(() => {
+    const on = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "Enter") tapRef.current("enter");
+      else if (e.key === "Backspace") tapRef.current("back");
+      else if (/^[a-zA-Z]$/.test(e.key)) tapRef.current(e.key.toLowerCase());
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
+  const guesses = (word && word.guesses) || [];
+  const rows = (word && word.rows) || [];
+  const keyState = {};
+  guesses.forEach((g, i) => g.split("").forEach((ch, j) => { const s = (rows[i] || "")[j]; const rank = { g: 3, y: 2, x: 1 }; if (!keyState[ch] || rank[s] > rank[keyState[ch]]) keyState[ch] = s; }));
+  const { w, h } = hellooViewport();
+  // Tiles as big as fit: across the width, and down a short phone with the
+  // keyboard still showing.
+  const tile = Math.floor(Math.max(34, Math.min(58, (w - 40 - 4 * 6) / 5, (h - 330) / 6 - 6)));
+  const keyW = Math.max(24, Math.min(40, (w - 16 - 9 * 5) / 10));
+  const keyH = Math.max(40, Math.min(52, (h - tile * 6 - 260) / 3));
+  const grid = Array.from({ length: 6 }, (_, i) => {
+    const g = i < guesses.length ? guesses[i] : i === guesses.length && !done ? cur : "";
+    const pat = rows[i] || "";
+    return <div key={i} style={{ display: "flex", gap: 6, justifyContent: "center", animation: i === guesses.length && shake ? "hlWordShake 0.35s" : "none" }} data-testid={`word-row-${i}`}>{Array.from({ length: 5 }, (_, j) => { const ch = g[j] || ""; const s = pat[j]; return <span key={j} style={{ width: tile, height: tile, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", fontSize: tile * 0.5, fontWeight: 900, fontFamily: T.fontDisplay, textTransform: "uppercase", color: s ? "#fff" : T.ink, background: s ? HELLOO_WORD_COLORS[s] : T.surface, border: s ? "none" : `2px solid ${ch ? T.inkFaint : T.line}`, boxSizing: "border-box" }}>{ch}</span>; })}</div>;
+  });
+  const key = (k, label, wide = false) => { const s = keyState[k]; return <button key={k} type="button" data-testid={`word-key-${k}`} onClick={() => tap(k)} disabled={!word || done || busy} className="v2-tap" style={{ width: wide ? keyW * 1.5 + 2 : keyW, height: keyH, borderRadius: 7, border: "none", padding: 0, background: s ? HELLOO_WORD_COLORS[s] : T.surfaceAlt, color: s ? "#fff" : T.ink, fontSize: wide ? 11 : 15, fontWeight: 800, textTransform: label ? "none" : "uppercase", cursor: "pointer", fontFamily: T.fontBody, flexShrink: 0 }}>{label || k}</button>; };
+  const tries = guesses.length;
+  return <div role="dialog" aria-modal="true" aria-label="Word of the day" data-testid="word-screen" data-state={!word ? "loading" : done ? (word.won ? "won" : "lost") : "playing"} style={{ position: "absolute", inset: 0, zIndex: 80, background: T.bg, display: "flex", flexDirection: "column", fontFamily: T.fontBody, overflow: "hidden" }}><style>{"@keyframes hlWordShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}"}</style><div style={{ display: "flex", alignItems: "center", gap: 8, padding: "calc(10px + env(safe-area-inset-top, 0px)) 12px 6px" }}><button type="button" data-testid="word-close" onClick={onClose} aria-label="Back to chat" className="v2-tap" style={{ width: 40, height: 40, borderRadius: "50%", border: "none", background: T.surfaceAlt, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}><HlGameX size={18} color={T.ink} /></button><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 17, fontWeight: 900, color: T.ink, fontFamily: T.fontDisplay }}>Word of the day</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 700, color: T.inkFaint }}>{word ? `${hellooWordDayText(word.day)} · English · ${Math.min(tries + (done ? 0 : 1), 6)} of 6` : "Loading…"}</span></span></div><div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "center", gap: 6, padding: "4px 0" }}>{grid}</div><div style={{ minHeight: 22, textAlign: "center", padding: "0 16px", fontSize: 13, fontWeight: 800, color: err ? T.negative : T.inkSoft }} role={err ? "alert" : undefined} data-testid="word-say">{err || (busy ? "Checking…" : done ? (word.won ? `Got it in ${tries} 🎉` : `The word was ${String(word.answer || "").toUpperCase()}`) : word ? "Green: right place · Gold: in the word" : "")}</div>{done ? <div style={{ display: "flex", gap: 10, padding: "10px 16px calc(14px + env(safe-area-inset-bottom, 0px))" }}><button type="button" onClick={onClose} className="v2-tap" style={{ flex: 1, minHeight: 48, borderRadius: 999, border: `1px solid ${T.line}`, background: T.surface, color: T.inkSoft, fontSize: 14, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>Back to chat</button>{onShare ? hellooBigButton(shared ? "Sent" : "Send to chat", shared ? null : () => { setShared(true); onShare(word); }, "word-share", shared) : null}</div> : <div data-testid="word-keyboard" style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "center", padding: "8px 6px calc(10px + env(safe-area-inset-bottom, 0px))" }}>{HELLOO_WORD_KEYS.map((row, r) => <div key={r} style={{ display: "flex", gap: 5, justifyContent: "center" }}>{r === 2 ? key("enter", "Enter", true) : null}{row.split("").map((k) => key(k))}{r === 2 ? key("back", "⌫", true) : null}</div>)}</div>}</div>;
+}
+function HellooWordCard({ m }) {
+  const g = m.game || {};
+  const rows = Array.isArray(g.rows) ? g.rows : [];
+  const won = Number(g.tries) > 0;
+  const mineCard = m.from === "me";
+  const top = <div style={{ display: "flex", alignItems: "center", gap: 12, padding: 12, background: "linear-gradient(135deg,#ECFCCB,#FEF9C3)" }}><div style={{ display: "flex", flexDirection: "column", gap: 3 }}>{rows.map((r, i) => <div key={i} style={{ display: "flex", gap: 3 }}>{r.split("").map((s, j) => <span key={j} style={{ width: 13, height: 13, borderRadius: 3, background: HELLOO_WORD_COLORS[s] || "#E5E7EB" }} />)}</div>)}</div><div style={{ minWidth: 0 }}><div style={{ fontSize: 11.5, fontWeight: 800, color: "#3F6212" }}>Word of the day</div><div style={{ fontSize: 11, fontWeight: 700, color: "#65A30D" }}>{hellooWordDayText(g.day)}</div><div style={{ fontSize: 20, fontWeight: 900, color: T.ink, fontFamily: T.fontDisplay, lineHeight: 1.15 }}>{won ? `${g.tries}/6` : "X/6"}</div></div></div>;
+  return hellooCardShell("game-card-word", won ? "won" : "lost", top, won ? `Got it in ${g.tries}` : "Not today", mineCard ? "Your result" : "Can you beat it?", T.inkSoft, hellooCardButton(mineCard ? "Open" : "Play", !mineCard, m.onPlay, "game-card-word-play"));
 }
 
 
@@ -87220,8 +87532,12 @@ var hellooApi = {
   saved: (messageId) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/saved`, {}),
   prefs: (chatId, prefs) => hellooHttp.post(`/api/helloo/chats/${encodeURIComponent(chatId)}/prefs`, prefs),
   clear: (chatId) => hellooHttp.post(`/api/helloo/chats/${encodeURIComponent(chatId)}/clear`, {}),
-  // One tic-tac-toe move: the square (0-8) and the board version it was made on.
-  gameMove: (messageId, cell, version) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/game`, { cell, version }),
+  // One move in a chat game, on the board version it was made on:
+  // { cell } tic-tac-toe, { col } Connect Four, { action, token } Ludo.
+  gameMove: (messageId, body, version) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/game`, Object.assign({}, body, { version })),
+  // Word of the day. tz: the phone's minutes ahead of UTC.
+  wordToday: (tz) => hellooHttp.get(`/api/helloo/word?tz=${encodeURIComponent(tz)}`),
+  wordGuess: (guess, tz) => hellooHttp.post("/api/helloo/word/guess", { guess, tz }),
   orderStatus: (messageId, status) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/order`, { status }),
   remove: (messageId, everyone) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/delete`, { everyone: Boolean(everyone) }),
   presence: (accountId) => hellooHttp.get(`/api/helloo/people/${encodeURIComponent(accountId)}/presence`),
@@ -87498,8 +87814,9 @@ function hellooBubbleFrom(m, meAccountId, theyReadAt, voiceState, names) {
   if (m.kind === "game") {
     const g = m.game || {};
     const myMark = g.x && String(g.x) === String(meAccountId) ? "x" : g.o && String(g.o) === String(meAccountId) ? "o" : "";
+    const mySeat = Array.isArray(g.seats) ? g.seats.findIndex((s) => String(s) === String(meAccountId)) : -1;
     const v = voiceState || {};
-    return Object.assign(base, { kind: "game", game: g, myMark, onPlay: v.onPlay, onAgain: v.onAgain });
+    return Object.assign(base, { kind: "game", game: g, myMark, mySeat, onPlay: v.onPlay, onAgain: v.onAgain, onAct: v.onAct });
   }
   if (m.kind === "sticker") return Object.assign(base, { kind: "sticker", stickerId: (m.sticker && m.sticker.id) || "", stickerMine: m.sticker && m.sticker.id === "mine" ? { mood: m.sticker.mood, cup: m.sticker.cup, prop: m.sticker.prop, words: m.sticker.words } : null });
   if (m.kind === "call") {
@@ -88491,6 +88808,7 @@ function HellooRoot() {
   const [gameBusy, setGameBusy] = useStateH9(false);
   const [gameErr, setGameErr] = useStateH9("");
   const [phalOpen, setPhalOpen] = useStateH9(false);
+  const [wordOpen, setWordOpen] = useStateH9(false);
   // The dial pad looks through the people you already have.
   useEffectH9(() => { if (sheet === "dial") refreshContacts(); }, [sheet === "dial"]);
   const [filter, setFilter] = useStateH9("all");
@@ -88951,7 +89269,7 @@ function HellooRoot() {
       body.kind === "voice" ? { kind: "voice", voice: { seconds: body.seconds } }
         : body.kind === "text" ? { kind: "text", text: body.text }
           : body.kind === "post" ? { kind: "post", post: body.preview || { id: body.postId } }
-          : body.kind === "game" ? { kind: "game", game: Object.assign({ board: "........." }, body.game || {}) }
+          : body.kind === "game" ? { kind: "game", game: Object.assign(body.game && body.game.type === "c4" ? { board: ".".repeat(42) } : body.game && body.game.type === "ttt" ? { board: "........." } : {}, body.game || {}) }
           : body.kind === "sticker" ? { kind: "sticker", sticker: Object.assign({ id: body.stickerId }, body.stickerId === "mine" && body.mine ? body.mine : {}) }
           : body.kind === "video" ? { kind: "video", text: body.text || "", video: { seconds: body.seconds, width: body.width, height: body.height }, view: { mode: body.view || "keep", save: Boolean(body.allowSave) }, fx: body.fx || "", localSrc: body.localSrc }
           : body.kind === "photo" ? { kind: "photo", text: body.text || "", photo: { width: body.width, height: body.height }, view: { mode: body.view || "keep", save: Boolean(body.allowSave) }, fx: body.fx || "", localSrc: body.localSrc }
@@ -89549,13 +89867,14 @@ function HellooRoot() {
     })();
   }, [signedIn, user && user.symbolId, chatRows ? 1 : 0]);
   const putMessage = (msg) => setThreads((all) => (msg && all[msg.chatId] ? Object.assign({}, all, { [msg.chatId]: Object.assign({}, all[msg.chatId], { messages: all[msg.chatId].messages.map((x) => (x.id === msg.id ? Object.assign({}, x, msg) : x)) }) }) : all));
-  // One tic-tac-toe move. The server checks it; on "the board changed" it
-  // sends the board as it is now, and that is what is shown.
-  const moveGame = async (m, cell) => {
+  // One move in a chat game ({ cell }, { col } or Ludo's { action, token }).
+  // The server checks it; on "the board changed" it sends the board as it is
+  // now, and that is what is shown.
+  const moveGame = async (m, body) => {
     if (!m || !m.id || gameBusy) return;
     setGameBusy(true); setGameErr("");
     try {
-      const r = await hellooApi.gameMove(m.id, cell, (m.game && m.game.version) || 0);
+      const r = await hellooApi.gameMove(m.id, body, (m.game && m.game.version) || 0);
       if (r && r.message) putMessage(r.message);
     } catch (err) {
       const b = err && err.body;
@@ -89564,11 +89883,19 @@ function HellooRoot() {
     }
     setGameBusy(false);
   };
-  // A new tic-tac-toe game in the open chat: you are X and go first.
-  const startTtt = () => {
+  // A new game in the open chat: tic-tac-toe or Connect Four (you go
+  // first), or Ludo (it waits for others to join).
+  const startGame = (type) => {
     setSheet(null); setGameOpen(null);
     const chatId = openIdRef.current;
-    if (chatId) Promise.resolve(sendMessage(chatId, { kind: "game", game: { type: "ttt" } })).catch(() => {});
+    if (chatId) Promise.resolve(sendMessage(chatId, { kind: "game", game: { type } })).catch(() => {});
+  };
+  const startTtt = () => startGame("ttt");
+  // Today's Word of the day result, as a card: colours only, never letters.
+  const shareWord = (word) => {
+    const chatId = openIdRef.current;
+    if (!chatId || !word) return;
+    Promise.resolve(sendMessage(chatId, { kind: "game", game: { type: "word", day: word.day, tries: word.won ? (word.guesses || []).length : 0, rows: word.rows || [] } })).catch(() => {});
   };
   const answerOrder = async (messageId, status) => {
     setOrderBusy(messageId);
@@ -90409,7 +90736,12 @@ function HellooRoot() {
     const bubbles = hellooThreadBubbles(msgs, meId, serverChat && serverChat.theyReadAt, (m) => {
       if (m.kind === "call") return { onCallBack: () => startCall(person, Boolean(m.call && m.call.video)) };
       if (m.kind === "payment" && m.payment && m.payment.referenceId) return { onOpenReceipt: () => openGloobalReceipt(m.payment.referenceId) };
-      if (m.kind === "game" && m.id) return m.game && m.game.type === "fruit" ? { onPlay: () => setPhalOpen(true) } : { onPlay: () => { setGameErr(""); setGameOpen(m.id); }, onAgain: () => startTtt() };
+      if (m.kind === "game" && m.id) {
+        const type = m.game && m.game.type;
+        if (type === "fruit") return { onPlay: () => setPhalOpen(true) };
+        if (type === "word") return { onPlay: () => setWordOpen(true) };
+        return { onPlay: () => { setGameErr(""); setGameOpen(m.id); }, onAgain: () => startGame(type || "ttt"), onAct: (body) => { setGameErr(""); moveGame(Object.assign({ chatId: openId }, m), body); } };
+      }
       if (m.kind === "order" && m.id) return { onOpenReceipt: m.payment && m.payment.referenceId ? () => openGloobalReceipt(m.payment.referenceId) : undefined, statusBusy: orderBusy === m.id, onStatus: (status) => answerOrder(m.id, status), onRefund: () => { setPay({ amount: String((m.order && m.order.total) || ""), note: "Order sold out · money back", busy: false, error: "" }); setSheet("pay"); } };
       if (m.kind === "voice" && m.id) return { playing: voicePlay.id === m.id, progress: voicePlay.id === m.id ? voicePlay.progress : 0, onPlay: () => playVoice(m.id) };
       if (m.kind === "photo" || m.kind === "video") {
@@ -90505,8 +90837,18 @@ function HellooRoot() {
       {sheet === "pay" && <HellooPaySheet sticker={pay.sticker || ""} person={person} me={me} amount={pay.amount} onAmount={(a) => setPay((p) => Object.assign({}, p, { amount: a.replace(/^0+/, ""), error: "" }))} note={pay.note} onNote={(n) => setPay((p) => Object.assign({}, p, { note: n }))} choiceId={pay.choiceId || null} onChoice={(id) => setPay((p) => Object.assign({}, p, { choiceId: id }))} busy={pay.busy} error={pay.error} funding={payFunding(person, pay.amount, true)} blockPay={payBlocked} onClose={() => { if (!pay.busy) setSheet(null); }} onSend={() => startPay(person, openId)} />}
       {sheet === "shopmenu" && <HellooShopMenuSheet shop={person} items={menu.items} basket={menu.basket} onAdd={(it) => menuBump(it, 1)} onRemove={(it) => menuBump(it, -1)} totalText={hellooMoneyText(menuTotal, menuCurrency)} note={menu.note} onNote={(v) => setMenu((m) => Object.assign({}, m, { note: v }))} busy={menu.busy} error={menu.error} loadError={menu.loadError} paidAlready={Boolean(menu.paidRef)} funding={menu.paidRef ? null : payFunding(person, menuTotal, menuCurrency === me.currency)} blockPay={!menu.paidRef && payBlocked} onPay={async () => { if (menu.paidRef) { orderNow(person, openId, ""); return; } if (!(await hellooLocationOk())) { setMenu((m) => Object.assign({}, m, { error: HELLOO_LOCATION_NEEDED })); return; } setOrderPinOpen(true); }} onClose={() => { if (!menu.busy) setSheet(null); }} />}
       <PayPinModal open={orderPinOpen} onClose={() => setOrderPinOpen(false)} amountLabel={hellooMoneyText(menuTotal, menuCurrency)} onVerified={(pinValue) => orderNow(person, openId, pinValue)} />
-      {sheet === "games" && <HellooGamesSheet person={person} group={Boolean(serverChat && serverChat.group)} onClose={() => setSheet(null)} onTtt={startTtt} onFruit={() => { setSheet(null); setPhalOpen(true); }} />}
-      {gameOpen && (() => { const gm = bubbles.find((b) => b.id === gameOpen && b.kind === "game"); return gm ? <HellooTttSheet m={gm} person={person} busy={gameBusy} error={gameErr} onMove={(cell) => moveGame(Object.assign({ chatId: openId }, gm), cell)} onAgain={startTtt} onClose={() => { setGameOpen(null); setGameErr(""); }} /> : null; })()}
+      {sheet === "games" && <HellooGamesSheet person={person} group={Boolean(serverChat && serverChat.group)} onClose={() => setSheet(null)} onTtt={startTtt} onC4={() => startGame("c4")} onLudo={() => startGame("ludo")} onFruit={() => { setSheet(null); setPhalOpen(true); }} onWord={() => { setSheet(null); setWordOpen(true); }} />}
+      {gameOpen && (() => {
+        const gm = bubbles.find((b) => b.id === gameOpen && b.kind === "game");
+        if (!gm) return null;
+        const type = (gm.game && gm.game.type) || "ttt";
+        const at = Object.assign({ chatId: openId }, gm);
+        const close = () => { setGameOpen(null); setGameErr(""); };
+        if (type === "c4") return <HellooC4Sheet m={gm} person={person} busy={gameBusy} error={gameErr} onMove={(col) => moveGame(at, { col })} onAgain={() => startGame("c4")} onClose={close} />;
+        if (type === "ludo") return <HellooLudoSheet m={gm} busy={gameBusy} error={gameErr} onAct={(body) => moveGame(at, body)} onAgain={() => startGame("ludo")} onClose={close} />;
+        return <HellooTttSheet m={gm} person={person} busy={gameBusy} error={gameErr} onMove={(cell) => moveGame(at, { cell })} onAgain={startTtt} onClose={close} />;
+      })()}
+      {wordOpen && <HellooWordScreen onClose={() => setWordOpen(false)} onShare={shareWord} />}
       {phalOpen && <HellooPhalKaat onClose={() => setPhalOpen(false)} onSend={(score) => { Promise.resolve(sendMessage(openId, { kind: "game", game: { type: "fruit", score } })).catch(() => {}); }} />}
       {sheet === "attach" && <HellooAttachSheet onClose={() => setSheet(null)} items={[[HlImage, "Gallery", "#7C3AED", () => galleryRef.current && galleryRef.current.click()], [HlCamera, "Camera", "#DB2777", () => cameraRef.current && cameraRef.current.click()], ...(person.gloobalId ? [[HlRupee, "Pay", "#0B7A57", () => { setPay({ amount: "", note: "", busy: false, error: "" }); setSheet("pay"); }]] : [])]} />}
       {sheet === "menu" && <HellooThreadMenu chat={{ person: Object.assign({}, person, { id: person.gloobalId }) }} items={menuItems.filter(Boolean)} onClose={() => setSheet(null)} />}

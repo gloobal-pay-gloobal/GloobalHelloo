@@ -67,8 +67,12 @@ var hellooApi = {
   saved: (messageId) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/saved`, {}),
   prefs: (chatId, prefs) => hellooHttp.post(`/api/helloo/chats/${encodeURIComponent(chatId)}/prefs`, prefs),
   clear: (chatId) => hellooHttp.post(`/api/helloo/chats/${encodeURIComponent(chatId)}/clear`, {}),
-  // One tic-tac-toe move: the square (0-8) and the board version it was made on.
-  gameMove: (messageId, cell, version) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/game`, { cell, version }),
+  // One move in a chat game, on the board version it was made on:
+  // { cell } tic-tac-toe, { col } Connect Four, { action, token } Ludo.
+  gameMove: (messageId, body, version) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/game`, Object.assign({}, body, { version })),
+  // Word of the day. tz: the phone's minutes ahead of UTC.
+  wordToday: (tz) => hellooHttp.get(`/api/helloo/word?tz=${encodeURIComponent(tz)}`),
+  wordGuess: (guess, tz) => hellooHttp.post("/api/helloo/word/guess", { guess, tz }),
   orderStatus: (messageId, status) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/order`, { status }),
   remove: (messageId, everyone) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/delete`, { everyone: Boolean(everyone) }),
   presence: (accountId) => hellooHttp.get(`/api/helloo/people/${encodeURIComponent(accountId)}/presence`),
@@ -345,8 +349,9 @@ function hellooBubbleFrom(m, meAccountId, theyReadAt, voiceState, names) {
   if (m.kind === "game") {
     const g = m.game || {};
     const myMark = g.x && String(g.x) === String(meAccountId) ? "x" : g.o && String(g.o) === String(meAccountId) ? "o" : "";
+    const mySeat = Array.isArray(g.seats) ? g.seats.findIndex((s) => String(s) === String(meAccountId)) : -1;
     const v = voiceState || {};
-    return Object.assign(base, { kind: "game", game: g, myMark, onPlay: v.onPlay, onAgain: v.onAgain });
+    return Object.assign(base, { kind: "game", game: g, myMark, mySeat, onPlay: v.onPlay, onAgain: v.onAgain, onAct: v.onAct });
   }
   if (m.kind === "sticker") return Object.assign(base, { kind: "sticker", stickerId: (m.sticker && m.sticker.id) || "", stickerMine: m.sticker && m.sticker.id === "mine" ? { mood: m.sticker.mood, cup: m.sticker.cup, prop: m.sticker.prop, words: m.sticker.words } : null });
   if (m.kind === "call") {
