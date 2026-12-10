@@ -1,0 +1,18 @@
+// Paying is two steps (10 Dec 2026): the amount and Pay first; only after
+// Pay, "Pay with" and the location check, with the final Pay. Back returns
+// to the amount.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const src = readFileSync(new URL("../frontend/screens/Thread.jsx", import.meta.url), "utf8");
+const sheet = src.slice(src.indexOf("function HellooPaySheet("), src.indexOf("\n}\n", src.indexOf("function HellooPaySheet(")));
+
+test("step one shows no Pay with; its Pay opens step two", () => {
+  assert.match(sheet, /\{mode === "send" && !twoStep \? funding : null\}/);
+  assert.match(sheet, /onClick=\{twoStep \? \(\) => setChoosing\(true\) : onSend\}/);
+});
+test("step two: Pay with, the location check, the final Pay; back goes to the amount", () => {
+  assert.match(sheet, /if \(twoStep && choosing\) \{\s*return <HellooSheet onClose=\{\(\) => setChoosing\(false\)\}/);
+  assert.match(sheet, /\{funding\}/);
+  assert.match(sheet, /\{blockPay \? null : <HellooPrimary disabled=\{!n \|\| busy\} onClick=\{onSend\}/);
+});

@@ -51,8 +51,9 @@ test("location is on before paying, checked again when Pay is pressed", () => {
   assert.match(body("const startPay = async"), /if \(!\(await hellooLocationOk\(\)\)\)/);
   assert.match(body("const payNow = async"), /if \(!\(await hellooLocationOk\(\)\)\) throw new Error\(HELLOO_LOCATION_NEEDED\);/);
   assert.match(body("const orderNow = async"), /if \(!\(await hellooLocationOk\(\)\)\) throw new Error\(HELLOO_LOCATION_NEEDED\);/);
-  // While it is off, GLOOBAL's note stands where Pay goes.
-  assert.match(thread, /\{mode === "send" && blockPay \? null : mode === "send" \? <HellooPrimary/);
+  // While it is off, GLOOBAL's note stands where the final Pay goes (step
+  // two of paying, since 10 Dec).
+  assert.match(thread, /\{blockPay \? null : <HellooPrimary disabled=\{!n \|\| busy\} onClick=\{onSend\}/);
   assert.match(thread, /<PayLocationNotice state=\{location\.state\} busy=\{location\.busy\} onTurnOn=\{location\.request\} \/>/);
 });
 
