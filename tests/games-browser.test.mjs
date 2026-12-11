@@ -23,6 +23,23 @@ const req = createRequire(path.join(GLOOBAL, "package.json"));
 const { chromium } = req("playwright");
 const Rules = req(path.join(GLOOBAL, "server", "lib", "hellooGames.js"));
 const Word = req(path.join(GLOOBAL, "server", "lib", "hellooWord.js"));
+const Daily = req(path.join(GLOOBAL, "server", "lib", "hellooDaily.js"));
+// The daily-games store over a pretend table that answers like Mongo.
+function dailyTable() {
+  const rows = [];
+  let k = 0;
+  const match = (row, q) => Object.entries(q).every(([key, v]) => (key === "_id" ? row._id === v : String(row[key]) === String(v)));
+  return {
+    findOne: (q) => ({ lean: async () => { const row = rows.find((x) => match(x, q)); return row ? structuredClone(row) : null; } }),
+    findOneAndUpdate: (q, u, o) => ({ lean: async () => {
+      let row = rows.find((x) => match(x, q));
+      if (!row) { if (!o.upsert) return null; row = Object.assign({ _id: `d${++k}` }, q, u.$setOnInsert); rows.push(row); return structuredClone(row); }
+      if (u.$set) Object.assign(row, structuredClone(u.$set));
+      if (u.$inc) for (const [key, v] of Object.entries(u.$inc)) row[key] += v;
+      return structuredClone(row);
+    } }),
+  };
+}
 // The Word of the day store over a pretend table that answers like Mongo
 // for the calls lib/hellooWord.js makes.
 function wordTable() {
@@ -60,11 +77,15 @@ async function open({ messages = [], viewport = { width: 360, height: 780 }, ins
   const now = new Date().toISOString();
   const ravi = { accountId: "acc-c", gloobalId: "GL-RAVI-1", name: "Ravi Kumar", countryIso: "IN", side: "self", badge: 1 };
   const chats = [{ id: "chat-ravi", side: "self", person: ravi, lastAt: now, last: { from: "acc-c", kind: "text", preview: "Stuck in traffic" }, unread: 0 }];
+  // A game a test sets up comes as _raw (the server's own copy, secrets and
+  // all); the chat only ever gets gameOut of it, as from the real server.
+  const raw = {};
+  for (const m of messages) if (m._raw) { raw[m.id] = m._raw; m.game = Rules.gameOut(m._raw); delete m._raw; }
   const msgs = [{ id: "t0", chatId: "chat-ravi", from: "acc-c", kind: "text", text: "Stuck in traffic, 20 mins", at: now }, ...messages];
   const sent = [], moves = [];
   let n = 0;
   // dice: what Ludo's server rolls next (taken from the front).
-  const server = { msgs, sent, moves, sockets, forceStale: false, dice: [], word: Word.createHellooWord({ HellooWordDay: wordTable() }) };
+  const server = { msgs, sent, moves, sockets, raw, forceStale: false, dice: [], word: Word.createHellooWord({ HellooWordDay: wordTable() }), daily: Daily.createHellooDaily({ HellooDailyPlay: dailyTable() }) };
   const rng = () => (server.dice.length ? server.dice.shift() : 3);
   await context.route(`${API_ORIGIN}/api/helloo/**`, async (route) => {
     const r = route.request(); const p = new URL(r.url()).pathname; const method = r.method();
@@ -79,10 +100,13 @@ async function open({ messages = [], viewport = { width: 360, height: 780 }, ins
       sent.push(body);
       let game = null;
       if (body.kind === "game") {
-        const word = body.game && body.game.type === "word" ? await server.word.resultFor("acc-a", body.game.day) : null;
-        try { game = Rules.gameOut(Rules.gameFromBody(body, { fromId: "acc-a", toId: "acc-c", inGroup: false, word })); } catch (e) { return j({ code: e.code, message: e.message }, e.status); }
+        const t = body.game && body.game.type;
+        const word = t === "word" ? await server.word.resultFor("acc-a", body.game.day) : null;
+        const daily = t === "sudoku" || t === "emoji" ? await server.daily.resultFor("acc-a", t, body.game.day, body.game.level) : null;
+        try { game = Rules.gameFromBody(body, { fromId: "acc-a", toId: "acc-c", inGroup: false, word, daily }); } catch (e) { return j({ code: e.code, message: e.message }, e.status); }
       }
       const m = Object.assign({ id: `m${++n}`, chatId: "chat-ravi", from: "acc-a", at: new Date().toISOString(), clientId: body.clientId, kind: body.kind }, body.kind === "text" ? { text: body.text } : {}, game ? { game } : {});
+      if (game) { raw[m.id] = game; m.game = Rules.gameOut(game); }
       msgs.push(m);
       return j({ message: m }, 201);
     }
@@ -92,9 +116,24 @@ async function open({ messages = [], viewport = { width: 360, height: 780 }, ins
       moves.push(body);
       if (server.forceStale) { server.forceStale = false; return j({ code: "game_moved", message: "The board changed just now. Look again.", game: m.game }, 409); }
       try {
-        m.game = Rules.gameOut(Rules.gameAct(Object.assign({}, m.game), "acc-a", body, same, { members: ["acc-a", "acc-c"], rng }));
-        return j({ message: m });
+        // Older tests move the other side by editing the chat's copy: use
+        // whichever is newer.
+        const base = raw[m.id] && Number(raw[m.id].version) >= Number(m.game.version) ? raw[m.id] : m.game;
+        const next = Rules.gameAct(Object.assign({}, base), "acc-a", body, same, { members: ["acc-a", "acc-c"], rng });
+        raw[m.id] = next; m.game = Rules.gameOut(next);
+        return j({ message: m, mine: Rules.gameMine(next, "acc-a", same) });
       } catch (e) { return j({ code: e.code, message: e.message, game: m.game }, e.status); }
+    }
+    const mineRoute = p.match(/^\/api\/helloo\/messages\/([^/]+)\/game\/mine$/);
+    if (mineRoute) return j({ mine: Rules.gameMine(raw[mineRoute[1]], "acc-a", same) });
+    if (p.startsWith("/api/helloo/sudoku") || p.startsWith("/api/helloo/emoji")) {
+      const q = new URL(r.url()).searchParams;
+      try {
+        if (p === "/api/helloo/sudoku") return j({ sudoku: await server.daily.sudoku("acc-a", q.get("tz"), q.get("level")) });
+        if (p === "/api/helloo/sudoku/move") return j({ sudoku: await server.daily.sudokuMove("acc-a", body.tz, body.level, body) });
+        if (p === "/api/helloo/emoji") return j({ emoji: await server.daily.emoji("acc-a", q.get("tz")) });
+        if (p === "/api/helloo/emoji/answer") return j({ emoji: await server.daily.emojiAnswer("acc-a", body.tz, body.index, body.option) });
+      } catch (e) { return j({ code: e.code, message: e.message }, e.status || 500); }
     }
     if (p === "/api/helloo/word" || p === "/api/helloo/word/guess") {
       try {
@@ -139,7 +178,16 @@ async function open({ messages = [], viewport = { width: 360, height: 780 }, ins
   await page.getByText("Ravi Kumar").first().click();
   await page.getByTestId("helloo-game-handle").waitFor({ timeout: 10000 });
   const pushUpdate = async (message) => { for (const ws of sockets) ws.send(JSON.stringify({ type: "update", message })); await page.waitForTimeout(500); };
-  return { context, page, errors, swipe, server, pushUpdate };
+  // The other player moves (by default Ravi, acc-c), checked by the real
+  // rules, and the chat gets the update live.
+  const other = async (m, body, by = "acc-c", opts = {}) => {
+    const g = server.raw[m.id];
+    const next = Rules.gameAct(g, by, Object.assign({ version: g.version }, body), same, Object.assign({ members: ["acc-a", "acc-c"], rng }, opts));
+    server.raw[m.id] = next; m.game = Rules.gameOut(next);
+    await pushUpdate(m);
+    return next;
+  };
+  return { context, page, errors, swipe, server, pushUpdate, other, cdp };
 }
 
 test("the game button sits on the left edge, drags up and down, stays left, and is remembered", async () => {
@@ -180,8 +228,7 @@ test("the game button sits on the left edge, drags up and down, stays left, and 
   const sheet = await page.getByTestId("games-sheet").innerText();
   assert.match(sheet, /Play with Ravi/i);
   assert.match(sheet, /no money, no bets, no prizes/);
-  for (const soon of ["game-chess", "game-sudoku"]) assert.equal(await page.getByTestId(soon).isDisabled(), true, `${soon} should say Soon`);
-  for (const ready of ["game-ttt", "game-c4", "game-ludo", "game-fruit", "game-word"]) assert.equal(await page.getByTestId(ready).isDisabled(), false, `${ready} should be playable`);
+  for (const ready of ["ttt", "c4", "chess", "battle", "ludo", "draw", "bingo", "dots", "snakes", "fruit", "word", "sudoku", "emoji"]) assert.equal(await page.getByTestId(`game-${ready}`).isDisabled(), false, `${ready} should be playable`);
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -296,9 +343,12 @@ test("a friend's score card opens Phal Kaat to beat it", async () => {
   await context.close();
 });
 
-test("tic-tac-toe is offered for two only; in a group it says so", async () => {
+test("tic-tac-toe, Connect Four, Chess and Battleship are offered for two only; in a group they say so", async () => {
   const src = fs.readFileSync(path.join(ROOT, "frontend", "screens", "Games.jsx"), "utf8");
-  assert.match(src, /tile\("ttt", "Tic-tac-toe", group \? "For two" : "1 min", "game-ttt", group \? null : onTtt\)/);
+  for (const [k, n] of [["ttt", "Tic-tac-toe"], ["c4", "Connect Four"], ["chess", "Chess"], ["battle", "Battleship"]]) assert.ok(src.includes(`tile("${k}", "${n}", { two: true })`), k);
+  assert.match(src, /const off = opts\.soon \|\| \(opts\.two && group\);/);
+  assert.match(src, /opts\.soon \? "Soon" : "For two"/);
+  for (const k of ["ttt", "c4", "chess", "battle"]) assert.throws(() => Rules.gameFromBody({ game: { type: k } }, { fromId: "acc-a", toId: null, inGroup: true }), (e) => e.code === "game_for_two");
   const app = fs.readFileSync(path.join(ROOT, "frontend", "HellooApp.jsx"), "utf8");
   assert.match(app, /<HellooGamesSheet person=\{person\} group=\{Boolean\(serverChat && serverChat\.group\)\}/);
 });
@@ -424,6 +474,30 @@ test("Word of the day: type on the keyboard, the server colours each try, win, s
   await context.close();
 });
 
+// Games mid-play, for the size checks: you (acc-a) to move in each.
+function partyGames() {
+  const m2 = { members: ["acc-a", "acc-c"] };
+  const go = (g, by, body, opts = {}) => Rules.gameAct(g, by, Object.assign({ version: g.version }, body), same, Object.assign({}, m2, opts));
+  let chess = Rules.gameFromBody({ game: { type: "chess" } }, { fromId: "acc-a", toId: "acc-c" });
+  chess = go(chess, "acc-a", { from: "e2", to: "e4" }); chess = go(chess, "acc-c", { from: "e7", to: "e5" });
+  let battle = Rules.gameFromBody({ game: { type: "battle" } }, { fromId: "acc-a", toId: "acc-c" });
+  battle = go(battle, "acc-a", { action: "place", shuffle: true }); battle = go(battle, "acc-c", { action: "place", ships: [[0, 1, 2, 3], [16, 24, 32], [18, 19, 20], [40, 41], [62, 63]] });
+  battle = go(battle, "acc-a", { action: "fire", cell: 9 }); battle = go(battle, "acc-c", { action: "fire", cell: 30 });
+  let bingo = Rules.gameFromBody({ game: { type: "bingo" } }, { fromId: "acc-a", toId: "acc-c" });
+  bingo = go(bingo, "acc-c", { action: "join" }); bingo = go(bingo, "acc-a", { action: "card", shuffle: true }); bingo = go(bingo, "acc-c", { action: "card", shuffle: true }); bingo = go(bingo, "acc-a", { action: "start" });
+  for (const n of [7, 19, 3, 22]) bingo = go(bingo, bingo.turnSeat === 0 ? "acc-a" : "acc-c", { action: "call", number: n });
+  let draw = Rules.gameFromBody({ game: { type: "draw" } }, { fromId: "acc-a", toId: "acc-c" });
+  draw = go(draw, "acc-c", { action: "join" }); draw = go(draw, "acc-a", { action: "start" }, { now: Date.now() });
+  draw = go(draw, "acc-a", { action: "draw", stroke: { c: "#DB2777", w: 6, p: [150, 100, 850, 500, 150, 900] } });
+  let dots = Rules.gameFromBody({ game: { type: "dots" } }, { fromId: "acc-a", toId: "acc-c" });
+  dots = go(dots, "acc-c", { action: "join" }); dots = go(dots, "acc-a", { action: "start" });
+  for (const l of [0, 4, 20, 8]) dots = go(dots, dots.turnSeat === 0 ? "acc-a" : "acc-c", { action: "line", line: l });
+  let snakes = Rules.gameFromBody({ game: { type: "snakes" } }, { fromId: "acc-a", toId: "acc-c" });
+  snakes = go(snakes, "acc-c", { action: "join" }); snakes = go(snakes, "acc-a", { action: "start" });
+  snakes = go(snakes, "acc-a", { action: "roll" }, { rng: () => 4 }); snakes = go(snakes, "acc-c", { action: "roll" }, { rng: () => 5 });
+  return [chess, battle, bingo, draw, dots, snakes];
+}
+
 // Nothing off the screen, nothing sideways, on small and large phones, with
 // Android's buttons at the bottom.
 const SIZES = [{ width: 320, height: 568 }, { width: 360, height: 640 }, { width: 360, height: 780 }, { width: 412, height: 915 }];
@@ -460,10 +534,13 @@ for (const vp of SIZES) {
       { id: "gc", chatId: "chat-ravi", from: "acc-a", kind: "game", game: Rules.gameOut(Rules.newC4("acc-a", "acc-c")), at },
       { id: "gl", chatId: "chat-ravi", from: "acc-a", kind: "game", game: Rules.gameOut(lu), at },
       { id: "gw", chatId: "chat-ravi", from: "acc-c", kind: "game", game: { type: "word", day: "2026-12-11", tries: 4, rows: ["xxyxx", "xgyxx", "ggxyg", "ggggg"] }, at },
+      ...partyGames().map((r) => ({ id: `p-${r.type}`, chatId: "chat-ravi", from: "acc-a", kind: "game", _raw: r, at })),
+      { id: "gsu", chatId: "chat-ravi", from: "acc-c", kind: "game", game: { type: "sudoku", day: "2026-12-11", level: "hard", won: true, seconds: 402, tries: 1, hints: 0 }, at },
+      { id: "gem", chatId: "chat-ravi", from: "acc-c", kind: "game", game: { type: "emoji", day: "2026-12-11", won: true, tries: 4, rows: ["ggxgg"], seconds: 41 }, at },
     ];
     const { context, page, errors } = await open({ messages, viewport: vp, inset: 48 });
     const tag = `${vp.width}x${vp.height}`;
-    for (const card of ["game-card-ttt", "game-card-c4", "game-card-ludo", "game-card-word"]) {
+    for (const card of ["game-card-ttt", "game-card-c4", "game-card-ludo", "game-card-word", "game-card-chess", "game-card-battle", "game-card-bingo", "game-card-draw", "game-card-dots", "game-card-snakes", "game-card-sudoku", "game-card-emoji"]) {
       const b = await page.getByTestId(card).last().boundingBox();
       assert.ok(b && b.x >= 0 && b.x + b.width <= vp.width, `${tag}: ${card} is off the side`);
     }
@@ -477,7 +554,7 @@ for (const vp of SIZES) {
     await page.waitForTimeout(400);
     if (await page.getByTestId("games-sheet").count()) await page.mouse.click(vp.width / 2, 40);
     await page.waitForTimeout(300);
-    for (const [card, sheet] of [["game-card-ttt", "ttt-sheet"], ["game-card-c4", "c4-sheet"], ["game-card-ludo", "ludo-sheet"]]) {
+    for (const [card, sheet] of [["game-card-ttt", "ttt-sheet"], ["game-card-c4", "c4-sheet"], ["game-card-ludo", "ludo-sheet"], ["game-card-chess", "chess-sheet"], ["game-card-battle", "battle-sheet"], ["game-card-bingo", "bingo-sheet"], ["game-card-draw", "draw-sheet"], ["game-card-dots", "dots-sheet"], ["game-card-snakes", "snakes-sheet"]]) {
       await page.getByTestId(card).last().scrollIntoViewIfNeeded();
       await page.getByTestId(card).last().getByTestId("game-card-play").click();
       await page.getByTestId(sheet).waitFor();
@@ -487,6 +564,16 @@ for (const vp of SIZES) {
       if (SHOTS && (vp.width === 320 || vp.width === 412)) await page.screenshot({ path: path.join(SHOTS, `fit-${tag}-${sheet}.png`) });
       await page.getByText("Back to chat").click();
       await page.getByTestId(sheet).waitFor({ state: "detached" });
+    }
+    for (const [kind, screen, close] of [["sudoku", "sudoku-screen", "sudoku-close"], ["emoji", "emoji-screen", "emoji-close"]]) {
+      await page.getByTestId("helloo-game-handle").tap();
+      await page.getByTestId(`game-${kind}`).click();
+      await waitState(page, screen, "playing");
+      await page.waitForTimeout(300);
+      await fits(page, screen, vp, `${tag} ${kind}`);
+      if (SHOTS && (vp.width === 320 || vp.width === 412)) await page.screenshot({ path: path.join(SHOTS, `fit-${tag}-${kind}.png`) });
+      await page.getByTestId(close).click();
+      await page.getByTestId(screen).waitFor({ state: "detached" });
     }
     await page.getByTestId("game-card-word-play").last().click();
     await waitState(page, "word-screen", "playing");
@@ -500,3 +587,218 @@ for (const vp of SIZES) {
     await context.close();
   });
 }
+
+// ── Chess, Battleship, Bingo, Draw & Guess, Dots, Snakes, Sudoku, Emoji ──
+const startFromSheet = async (page, server, kind) => {
+  await page.getByTestId("helloo-game-handle").tap();
+  await page.getByTestId(`game-${kind}`).click();
+  await page.getByTestId(`game-card-${kind}`).last().waitFor();
+  return server.msgs.filter((m) => m.kind === "game" && m.game.type === kind).at(-1);
+};
+const openCard = async (page, kind, sheet) => { await page.getByTestId(`game-card-${kind}`).last().getByTestId("game-card-play").click(); await page.getByTestId(sheet).waitFor(); };
+
+test("Chess: tap a piece to see its moves, tap a dot to move; the other side's move arrives; checkmate", async () => {
+  const { context, page, server, other, errors } = await open();
+  const gm = await startFromSheet(page, server, "chess");
+  await waitState(page, "game-card-chess", "your-turn");
+  await openCard(page, "chess", "chess-sheet");
+  await page.getByTestId("chess-f2").click();
+  assert.equal(await page.getByTestId("chess-f3").evaluate((b) => b.querySelectorAll("span").length > 0), true, "a dot on f3");
+  await page.getByTestId("chess-f3").click();
+  await waitState(page, "chess-sheet", "their-turn");
+  assert.deepEqual(server.moves.at(-1), { from: "f2", to: "f3", version: 0 });
+  await other(gm, { from: "e7", to: "e5" });
+  await waitState(page, "chess-sheet", "your-turn");
+  assert.match(await page.getByTestId("chess-last").innerText(), /e5/);
+  await shot(page, "20-chess");
+  await page.getByTestId("chess-g2").click(); await page.getByTestId("chess-g4").click();
+  await waitState(page, "chess-sheet", "their-turn");
+  await other(gm, { from: "d8", to: "h4" });
+  await waitState(page, "chess-sheet", "lost");
+  assert.match(await page.getByTestId("chess-sheet-say").innerText(), /checkmate/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("Battleship: shuffle and place ships; the fleet stays secret; fire, hit, fire again", async () => {
+  const { context, page, server, other, errors } = await open();
+  const gm = await startFromSheet(page, server, "battle");
+  await openCard(page, "battle", "battle-sheet");
+  await waitState(page, "battle-sheet", "setup");
+  await page.getByTestId("battle-shuffle").click();
+  await shot(page, "21-battle-place");
+  await page.getByTestId("battle-ready").click();
+  await waitState(page, "battle-sheet", "waiting-ready");
+  const placed = server.moves.at(-1);
+  assert.equal(placed.action, "place"); assert.equal(placed.ships.length, 5);
+  assert.ok(!JSON.stringify(gm.game).includes("fleets"), "the chat's copy has no fleet");
+  // Ravi's fleet: a known one, so we know where to hit.
+  await other(gm, { action: "place", ships: [[0, 1, 2, 3], [16, 24, 32], [18, 19, 20], [40, 41], [62, 63]] });
+  await waitState(page, "battle-sheet", "your-turn");
+  await page.getByTestId("sea-0").click();
+  await page.waitForFunction(() => /Fire again/.test(document.querySelector("[data-testid=battle-sheet-say]")?.innerText || ""));
+  await page.getByTestId("sea-5").click();
+  await waitState(page, "battle-sheet", "their-turn");
+  assert.equal(server.raw[gm.id].shots[0][0], "x"); assert.equal(server.raw[gm.id].shots[0][5], "o");
+  await shot(page, "22-battle-play");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("Bingo: fill your card in secret, a friend joins, start, call numbers, lines light up", async () => {
+  const { context, page, server, other, errors } = await open();
+  const gm = await startFromSheet(page, server, "bingo");
+  await openCard(page, "bingo", "bingo-sheet");
+  await waitState(page, "bingo-sheet", "making");
+  for (let i = 0; i < 25; i++) await page.getByTestId(`bingo-place-${i}`).click();
+  await shot(page, "23-bingo-card");
+  await page.getByTestId("bingo-ready").click();
+  await page.getByTestId("bingo-num-1").waitFor();
+  assert.deepEqual(server.moves.at(-1).card, Array.from({ length: 25 }, (_, i) => i + 1));
+  assert.ok(!JSON.stringify(gm.game).includes('"card'), "the chat never gets a card");
+  await other(gm, { action: "join" });
+  await other(gm, { action: "card", shuffle: true });
+  await waitState(page, "bingo-sheet", "can-start");
+  await page.getByTestId("party-start").click();
+  await waitState(page, "bingo-sheet", "your-turn");
+  for (const n of [1, 2, 3, 4]) {
+    await page.getByTestId(`bingo-num-${n}`).click();
+    await waitState(page, "bingo-sheet", "their-turn");
+    const pick = [21, 22, 23, 24][n - 1];
+    await other(gm, { action: "call", number: pick });
+    await waitState(page, "bingo-sheet", "your-turn");
+  }
+  await page.getByTestId("bingo-num-5").click();
+  await waitState(page, "bingo-sheet", "their-turn");
+  assert.equal(server.raw[gm.id].marks[0], 1, "the top row is full");
+  assert.equal(await page.locator("[data-testid=bingo-card] button").evaluateAll((b) => b.filter((x) => getComputedStyle(x).backgroundColor === "rgb(225, 29, 72)").length), 5, "its five squares light up");
+  await shot(page, "24-bingo-play");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("Draw & Guess: the drawer sees the word and draws with a finger; the guesser types the word", async () => {
+  const { context, page, server, other, cdp, errors } = await open();
+  const gm = await startFromSheet(page, server, "draw");
+  await openCard(page, "draw", "draw-sheet");
+  await other(gm, { action: "join" });
+  await page.getByTestId("party-start").click();
+  await waitState(page, "draw-sheet", "drawing");
+  const word = server.raw[gm.id].hidden.word;
+  await page.waitForFunction((w) => (document.querySelector("[data-testid=draw-word]")?.innerText || "").toLowerCase().includes(w), word);
+  assert.ok(!JSON.stringify(gm.game).includes(`"${word}"`), "the chat's copy has no word");
+  const box = await page.getByTestId("draw-canvas").boundingBox();
+  const pts = Array.from({ length: 12 }, (_, i) => ({ x: box.x + 30 + i * 14, y: box.y + 40 + Math.sin(i / 2) * 30 }));
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [pts[0]] });
+  for (const p of pts.slice(1)) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [p] }); await page.waitForTimeout(40); }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=draw-canvas] path").length >= 1);
+  await page.waitForTimeout(800);
+  const strokes = server.raw[gm.id].strokes;
+  assert.equal(strokes.length, 1, "one line reached the server");
+  assert.ok(strokes[0].p.length >= 20, `the whole line came through (${strokes[0].p.length / 2} points)`);
+  await shot(page, "25-draw-drawing");
+  // Ravi guesses it; the round is over; Ravi's turn to draw.
+  await other(gm, { action: "guess", text: word });
+  await other(gm, { action: "next" });
+  await waitState(page, "draw-sheet", "guessing");
+  assert.equal(await page.getByTestId("draw-word").count(), 0, "no word for a guesser");
+  const word2 = server.raw[gm.id].hidden.word;
+  await other(gm, { action: "draw", stroke: { c: "#DB2777", w: 6, p: [100, 100, 500, 500, 900, 100] } });
+  await page.getByTestId("draw-input").fill("zzz");
+  await page.getByTestId("draw-guess").click();
+  await page.waitForFunction(() => /zzz/.test(document.querySelector("[data-testid=draw-guesses]")?.innerText || ""));
+  await shot(page, "26-draw-guessing");
+  await page.getByTestId("draw-input").fill(word2.toUpperCase());
+  await page.getByTestId("draw-guess").click();
+  await waitState(page, "draw-sheet", "got-it");
+  assert.ok(server.raw[gm.id].scores[0] > 50);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("Dots and Boxes and Snakes & Ladders: lines, a closed box, a ladder", async () => {
+  const { context, page, server, other, errors } = await open();
+  const dg = await startFromSheet(page, server, "dots");
+  await openCard(page, "dots", "dots-sheet");
+  await other(dg, { action: "join" });
+  await page.getByTestId("party-start").click();
+  await waitState(page, "dots-sheet", "your-turn");
+  await page.getByTestId("dots-line-0").click();
+  await waitState(page, "dots-sheet", "their-turn");
+  await other(dg, { action: "line", line: 4 });
+  await page.getByTestId("dots-line-20").click();
+  await waitState(page, "dots-sheet", "their-turn");
+  await other(dg, { action: "line", line: 8 });
+  await page.getByTestId("dots-line-21").click();
+  await waitState(page, "dots-sheet", "your-turn");
+  await page.waitForFunction(() => /closed a box/.test(document.querySelector("[data-testid=dots-sheet-say]")?.innerText || ""));
+  assert.equal(server.raw[dg.id].boxes[0], "0");
+  await shot(page, "27-dots");
+  await page.getByText("Back to chat").click();
+  const sg = await startFromSheet(page, server, "snakes");
+  await openCard(page, "snakes", "snakes-sheet");
+  await other(sg, { action: "join" });
+  await page.getByTestId("party-start").click();
+  await waitState(page, "snakes-sheet", "your-turn");
+  server.dice.push(4);
+  await page.getByTestId("snakes-roll").click();
+  await waitState(page, "snakes-sheet", "their-turn");
+  assert.match(await page.getByTestId("snakes-last").innerText(), /up the ladder to 25/);
+  await shot(page, "28-snakes");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("Sudoku: a wrong number counts, a right one stays, a hint fills one; solve it and send the time", async () => {
+  const { context, page, server, errors } = await open();
+  await page.getByTestId("helloo-game-handle").tap();
+  await page.getByTestId("game-sudoku").click();
+  await waitState(page, "sudoku-screen", "playing");
+  const tz = await page.evaluate(() => -new Date().getTimezoneOffset());
+  const p = Daily.sudokuFor(Word.dayFor(tz), "easy");
+  const holes = [...p.givens].map((c, i) => (c === "0" ? i : -1)).filter((i) => i >= 0);
+  await page.getByTestId(`su-${holes[0]}`).click();
+  await page.getByTestId(`sudoku-key-${(Number(p.solution[holes[0]]) % 9) + 1}`).click();
+  await page.waitForFunction(() => /Not that one/.test(document.querySelector("[data-testid=sudoku-say]")?.innerText || ""));
+  await page.getByTestId(`sudoku-key-${p.solution[holes[0]]}`).click();
+  await page.waitForFunction(([i, d]) => document.querySelector(`[data-testid=su-${i}]`)?.innerText === d, [holes[0], p.solution[holes[0]]]);
+  await page.getByTestId(`su-${holes[1]}`).click();
+  await page.getByTestId("sudoku-hint").click();
+  await page.waitForFunction(([i, d]) => document.querySelector(`[data-testid=su-${i}]`)?.innerText === d, [holes[1], p.solution[holes[1]]]);
+  await shot(page, "29-sudoku");
+  for (const i of holes.slice(2)) { await page.getByTestId(`su-${i}`).click(); await page.getByTestId(`sudoku-key-${p.solution[i]}`).click(); await page.waitForFunction(([c, d]) => document.querySelector(`[data-testid=su-${c}]`)?.innerText === d, [i, p.solution[i]]); }
+  await waitState(page, "sudoku-screen", "won");
+  await page.getByTestId("sudoku-share").click();
+  await page.getByTestId("sudoku-close").click();
+  await page.getByTestId("game-card-sudoku").last().waitFor();
+  assert.match(await page.getByTestId("game-card-sudoku").last().innerText(), /You solved it/);
+  assert.equal(server.sent.at(-1).game.type, "sudoku");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("Emoji movie: five films, the answer only after choosing, the score goes to the chat", async () => {
+  const { context, page, server, errors } = await open();
+  await page.getByTestId("helloo-game-handle").tap();
+  await page.getByTestId("game-emoji").click();
+  await waitState(page, "emoji-screen", "playing");
+  const tz = await page.evaluate(() => -new Date().getTimezoneOffset());
+  const films = Daily.emojiFor(Word.dayFor(tz));
+  await shot(page, "30-emoji");
+  for (let k = 0; k < 5; k++) {
+    await page.waitForFunction((clue) => (document.querySelector("[data-testid=emoji-clue]")?.innerText || "").includes(clue), films[k].clue);
+    const options = await page.$$eval("[data-testid^=emoji-option-]", (els) => els.map((e) => e.innerText));
+    const want = k === 2 ? options.find((o) => o !== films[k].answer) : films[k].answer;
+    await page.getByTestId(`emoji-option-${options.indexOf(want)}`).click();
+    if (k === 2) await page.waitForFunction((a) => (document.body.innerText || "").includes(`It was ${a}`), films[k].answer);
+  }
+  await waitState(page, "emoji-screen", "done");
+  assert.equal(await page.getByTestId("emoji-score").innerText(), "4/5");
+  await page.getByTestId("emoji-share").click();
+  await page.getByTestId("emoji-close").click();
+  await page.getByTestId("game-card-emoji").last().waitFor();
+  assert.match(await page.getByTestId("game-card-emoji").last().innerText(), /4\/5/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

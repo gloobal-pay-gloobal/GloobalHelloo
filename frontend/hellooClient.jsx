@@ -73,6 +73,13 @@ var hellooApi = {
   // Word of the day. tz: the phone's minutes ahead of UTC.
   wordToday: (tz) => hellooHttp.get(`/api/helloo/word?tz=${encodeURIComponent(tz)}`),
   wordGuess: (guess, tz) => hellooHttp.post("/api/helloo/word/guess", { guess, tz }),
+  // Your own secret part of a game: your Bingo card, your fleet, your word.
+  gameMine: (messageId) => hellooHttp.get(`/api/helloo/messages/${encodeURIComponent(messageId)}/game/mine`),
+  // Sudoku and Emoji movie, played alone; every move checked by the server.
+  sudoku: (tz, level) => hellooHttp.get(`/api/helloo/sudoku?tz=${encodeURIComponent(tz)}&level=${encodeURIComponent(level || "easy")}`),
+  sudokuMove: (body) => hellooHttp.post("/api/helloo/sudoku/move", body),
+  emoji: (tz) => hellooHttp.get(`/api/helloo/emoji?tz=${encodeURIComponent(tz)}`),
+  emojiAnswer: (tz, index, option) => hellooHttp.post("/api/helloo/emoji/answer", { tz, index, option }),
   orderStatus: (messageId, status) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/order`, { status }),
   remove: (messageId, everyone) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/delete`, { everyone: Boolean(everyone) }),
   presence: (accountId) => hellooHttp.get(`/api/helloo/people/${encodeURIComponent(accountId)}/presence`),
@@ -351,7 +358,7 @@ function hellooBubbleFrom(m, meAccountId, theyReadAt, voiceState, names) {
     const myMark = g.x && String(g.x) === String(meAccountId) ? "x" : g.o && String(g.o) === String(meAccountId) ? "o" : "";
     const mySeat = Array.isArray(g.seats) ? g.seats.findIndex((s) => String(s) === String(meAccountId)) : -1;
     const v = voiceState || {};
-    return Object.assign(base, { kind: "game", game: g, myMark, mySeat, onPlay: v.onPlay, onAgain: v.onAgain, onAct: v.onAct });
+    return Object.assign(base, { kind: "game", game: g, myMark, mySeat, names: v.names || null, onPlay: v.onPlay, onAgain: v.onAgain, onAct: v.onAct });
   }
   if (m.kind === "sticker") return Object.assign(base, { kind: "sticker", stickerId: (m.sticker && m.sticker.id) || "", stickerMine: m.sticker && m.sticker.id === "mine" ? { mood: m.sticker.mood, cup: m.sticker.cup, prop: m.sticker.prop, words: m.sticker.words } : null });
   if (m.kind === "call") {
