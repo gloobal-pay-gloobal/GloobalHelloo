@@ -6505,6 +6505,9 @@ var GLOOBAL_SESSION_KEY = "gloobal.session.v1";
 // not opened the app in a month re-enters through the full phone → OTP flow
 // rather than seeing a lock screen for an account they may no longer use.
 var GLOOBAL_SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1e3;
+// A Helloo sign-in (its token says app: "helloo") lasts 90 days unused on
+// the server, so the phone keeps it as long.
+var GLOOBAL_HELLOO_SESSION_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1e3;
 
 // localStorage throws in Safari private mode and when storage is disabled,
 // so every access is guarded — a storage failure degrades to "no persisted
@@ -6758,7 +6761,9 @@ function gloobalSessionLoad() {
     // treated as fresh rather than expired — dropping someone mid-use over
     // a field they never had is the worse failure.
     const age = parsed.savedAt ? Date.now() - parsed.savedAt : 0;
-    if (age > GLOOBAL_SESSION_MAX_AGE_MS) {
+    const claims = parsed.token ? gloobalTokenClaims(parsed.token) : null;
+    const maxAge = claims && claims.app === "helloo" ? GLOOBAL_HELLOO_SESSION_MAX_AGE_MS : GLOOBAL_SESSION_MAX_AGE_MS;
+    if (age > maxAge) {
       gloobalSessionClear();
       return null;
     }
@@ -6984,6 +6989,98 @@ function gloobalSessionClear() {
 }
 
 
+// backend/services/api/appVersion.js
+//
+// ── AN OPEN COPY THAT IS WEEKS OLD UPDATES ITSELF ───────────────────────
+//
+// A phone can keep the app open in the background for weeks (seen 11 Dec
+// 2026: a copy of Helloo loaded on 21 Nov was still running on 11 Dec).
+// That copy runs the code of the day it was loaded, with every bug fixed
+// since: its old sign-in handling signed the person straight back out
+// after they signed in.
+//
+// When the app comes back to the screen after a while away, this asks the
+// site which build is live (the hashed /assets/index-*.js that index.html
+// names) and, if it is not the one running, reloads — unless `busy()` says
+// now is a bad moment (a call, a payment), in which case it waits for the
+// next return.
+var GLOOBAL_VERSION_CHECK_AFTER_MS = 30 * 60 * 1000;
+var gloobalVersionWatching = false;
+
+// The build this page is running, from its own script tag.
+function gloobalRunningBuild() {
+  try {
+    const tag = [...document.querySelectorAll("script[src]")].map((s) => s.getAttribute("src") || "").find((src) => /\/assets\/index-[^/]+\.js/.test(src));
+    const m = tag && tag.match(/\/assets\/index-[^/?#]+\.js/);
+    return m ? m[0] : "";
+  } catch (e) {
+    return "";
+  }
+}
+
+// The build the site serves now, or "" when that cannot be told.
+async function gloobalLiveBuild() {
+  try {
+    const res = await fetch(`/?build=${Date.now()}`, { cache: "no-store", credentials: "omit" });
+    if (!res.ok) return "";
+    const m = (await res.text()).match(/\/assets\/index-[^"'?#\s]+\.js/);
+    return m ? m[0] : "";
+  } catch (e) {
+    return "";
+  }
+}
+
+// The app's offline copy (its service worker) still holds the old build:
+// fetch the new one into it first, or the reload would show the old one
+// again. It takes over by itself (skipWaiting); wait for that, briefly.
+async function gloobalTakeNewWorker() {
+  try {
+    if (typeof navigator === "undefined" || !navigator.serviceWorker) return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) return;
+    await reg.update();
+    if (!reg.installing && !reg.waiting) return;
+    await new Promise((resolve) => {
+      const t = setTimeout(resolve, 8000);
+      navigator.serviceWorker.addEventListener("controllerchange", () => { clearTimeout(t); resolve(); }, { once: true });
+    });
+  } catch (e) {
+    // Reload anyway: at worst the next open shows the new build.
+  }
+}
+
+// Start once per page. `busy`: a function saying not now.
+function gloobalWatchForNewVersion(busy) {
+  if (gloobalVersionWatching || typeof document === "undefined" || typeof window === "undefined") return;
+  gloobalVersionWatching = true;
+  let hiddenAt = 0;
+  let checking = false;
+  const check = async () => {
+    if (checking) return;
+    checking = true;
+    try {
+      const running = gloobalRunningBuild();
+      if (!running) return;
+      const live = await gloobalLiveBuild();
+      if (live && live !== running && !(typeof busy === "function" && busy())) {
+        await gloobalTakeNewWorker();
+        window.location.reload();
+      }
+    } finally {
+      checking = false;
+    }
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+    if (hiddenAt && Date.now() - hiddenAt >= GLOOBAL_VERSION_CHECK_AFTER_MS) check();
+  });
+  // A page brought back whole from the browser's memory (bfcache).
+  window.addEventListener("pageshow", (event) => { if (event && event.persisted) check(); });
+  // And a page left open on screen for a long time.
+  setInterval(() => { if (document.visibilityState === "visible") check(); }, 6 * 60 * 60 * 1000);
+}
+
+
 // src/services/api/gloobalApi.js
 //
 // The real Gloobal backend surface, as one namespace object. Ported from
@@ -7113,6 +7210,11 @@ async function gloobalCareCall(run) {
     };
   }
 }
+
+// Which app is this: "" for GLOOBAL, "helloo" in Helloo. Sent with a
+// sign-in so the server can give Helloo its longer one.
+var gloobalClientApp = "";
+function gloobalSetClientApp(app) { gloobalClientApp = app === "helloo" ? "helloo" : ""; }
 
 var GloobalApi = {
   baseUrl: GLOOBAL_API_BASE,
@@ -7285,7 +7387,9 @@ var GloobalApi = {
     try {
       const result = await gloobalApiClient.post(
         "/api/login",
-        { symbolId: identifier, secureId: identifier, identifier, pin },
+        // Helloo says so (gloobalSetClientApp, called by Helloo): its sign-in
+        // lasts 90 days unused instead of GLOOBAL's seven.
+        Object.assign({ symbolId: identifier, secureId: identifier, identifier, pin }, gloobalClientApp ? { app: gloobalClientApp } : {}),
         // credentialCheck: a wrong PIN here is a 401 about the PIN, not about
         // any token this device is still holding. Signing in on a device that
         // already had a live session must not destroy that session because
@@ -77439,6 +77543,9 @@ function GloobalId() {
     return () => window.removeEventListener(GLOOBAL_SESSION_EXPIRED_EVENT, onSessionExpired);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // A copy left open for weeks updates itself when it comes back to the
+  // screen (backend/services/api/appVersion.js).
+  useEffect15(() => { if (typeof gloobalWatchForNewVersion === "function") gloobalWatchForNewVersion(); }, []);
   // The in-app notification list, over whatever screen is showing. Opened
   // from the Profile tab's "Notifications" row, and by tapping a
   // promotional or system push.
@@ -83376,6 +83483,24 @@ function hellooShopColors() {
   return { accent: "#0B7A55" };
 }
 
+// Me → Notifications (11 Dec 2026): on or off on this phone, and whether a
+// notification shows the message or only who it is from. A private chat
+// never notifies, whatever is set here.
+function HellooNotificationsPanel({ push = "off", onTurnOn, showText = null, onShowText }) {
+  const on = push === "on";
+  const state = on ? "On on this phone" : push === "blocked" ? "Blocked in this browser's settings" : push === "unsupported" ? "Not on this browser. Install Helloo to your home screen." : "Off on this phone";
+  const sw = (value, onClick, testid, label) => <button type="button" role="switch" aria-checked={Boolean(value)} aria-label={label} data-testid={testid} disabled={value === null} onClick={onClick} style={{ width: 46, height: 28, borderRadius: 999, border: "none", padding: 0, background: value ? T.accent : T.line, position: "relative", flexShrink: 0, cursor: "pointer" }}><span style={{ position: "absolute", top: 4, left: value ? 22 : 4, width: 20, height: 20, borderRadius: "50%", background: "#fff", transition: "left .18s" }} /></button>;
+  const row = (title, text, right, testid) => <div data-testid={testid} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px" }}><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14.5, fontWeight: 800, color: T.ink }}>{title}</span><span style={{ display: "block", fontSize: 12.5, color: T.inkSoft, marginTop: 2, lineHeight: 1.45 }}>{text}</span></span>{right}</div>;
+  return <div data-testid="helloo-notifications-panel">
+    <HellooCard>
+      {row("Notifications", state, on ? <span style={{ fontSize: 12, fontWeight: 800, color: HT.free }}>On</span> : push === "off" ? <button type="button" data-testid="helloo-push-on" onClick={onTurnOn} className="v2-tap" style={{ border: "none", borderRadius: 999, background: T.accent, color: "#fff", fontWeight: 800, fontSize: 13, padding: "8px 14px", cursor: "pointer", fontFamily: T.fontBody }}>Turn on</button> : null, "helloo-push-state")}
+      <div style={{ height: 1, background: T.line, margin: "0 14px" }} />
+      {row("Show message text", showText === false ? "Only who it's from: “Papa · New message”." : "What they wrote, a few lines at a time.", sw(showText, () => onShowText(!showText), "helloo-push-text", "Show message text"), "helloo-push-text-row")}
+    </HellooCard>
+    <div style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, color: T.inkSoft, margin: "14px 4px 0", lineHeight: 1.45 }}><HlLock size={13} color={T.inkFaint} style={{ flexShrink: 0, marginTop: 2 }} /><span>Private chats never notify. A call from one still rings, as “Helloo”, without a name or picture.</span></div>
+  </div>;
+}
+
 
 // ───── helloo: screens/Reach.jsx ─────
 // frontend/screens/Reach.jsx
@@ -89181,6 +89306,9 @@ function hellooMissedUnseen(calls, seenAt, now = Date.now()) {
 // but nothing here pretends they work.
 
 var HELLOO_PIN_LENGTH = 6;
+// A sign-in made here is Helloo's: 90 days unused, not GLOOBAL's seven
+// (gloobalApi.js login, server issueAuthToken).
+if (typeof gloobalSetClientApp === "function") gloobalSetClientApp("helloo");
 
 function hellooSignedInUser() {
   const session = typeof gloobalSessionLoad === "function" ? gloobalSessionLoad() : null;
@@ -89189,13 +89317,23 @@ function hellooSignedInUser() {
 
 // Path or query that should open a chat once signed in:
 //   ?chat=<chatId>                       a Helloo notification
+//     &game=<messageId>                  …opening that game ("Play")
+//   ?callback=<chatId>[&video=1]         "Call back" on a missed call
+//   ?post=<postId>                       a Social notification ("See post")
+//   ?social=activity                     a new follower
 //   ?collection=<id>                     a saved collection somebody shared
 //   /p/<digits>, /u/<digits>, /s/<digits> a GLOOBAL QR or pay link
 function hellooDeepLink() {
   try {
     const url = new URL(window.location.href);
     const chat = url.searchParams.get("chat");
-    if (chat) return { chatId: chat, reply: url.searchParams.get("reply") === "1" };
+    const game = url.searchParams.get("game");
+    if (chat) return { chatId: chat, reply: url.searchParams.get("reply") === "1", game: game && /^[A-Za-z0-9_-]{1,40}$/.test(game) ? game : "" };
+    const back = url.searchParams.get("callback");
+    if (back) return { callback: back, video: url.searchParams.get("video") === "1" };
+    const post = url.searchParams.get("post");
+    if (post && /^[a-f0-9]{24}$/i.test(post)) return { post };
+    if (url.searchParams.get("social")) return { social: true };
     const shelf = url.searchParams.get("collection");
     if (shelf && /^[a-f0-9]{24}$/i.test(shelf)) return { collection: shelf };
     if (url.searchParams.get("requests")) return { requests: true };
@@ -89604,6 +89742,8 @@ function HellooRoot() {
   // Games in a chat (screens/Games.jsx): the tic-tac-toe message open as a
   // board, a move on its way, and Phal Kaat open.
   const [gameOpen, setGameOpen] = useStateH9(null);
+  // A "Call back" tapped on a missed-call notification, waiting for the call list.
+  const [pendingCallback, setPendingCallback] = useStateH9(null);
   const [gameBusy, setGameBusy] = useStateH9(false);
   const [gameErr, setGameErr] = useStateH9("");
   const [phalOpen, setPhalOpen] = useStateH9(false);
@@ -89738,6 +89878,12 @@ function HellooRoot() {
     hellooApi.saveReach({ picture }).then(() => setToast(picture.mode === "photo" ? "People see your photo" : picture.mode === "emoji" ? `People see ${picture.emoji} instead of your photo` : "Your photo is hidden · people see your initials")).catch((err) => { setMyReach((r) => (r ? Object.assign({}, r, { picture: before }) : r)); setToast(err.message); });
   };
   // Privacy: hide when I am online and when I was last seen.
+  // Me → Notifications → Show message text (11 Dec): off, a notification
+  // says who wrote, never what.
+  const setPushText = (show) => {
+    setMyReach((r) => (r ? Object.assign({}, r, { pushText: show }) : r));
+    hellooApi.saveReach({ pushText: show }).then(() => setToast(show ? "Notifications show the message" : "Notifications show only who it's from")).catch((err) => { setMyReach((r) => (r ? Object.assign({}, r, { pushText: !show }) : r)); setToast(err.message); });
+  };
   const setHideLastSeen = (hide) => {
     setMyReach((r) => (r ? Object.assign({}, r, { hideLastSeen: hide }) : r));
     hellooApi.saveReach({ hideLastSeen: hide }).then(() => setToast(hide ? "Nobody sees when you're online now" : "People you chat with see when you're online")).catch((err) => { setMyReach((r) => (r ? Object.assign({}, r, { hideLastSeen: !hide }) : r)); setToast(err.message); });
@@ -89856,12 +90002,21 @@ function HellooRoot() {
     if (!signedIn) return;
     const link = hellooDeepLink();
     if (!link) return;
+    // The link decides where Helloo opens, not "whatever happened last"
+    // below: the address is cleared here, so that check can't see it.
+    openedOnLatest.current = true;
     hellooClearDeepLink();
     if (link.requests) { setScreen("requests"); return; }
     if (link.calls) { setTab("calls"); return; }
     if (link.collection) { setTab("social"); setSocialOpenShelf(link.collection); return; }
+    if (link.post) { setTab("social"); setSocialOpenPost(link.post); return; }
+    if (link.social) { setTab("social"); return; }
+    // "Call back" from a missed call: the call rings once the call list is in.
+    if (link.callback) { setTab("calls"); setPendingCallback({ chatId: link.callback, video: link.video }); return; }
     if (link.chatId) {
       openChat(link.chatId);
+      // "Play" on a game notification: its board opens over the chat.
+      if (link.game) { setGameErr(""); setGameOpen(link.game); }
       // "Reply" on a notification where the phone can't type in it: the
       // chat opens with the message box ready.
       if (link.reply) setTimeout(() => { try { const box = document.querySelector('[aria-label="Message"]'); if (box) box.focus(); } catch (e) { /* ignore */ } }, 900);
@@ -90910,6 +91065,9 @@ function HellooRoot() {
   const [callMin, setCallMin] = useStateH9(false);
   useEffectH9(() => { if (!call) setCallMin(false); }, [call]);
   const callRef = useRefH9(null);
+  // A copy left open for weeks updates itself when it comes back to the
+  // screen (GLOOBAL backend/services/api/appVersion.js) — never during a call.
+  useEffectH9(() => { if (typeof gloobalWatchForNewVersion === "function") gloobalWatchForNewVersion(() => Boolean(callRef.current && callRef.current.state !== "ended")); }, []);
   callRef.current = call;
   const peerRef = useRefH9(null);
   const localRef = useRefH9(null);
@@ -91108,6 +91266,13 @@ function HellooRoot() {
       setToast(code === "call_needs_allow" ? `${person.name.split(" ")[0]} takes calls only from people they've allowed. Message them first.` : code === "busy" ? err.message : gloobalApiIsUnreachable(err) ? "The GLOOBAL server is waking up. Try again." : err.message);
     }
   };
+  // "Call back" from a missed-call notification: the person from that call.
+  useEffectH9(() => {
+    if (!pendingCallback || !callLog) return;
+    const c = callLog.find((x) => String(x.chatId) === String(pendingCallback.chatId));
+    setPendingCallback(null);
+    if (c) startCall(hellooCallFrom(c, photos).person, pendingCallback.video);
+  }, [pendingCallback, callLog]);
   // Say yes to the rate with your PIN (once in five minutes), then ring.
   // Nothing is paid now: the seconds are paid as the call runs.
   const callPaid = (pinGiven) => {
@@ -91844,7 +92009,7 @@ function HellooRoot() {
     if (title === "Privacy") { refreshMyReach(); setSheet("privacy"); return; }
     if (title === "Colours") setScreen("theme");
     else if (title === "Blocked people") { refreshBlocked(); setScreen("blocked"); }
-    else if (title === "Notifications") turnOnPush();
+    else if (title === "Notifications") setSheet("notifications");
   };
   const shareHelloo = async () => {
     const url = typeof buildGloobalPayUrl === "function" ? buildGloobalPayUrl(me.gloobalId, "person") : HELLOO_SITE;
@@ -91898,7 +92063,7 @@ function HellooRoot() {
     return shell(<HellooRequestsScreen me={me} requests={reqs} onAllow={(r) => answerAsk(r, "allow")} onDecline={(r) => answerAsk(r, "decline")} onPaid={(r, price) => answerAsk(r, "paid", price)} currency={(myReach && myReach.currency) || (me && me.currency)} onBack={() => setScreen(null)} />);
   }
   if (screen === "me") {
-    return shell(<><HellooMeScreen me={me} earned={myReach && myReach.month ? { text: hellooMoneyText((myReach.month.earned || 0) - (myReach.month.gaveBack || 0), myReach.currency), sub: myReach.month.payers ? `from ${myReach.month.payers} ${myReach.month.payers === 1 ? "person" : "people"} who paid to reach you` : "Nobody has paid to reach you yet this month" } : null} onEarned={() => { earningsFromMe.current = true; openEarnings(""); }} onHelp={() => window.open(HELLOO_GLOOBAL_SITE, "_blank", "noopener")} stats={{ text: `${contacts.length} ${contacts.length === 1 ? "person" : "people"} from GLOOBAL · ${rows.length} ${rows.length === 1 ? "chat" : "chats"} · no fees` }} rows={meRows} onRow={onMeRow} onQr={() => setScreen("qr")} onCopy={async () => { try { await navigator.clipboard.writeText(me.gloobalId); setToast("GLOOBAL ID copied"); } catch (e) { setToast("Could not copy"); } }} onShare={shareHelloo} onOpenGloobal={() => window.open(HELLOO_GLOOBAL_SITE, "_blank", "noopener")} onSignOut={() => signOut("Signed out")} onBack={() => setScreen(null)} />{faceSheets}{sheet === "privacy" && <HellooSheet title="Privacy" onClose={() => setSheet(null)}><HellooPrivacyPanel picture={myReach && myReach.picture} me={me} disabled={!myReach} onPicture={setPicture} online={myReach ? !myReach.hideLastSeen : null} onOnline={(show) => setHideLastSeen(!show)} /></HellooSheet>}</>);
+    return shell(<><HellooMeScreen me={me} earned={myReach && myReach.month ? { text: hellooMoneyText((myReach.month.earned || 0) - (myReach.month.gaveBack || 0), myReach.currency), sub: myReach.month.payers ? `from ${myReach.month.payers} ${myReach.month.payers === 1 ? "person" : "people"} who paid to reach you` : "Nobody has paid to reach you yet this month" } : null} onEarned={() => { earningsFromMe.current = true; openEarnings(""); }} onHelp={() => window.open(HELLOO_GLOOBAL_SITE, "_blank", "noopener")} stats={{ text: `${contacts.length} ${contacts.length === 1 ? "person" : "people"} from GLOOBAL · ${rows.length} ${rows.length === 1 ? "chat" : "chats"} · no fees` }} rows={meRows} onRow={onMeRow} onQr={() => setScreen("qr")} onCopy={async () => { try { await navigator.clipboard.writeText(me.gloobalId); setToast("GLOOBAL ID copied"); } catch (e) { setToast("Could not copy"); } }} onShare={shareHelloo} onOpenGloobal={() => window.open(HELLOO_GLOOBAL_SITE, "_blank", "noopener")} onSignOut={() => signOut("Signed out")} onBack={() => setScreen(null)} />{faceSheets}{sheet === "privacy" && <HellooSheet title="Privacy" onClose={() => setSheet(null)}><HellooPrivacyPanel picture={myReach && myReach.picture} me={me} disabled={!myReach} onPicture={setPicture} online={myReach ? !myReach.hideLastSeen : null} onOnline={(show) => setHideLastSeen(!show)} /></HellooSheet>}{sheet === "notifications" && <HellooSheet title="Notifications" onClose={() => setSheet(null)}><HellooNotificationsPanel push={push} onTurnOn={turnOnPush} showText={myReach ? myReach.pushText !== false : null} onShowText={setPushText} /></HellooSheet>}</>);
   }
   if (screen === "bazaar") {
     return shell(<HellooBazaarScreen query={bazaarQ} onQuery={setBazaarQ} countryIso={user && user.countryIso} ownerKey={user && user.symbolId} onOpen={openBazaarShop} onToast={setToast} onBack={() => setScreen(null)} onEarn={() => { setScreen(null); setTab("earn"); }} onUsedChat={(person) => openChatWith(person.gloobalId, false, false, "self")} onUsedPay={(seller, amount, item) => { Promise.resolve(openChatWith(seller.gloobalId, false, false, "self")).then(() => { setPay({ amount: String(amount), note: String((item && item.title) || "").slice(0, 60), busy: false, error: "" }); setSheet("pay"); }).catch(() => {}); }} />);

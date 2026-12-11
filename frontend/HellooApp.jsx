@@ -12,6 +12,9 @@
 import { useState as useStateH9, useEffect as useEffectH9, useMemo as useMemoH9, useRef as useRefH9, useCallback as useCallbackH9 } from "react";
 
 var HELLOO_PIN_LENGTH = 6;
+// A sign-in made here is Helloo's: 90 days unused, not GLOOBAL's seven
+// (gloobalApi.js login, server issueAuthToken).
+if (typeof gloobalSetClientApp === "function") gloobalSetClientApp("helloo");
 
 function hellooSignedInUser() {
   const session = typeof gloobalSessionLoad === "function" ? gloobalSessionLoad() : null;
@@ -20,13 +23,23 @@ function hellooSignedInUser() {
 
 // Path or query that should open a chat once signed in:
 //   ?chat=<chatId>                       a Helloo notification
+//     &game=<messageId>                  …opening that game ("Play")
+//   ?callback=<chatId>[&video=1]         "Call back" on a missed call
+//   ?post=<postId>                       a Social notification ("See post")
+//   ?social=activity                     a new follower
 //   ?collection=<id>                     a saved collection somebody shared
 //   /p/<digits>, /u/<digits>, /s/<digits> a GLOOBAL QR or pay link
 function hellooDeepLink() {
   try {
     const url = new URL(window.location.href);
     const chat = url.searchParams.get("chat");
-    if (chat) return { chatId: chat, reply: url.searchParams.get("reply") === "1" };
+    const game = url.searchParams.get("game");
+    if (chat) return { chatId: chat, reply: url.searchParams.get("reply") === "1", game: game && /^[A-Za-z0-9_-]{1,40}$/.test(game) ? game : "" };
+    const back = url.searchParams.get("callback");
+    if (back) return { callback: back, video: url.searchParams.get("video") === "1" };
+    const post = url.searchParams.get("post");
+    if (post && /^[a-f0-9]{24}$/i.test(post)) return { post };
+    if (url.searchParams.get("social")) return { social: true };
     const shelf = url.searchParams.get("collection");
     if (shelf && /^[a-f0-9]{24}$/i.test(shelf)) return { collection: shelf };
     if (url.searchParams.get("requests")) return { requests: true };
@@ -435,6 +448,8 @@ function HellooRoot() {
   // Games in a chat (screens/Games.jsx): the tic-tac-toe message open as a
   // board, a move on its way, and Phal Kaat open.
   const [gameOpen, setGameOpen] = useStateH9(null);
+  // A "Call back" tapped on a missed-call notification, waiting for the call list.
+  const [pendingCallback, setPendingCallback] = useStateH9(null);
   const [gameBusy, setGameBusy] = useStateH9(false);
   const [gameErr, setGameErr] = useStateH9("");
   const [phalOpen, setPhalOpen] = useStateH9(false);
@@ -569,6 +584,12 @@ function HellooRoot() {
     hellooApi.saveReach({ picture }).then(() => setToast(picture.mode === "photo" ? "People see your photo" : picture.mode === "emoji" ? `People see ${picture.emoji} instead of your photo` : "Your photo is hidden · people see your initials")).catch((err) => { setMyReach((r) => (r ? Object.assign({}, r, { picture: before }) : r)); setToast(err.message); });
   };
   // Privacy: hide when I am online and when I was last seen.
+  // Me → Notifications → Show message text (11 Dec): off, a notification
+  // says who wrote, never what.
+  const setPushText = (show) => {
+    setMyReach((r) => (r ? Object.assign({}, r, { pushText: show }) : r));
+    hellooApi.saveReach({ pushText: show }).then(() => setToast(show ? "Notifications show the message" : "Notifications show only who it's from")).catch((err) => { setMyReach((r) => (r ? Object.assign({}, r, { pushText: !show }) : r)); setToast(err.message); });
+  };
   const setHideLastSeen = (hide) => {
     setMyReach((r) => (r ? Object.assign({}, r, { hideLastSeen: hide }) : r));
     hellooApi.saveReach({ hideLastSeen: hide }).then(() => setToast(hide ? "Nobody sees when you're online now" : "People you chat with see when you're online")).catch((err) => { setMyReach((r) => (r ? Object.assign({}, r, { hideLastSeen: !hide }) : r)); setToast(err.message); });
@@ -687,12 +708,21 @@ function HellooRoot() {
     if (!signedIn) return;
     const link = hellooDeepLink();
     if (!link) return;
+    // The link decides where Helloo opens, not "whatever happened last"
+    // below: the address is cleared here, so that check can't see it.
+    openedOnLatest.current = true;
     hellooClearDeepLink();
     if (link.requests) { setScreen("requests"); return; }
     if (link.calls) { setTab("calls"); return; }
     if (link.collection) { setTab("social"); setSocialOpenShelf(link.collection); return; }
+    if (link.post) { setTab("social"); setSocialOpenPost(link.post); return; }
+    if (link.social) { setTab("social"); return; }
+    // "Call back" from a missed call: the call rings once the call list is in.
+    if (link.callback) { setTab("calls"); setPendingCallback({ chatId: link.callback, video: link.video }); return; }
     if (link.chatId) {
       openChat(link.chatId);
+      // "Play" on a game notification: its board opens over the chat.
+      if (link.game) { setGameErr(""); setGameOpen(link.game); }
       // "Reply" on a notification where the phone can't type in it: the
       // chat opens with the message box ready.
       if (link.reply) setTimeout(() => { try { const box = document.querySelector('[aria-label="Message"]'); if (box) box.focus(); } catch (e) { /* ignore */ } }, 900);
@@ -1741,6 +1771,9 @@ function HellooRoot() {
   const [callMin, setCallMin] = useStateH9(false);
   useEffectH9(() => { if (!call) setCallMin(false); }, [call]);
   const callRef = useRefH9(null);
+  // A copy left open for weeks updates itself when it comes back to the
+  // screen (GLOOBAL backend/services/api/appVersion.js) — never during a call.
+  useEffectH9(() => { if (typeof gloobalWatchForNewVersion === "function") gloobalWatchForNewVersion(() => Boolean(callRef.current && callRef.current.state !== "ended")); }, []);
   callRef.current = call;
   const peerRef = useRefH9(null);
   const localRef = useRefH9(null);
@@ -1939,6 +1972,13 @@ function HellooRoot() {
       setToast(code === "call_needs_allow" ? `${person.name.split(" ")[0]} takes calls only from people they've allowed. Message them first.` : code === "busy" ? err.message : gloobalApiIsUnreachable(err) ? "The GLOOBAL server is waking up. Try again." : err.message);
     }
   };
+  // "Call back" from a missed-call notification: the person from that call.
+  useEffectH9(() => {
+    if (!pendingCallback || !callLog) return;
+    const c = callLog.find((x) => String(x.chatId) === String(pendingCallback.chatId));
+    setPendingCallback(null);
+    if (c) startCall(hellooCallFrom(c, photos).person, pendingCallback.video);
+  }, [pendingCallback, callLog]);
   // Say yes to the rate with your PIN (once in five minutes), then ring.
   // Nothing is paid now: the seconds are paid as the call runs.
   const callPaid = (pinGiven) => {
@@ -2675,7 +2715,7 @@ function HellooRoot() {
     if (title === "Privacy") { refreshMyReach(); setSheet("privacy"); return; }
     if (title === "Colours") setScreen("theme");
     else if (title === "Blocked people") { refreshBlocked(); setScreen("blocked"); }
-    else if (title === "Notifications") turnOnPush();
+    else if (title === "Notifications") setSheet("notifications");
   };
   const shareHelloo = async () => {
     const url = typeof buildGloobalPayUrl === "function" ? buildGloobalPayUrl(me.gloobalId, "person") : HELLOO_SITE;
@@ -2729,7 +2769,7 @@ function HellooRoot() {
     return shell(<HellooRequestsScreen me={me} requests={reqs} onAllow={(r) => answerAsk(r, "allow")} onDecline={(r) => answerAsk(r, "decline")} onPaid={(r, price) => answerAsk(r, "paid", price)} currency={(myReach && myReach.currency) || (me && me.currency)} onBack={() => setScreen(null)} />);
   }
   if (screen === "me") {
-    return shell(<><HellooMeScreen me={me} earned={myReach && myReach.month ? { text: hellooMoneyText((myReach.month.earned || 0) - (myReach.month.gaveBack || 0), myReach.currency), sub: myReach.month.payers ? `from ${myReach.month.payers} ${myReach.month.payers === 1 ? "person" : "people"} who paid to reach you` : "Nobody has paid to reach you yet this month" } : null} onEarned={() => { earningsFromMe.current = true; openEarnings(""); }} onHelp={() => window.open(HELLOO_GLOOBAL_SITE, "_blank", "noopener")} stats={{ text: `${contacts.length} ${contacts.length === 1 ? "person" : "people"} from GLOOBAL · ${rows.length} ${rows.length === 1 ? "chat" : "chats"} · no fees` }} rows={meRows} onRow={onMeRow} onQr={() => setScreen("qr")} onCopy={async () => { try { await navigator.clipboard.writeText(me.gloobalId); setToast("GLOOBAL ID copied"); } catch (e) { setToast("Could not copy"); } }} onShare={shareHelloo} onOpenGloobal={() => window.open(HELLOO_GLOOBAL_SITE, "_blank", "noopener")} onSignOut={() => signOut("Signed out")} onBack={() => setScreen(null)} />{faceSheets}{sheet === "privacy" && <HellooSheet title="Privacy" onClose={() => setSheet(null)}><HellooPrivacyPanel picture={myReach && myReach.picture} me={me} disabled={!myReach} onPicture={setPicture} online={myReach ? !myReach.hideLastSeen : null} onOnline={(show) => setHideLastSeen(!show)} /></HellooSheet>}</>);
+    return shell(<><HellooMeScreen me={me} earned={myReach && myReach.month ? { text: hellooMoneyText((myReach.month.earned || 0) - (myReach.month.gaveBack || 0), myReach.currency), sub: myReach.month.payers ? `from ${myReach.month.payers} ${myReach.month.payers === 1 ? "person" : "people"} who paid to reach you` : "Nobody has paid to reach you yet this month" } : null} onEarned={() => { earningsFromMe.current = true; openEarnings(""); }} onHelp={() => window.open(HELLOO_GLOOBAL_SITE, "_blank", "noopener")} stats={{ text: `${contacts.length} ${contacts.length === 1 ? "person" : "people"} from GLOOBAL · ${rows.length} ${rows.length === 1 ? "chat" : "chats"} · no fees` }} rows={meRows} onRow={onMeRow} onQr={() => setScreen("qr")} onCopy={async () => { try { await navigator.clipboard.writeText(me.gloobalId); setToast("GLOOBAL ID copied"); } catch (e) { setToast("Could not copy"); } }} onShare={shareHelloo} onOpenGloobal={() => window.open(HELLOO_GLOOBAL_SITE, "_blank", "noopener")} onSignOut={() => signOut("Signed out")} onBack={() => setScreen(null)} />{faceSheets}{sheet === "privacy" && <HellooSheet title="Privacy" onClose={() => setSheet(null)}><HellooPrivacyPanel picture={myReach && myReach.picture} me={me} disabled={!myReach} onPicture={setPicture} online={myReach ? !myReach.hideLastSeen : null} onOnline={(show) => setHideLastSeen(!show)} /></HellooSheet>}{sheet === "notifications" && <HellooSheet title="Notifications" onClose={() => setSheet(null)}><HellooNotificationsPanel push={push} onTurnOn={turnOnPush} showText={myReach ? myReach.pushText !== false : null} onShowText={setPushText} /></HellooSheet>}</>);
   }
   if (screen === "bazaar") {
     return shell(<HellooBazaarScreen query={bazaarQ} onQuery={setBazaarQ} countryIso={user && user.countryIso} ownerKey={user && user.symbolId} onOpen={openBazaarShop} onToast={setToast} onBack={() => setScreen(null)} onEarn={() => { setScreen(null); setTab("earn"); }} onUsedChat={(person) => openChatWith(person.gloobalId, false, false, "self")} onUsedPay={(seller, amount, item) => { Promise.resolve(openChatWith(seller.gloobalId, false, false, "self")).then(() => { setPay({ amount: String(amount), note: String((item && item.title) || "").slice(0, 60), busy: false, error: "" }); setSheet("pay"); }).catch(() => {}); }} />);

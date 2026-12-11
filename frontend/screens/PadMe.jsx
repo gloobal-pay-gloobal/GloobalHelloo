@@ -438,3 +438,21 @@ function hellooShopColors() {
   } catch (e) { /* fall through */ }
   return { accent: "#0B7A55" };
 }
+
+// Me → Notifications (11 Dec 2026): on or off on this phone, and whether a
+// notification shows the message or only who it is from. A private chat
+// never notifies, whatever is set here.
+function HellooNotificationsPanel({ push = "off", onTurnOn, showText = null, onShowText }) {
+  const on = push === "on";
+  const state = on ? "On on this phone" : push === "blocked" ? "Blocked in this browser's settings" : push === "unsupported" ? "Not on this browser. Install Helloo to your home screen." : "Off on this phone";
+  const sw = (value, onClick, testid, label) => <button type="button" role="switch" aria-checked={Boolean(value)} aria-label={label} data-testid={testid} disabled={value === null} onClick={onClick} style={{ width: 46, height: 28, borderRadius: 999, border: "none", padding: 0, background: value ? T.accent : T.line, position: "relative", flexShrink: 0, cursor: "pointer" }}><span style={{ position: "absolute", top: 4, left: value ? 22 : 4, width: 20, height: 20, borderRadius: "50%", background: "#fff", transition: "left .18s" }} /></button>;
+  const row = (title, text, right, testid) => <div data-testid={testid} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px" }}><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14.5, fontWeight: 800, color: T.ink }}>{title}</span><span style={{ display: "block", fontSize: 12.5, color: T.inkSoft, marginTop: 2, lineHeight: 1.45 }}>{text}</span></span>{right}</div>;
+  return <div data-testid="helloo-notifications-panel">
+    <HellooCard>
+      {row("Notifications", state, on ? <span style={{ fontSize: 12, fontWeight: 800, color: HT.free }}>On</span> : push === "off" ? <button type="button" data-testid="helloo-push-on" onClick={onTurnOn} className="v2-tap" style={{ border: "none", borderRadius: 999, background: T.accent, color: "#fff", fontWeight: 800, fontSize: 13, padding: "8px 14px", cursor: "pointer", fontFamily: T.fontBody }}>Turn on</button> : null, "helloo-push-state")}
+      <div style={{ height: 1, background: T.line, margin: "0 14px" }} />
+      {row("Show message text", showText === false ? "Only who it's from: “Papa · New message”." : "What they wrote, a few lines at a time.", sw(showText, () => onShowText(!showText), "helloo-push-text", "Show message text"), "helloo-push-text-row")}
+    </HellooCard>
+    <div style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, color: T.inkSoft, margin: "14px 4px 0", lineHeight: 1.45 }}><HlLock size={13} color={T.inkFaint} style={{ flexShrink: 0, marginTop: 2 }} /><span>Private chats never notify. A call from one still rings, as “Helloo”, without a name or picture.</span></div>
+  </div>;
+}
