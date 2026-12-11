@@ -75,6 +75,10 @@ var hellooApi = {
   wordGuess: (guess, tz) => hellooHttp.post("/api/helloo/word/guess", { guess, tz }),
   // Your own secret part of a game: your Bingo card, your fleet, your word.
   gameMine: (messageId) => hellooHttp.get(`/api/helloo/messages/${encodeURIComponent(messageId)}/game/mine`),
+  // Chess ratings: your own, and a leaderboard ("friends", "group" with its
+  // id, or "everyone").
+  compete: () => hellooHttp.get("/api/helloo/compete/chess"),
+  competeBoard: (ring, groupId) => hellooHttp.get(`/api/helloo/compete/chess/board?ring=${encodeURIComponent(ring || "friends")}${groupId ? `&group=${encodeURIComponent(groupId)}` : ""}`),
   // Sudoku and Emoji movie, played alone; every move checked by the server.
   sudoku: (tz, level) => hellooHttp.get(`/api/helloo/sudoku?tz=${encodeURIComponent(tz)}&level=${encodeURIComponent(level || "easy")}`),
   sudokuMove: (body) => hellooHttp.post("/api/helloo/sudoku/move", body),
@@ -358,7 +362,7 @@ function hellooBubbleFrom(m, meAccountId, theyReadAt, voiceState, names) {
     const myMark = g.x && String(g.x) === String(meAccountId) ? "x" : g.o && String(g.o) === String(meAccountId) ? "o" : "";
     const mySeat = Array.isArray(g.seats) ? g.seats.findIndex((s) => String(s) === String(meAccountId)) : -1;
     const v = voiceState || {};
-    return Object.assign(base, { kind: "game", game: g, myMark, mySeat, names: v.names || null, onPlay: v.onPlay, onAgain: v.onAgain, onAct: v.onAct });
+    return Object.assign(base, { kind: "game", game: g, myMark, mySeat, meId: String(meAccountId || ""), names: v.names || null, onPlay: v.onPlay, onAgain: v.onAgain, onAct: v.onAct, onOpenGame: v.onOpenGame, onCup: v.onCup });
   }
   if (m.kind === "sticker") return Object.assign(base, { kind: "sticker", stickerId: (m.sticker && m.sticker.id) || "", stickerMine: m.sticker && m.sticker.id === "mine" ? { mood: m.sticker.mood, cup: m.sticker.cup, prop: m.sticker.prop, words: m.sticker.words } : null });
   if (m.kind === "call") {

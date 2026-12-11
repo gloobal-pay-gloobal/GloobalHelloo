@@ -187,19 +187,47 @@ function hellooChessState(m) {
   return g.turn === m.myMark ? "your-turn" : "their-turn";
 }
 var HELLOO_CHESS_REASON = { checkmate: "checkmate", resigned: "resigned", stalemate: "stalemate: no move left", repetition: "the same position three times", material: "not enough pieces to win", fifty: "fifty moves without a capture" };
+// The other player's first name: from the group's names in a cup game,
+// else the person this chat is with.
+function hellooChessOpp(m, person) {
+  const g = (m && m.game) || {};
+  const names = (m && m.names) || {};
+  if (g.cup || !person) return (m.myMark === "x" ? names[g.o] : m.myMark === "o" ? names[g.x] : "") || "Them";
+  return hellooFirstName(person);
+}
+// "Rated · +16", what the game did to your rating.
+function hellooChessDelta(m) {
+  const g = (m && m.game) || {};
+  if (!g.delta || !m.myMark) return "";
+  const d = Number(g.delta[m.myMark]) || 0;
+  return `${d >= 0 ? "+" : "−"}${Math.abs(d)}`;
+}
 function HellooChessCard({ m, person }) {
   const g = m.game || {};
   const state = hellooChessState(m);
-  const first = hellooFirstName(person);
-  const line = { "your-turn": [`Your turn · move ${Math.floor((g.moves || 0) / 2) + 1}`, "#059669"], "their-turn": [`${first}'s turn`, T.inkFaint], won: ["You won 🎉", "#059669"], lost: [`${first} won`, T.inkSoft], draw: ["A draw", T.inkSoft], watching: ["Chess", T.inkFaint], over: ["Game over", T.inkSoft], starting: ["Sending…", T.inkFaint] }[state];
-  const top = <button type="button" onClick={m.onPlay} disabled={!m.onPlay} aria-label="Open the board" style={{ display: "flex", justifyContent: "center", width: "100%", padding: 10, border: "none", background: "#EDE9FE", cursor: m.onPlay ? "pointer" : "default" }}><HellooChessBoard g={g} size={150} flip={m.myMark === "o"} /></button>;
+  const first = hellooChessOpp(m, person);
+  const names = m.names || {};
+  const pair = `${names[g.x] || "White"} vs ${names[g.o] || "Black"}`;
+  const delta = hellooChessDelta(m);
+  const line = { "your-turn": [`Your turn · move ${Math.floor((g.moves || 0) / 2) + 1}`, "#059669"], "their-turn": [`${first}'s turn`, T.inkFaint], won: [`You won 🎉${delta ? ` · ${delta}` : ""}`, "#059669"], lost: [`${first} won${delta ? ` · ${delta}` : ""}`, T.inkSoft], draw: [`A draw${delta ? ` · ${delta}` : ""}`, T.inkSoft], watching: [g.cup ? pair : "Chess", T.inkFaint], over: [g.cup ? `${pair} · ${g.winner === "draw" ? "½–½" : g.winner === "x" ? "1–0" : "0–1"}` : "Game over", T.inkSoft], starting: ["Sending…", T.inkFaint] }[state];
+  // A cup's game is small: a group can hold many of them.
+  const side = (id, white) => <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: (g.winner === (white ? "x" : "o")) ? 900 : 700, color: T.ink, minWidth: 0 }}><span style={{ width: 10, height: 10, borderRadius: 3, background: white ? "#fff" : "#1F1535", border: "1.5px solid #1F1535", flexShrink: 0 }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{names[id] || (white ? "White" : "Black")}</span></span>;
+  if (g.cup) {
+    const cupTop = <button type="button" onClick={m.onPlay} disabled={!m.onPlay} aria-label="Open the board" style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: 10, border: "none", background: "linear-gradient(135deg,#EDE9FE,#FCE7F3)", cursor: m.onPlay ? "pointer" : "default", textAlign: "left", fontFamily: T.fontBody }}><span style={{ pointerEvents: "none", flexShrink: 0 }}><HellooChessBoard g={g} size={68} flip={m.myMark === "o"} /></span><span style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}><span style={{ alignSelf: "flex-start", padding: "1px 7px", borderRadius: 999, background: "#6D28D9", color: "#fff", fontSize: 10, fontWeight: 900 }}>🏆 Round {g.cupRound} · board {g.cupBoard}</span>{side(g.x, true)}{side(g.o, false)}</span></button>;
+    const done = state === "won" || state === "lost" || state === "draw" || state === "over";
+    return hellooCardShell("game-card-chess", state, cupTop, "Cup game", line[0], line[1], done ? hellooCardButton("Cup", true, m.onCup, "game-card-cup") : hellooCardButton(state === "your-turn" ? "Play" : "View", state === "your-turn", m.onPlay, "game-card-play"));
+  }
+  const top = <button type="button" onClick={m.onPlay} disabled={!m.onPlay} aria-label="Open the board" style={{ position: "relative", display: "flex", justifyContent: "center", width: "100%", padding: 10, border: "none", background: "#EDE9FE", cursor: m.onPlay ? "pointer" : "default" }}><span style={{ pointerEvents: "none" }}><HellooChessBoard g={g} size={150} flip={m.myMark === "o"} /></span>{g.rated ? <span data-testid="chess-card-rated" style={{ position: "absolute", top: 8, right: 8, padding: "2px 7px", borderRadius: 999, background: g.cup ? "#6D28D9" : "#fff", color: g.cup ? "#fff" : "#6D28D9", fontSize: 10, fontWeight: 900, boxShadow: "0 1px 4px rgba(0,0,0,0.15)" }}>{g.cup ? `🏆 R${g.cupRound}` : "Rated"}</span> : null}</button>;
   const over = state === "won" || state === "lost" || state === "draw" || state === "over";
-  return hellooCardShell("game-card-chess", state, top, "Chess", line[0], line[1], over ? hellooCardButton("Again", true, m.onAgain, "game-card-again") : hellooCardButton(state === "your-turn" ? "Play" : "View", state === "your-turn", m.onPlay, "game-card-play"));
+  const title = g.cup ? `Cup · round ${g.cupRound} · board ${g.cupBoard}` : g.rated ? "Chess · rated" : "Chess";
+  const button = over ? (g.cup ? hellooCardButton("Cup", true, m.onCup, "game-card-cup") : hellooCardButton("Again", true, m.onAgain, "game-card-again")) : hellooCardButton(state === "your-turn" ? "Play" : "View", state === "your-turn", m.onPlay, "game-card-play");
+  return hellooCardShell("game-card-chess", state, top, title, line[0], line[1], button);
 }
-function HellooChessSheet({ m, person, onMove, onClose, onAgain, busy = false, error = "" }) {
+function HellooChessSheet({ m, person, onMove, onClose, onAgain, onCup, onRanks, busy = false, error = "" }) {
   const g = (m && m.game) || {};
   const state = hellooChessState(m);
-  const first = hellooFirstName(person);
+  const first = hellooChessOpp(m, person);
+  const delta = hellooChessDelta(m);
   const [picked, setPicked] = useStateH53("");
   const [resign, setResign] = useStateH53(false);
   useEffectH52(() => { setPicked(""); }, [g.version]);
@@ -215,9 +243,12 @@ function HellooChessSheet({ m, person, onMove, onClose, onAgain, busy = false, e
   const reason = HELLOO_CHESS_REASON[g.reason] || "";
   const say = { "your-turn": g.check ? "Check! Your turn" : `Your turn · you are ${m.myMark === "o" ? "Black" : "White"}`, "their-turn": `Waiting for ${first}…`, won: `You won 🎉 · ${reason}`, lost: `${first} won · ${reason}`, draw: `A draw · ${reason}`, watching: "Chess", over: "Game over", starting: "Starting…" }[state];
   const over = state === "won" || state === "lost" || state === "draw" || state === "over";
-  const buttons = over ? (onAgain ? hellooBigButton("New game", onAgain, "chess-again") : null) : m.myMark ? <button type="button" data-testid="chess-resign" onClick={() => { if (resign) { onMove({ action: "resign" }); setResign(false); } else setResign(true); }} className="v2-tap" style={{ flex: 1, minHeight: 48, borderRadius: 999, border: `1px solid ${T.line}`, background: resign ? T.negative : T.surface, color: resign ? "#fff" : T.negative, fontSize: 14, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>{resign ? "Yes, resign" : "Resign"}</button> : null;
+  const buttons = over ? (g.cup ? (onCup ? hellooBigButton("Back to the cup", onCup, "chess-cup") : null) : onAgain ? hellooBigButton("New game", onAgain, "chess-again") : null) : m.myMark ? <button type="button" data-testid="chess-resign" onClick={() => { if (resign) { onMove({ action: "resign" }); setResign(false); } else setResign(true); }} className="v2-tap" style={{ flex: 1, minHeight: 48, borderRadius: 999, border: `1px solid ${T.line}`, background: resign ? T.negative : T.surface, color: resign ? "#fff" : T.negative, fontSize: 14, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>{resign ? "Yes, resign" : "Resign"}</button> : null;
   const lastText = g.last && g.last.san ? `${g.moves % 2 === 1 ? "White" : "Black"} played ${g.last.san}` : "White moves first";
-  return <HellooBoardFrame testid="chess-sheet" label="Chess" title="Chess" sub={`you vs ${first}`} state={state} say={busy ? "Sending your move…" : say} sayColor={state === "your-turn" || state === "won" ? "#059669" : T.inkSoft} error={error} onClose={onClose} buttons={buttons}><div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 800, color: T.inkSoft, margin: "0 2px 6px", gap: 8 }}><span>{first} · {m.myMark === "o" ? "White" : "Black"}</span><span data-testid="chess-last" style={{ color: T.inkFaint, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lastText}</span></div><div style={{ display: "flex", justifyContent: "center" }}><HellooChessBoard g={g} size={size} flip={m.myMark === "o"} picked={picked} onSquare={tap} disabled={busy || state !== "your-turn"} /></div></HellooBoardFrame>;
+  const names = m.names || {};
+  const badge = g.rated || onRanks ? <div style={{ display: "flex", alignItems: "center", gap: 6, margin: "-2px 0 8px" }}>{g.rated ? <span data-testid="chess-rated" style={{ padding: "3px 9px", borderRadius: 999, background: g.cup ? "#6D28D9" : T.accentSoft, color: g.cup ? "#fff" : T.accent, fontSize: 11, fontWeight: 900 }}>{g.cup ? `🏆 Cup · round ${g.cupRound} · board ${g.cupBoard}` : "Rated"}</span> : <span style={{ padding: "3px 9px", borderRadius: 999, background: T.surfaceAlt, color: T.inkSoft, fontSize: 11, fontWeight: 800 }}>Friendly</span>}{over && delta ? <span data-testid="chess-delta" style={{ padding: "3px 9px", borderRadius: 999, background: delta[0] === "+" ? "#DCFCE7" : "#FFE4E6", color: delta[0] === "+" ? "#047857" : "#BE123C", fontSize: 11, fontWeight: 900 }}>Rating {delta}</span> : null}<span style={{ flex: 1 }} />{onRanks ? <button type="button" data-testid="chess-ranks" onClick={onRanks} className="v2-tap" style={{ padding: "3px 10px", borderRadius: 999, border: "none", background: T.surfaceAlt, color: T.accent, fontSize: 11.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>📈 Ratings</button> : null}</div> : null;
+  const sub = m.myMark ? `you vs ${first}` : `${names[g.x] || "White"} vs ${names[g.o] || "Black"}`;
+  return <HellooBoardFrame testid="chess-sheet" label="Chess" title="Chess" sub={sub} state={state} say={busy ? "Sending your move…" : say} sayColor={state === "your-turn" || state === "won" ? "#059669" : T.inkSoft} error={error} onClose={onClose} buttons={buttons}>{badge}<div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 800, color: T.inkSoft, margin: "0 2px 6px", gap: 8 }}><span>{m.myMark ? first : names[g.o] || "Black"} · {m.myMark === "o" ? "White" : "Black"}</span><span data-testid="chess-last" style={{ color: T.inkFaint, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lastText}</span></div><div style={{ display: "flex", justifyContent: "center" }}><HellooChessBoard g={g} size={size} flip={m.myMark === "o"} picked={picked} onSquare={tap} disabled={busy || state !== "your-turn"} /></div></HellooBoardFrame>;
 }
 
 // ── Bingo ────────────────────────────────────────────────────────────────

@@ -441,6 +441,10 @@ function HellooRoot() {
   const [wordOpen, setWordOpen] = useStateH9(false);
   const [sudokuOpen, setSudokuOpen] = useStateH9(false);
   const [emojiOpen, setEmojiOpen] = useStateH9(false);
+  // Chess ratings open (and for which group), and your rating for the
+  // rated-or-friendly choice.
+  const [ranksOpen, setRanksOpen] = useStateH9(null);
+  const [chessRating, setChessRating] = useStateH9(null);
   // Each game's secret part for this phone (Bingo card, fleet, word), by message.
   const [gameMine, setGameMine] = useStateH9({});
   // The dial pad looks through the people you already have.
@@ -1521,10 +1525,17 @@ function HellooRoot() {
   };
   // A new game in the open chat: tic-tac-toe or Connect Four (you go
   // first), or Ludo (it waits for others to join).
-  const startGame = (type) => {
+  const startGame = (type, extra) => {
     setSheet(null); setGameOpen(null);
     const chatId = openIdRef.current;
-    if (chatId) Promise.resolve(sendMessage(chatId, { kind: "game", game: { type } })).catch(() => {});
+    if (chatId) Promise.resolve(sendMessage(chatId, { kind: "game", game: Object.assign({ type }, extra || {}) })).catch(() => {});
+  };
+  // Chess: rated or friendly in a chat for two; a cup in a group.
+  const askChess = (group) => {
+    setGameOpen(null);
+    if (group) { setSheet("cup-setup"); return; }
+    setSheet("chess-mode");
+    hellooApi.compete().then((r) => setChessRating(r && r.chess)).catch(() => {});
   };
   const startTtt = () => startGame("ttt");
   // Draw & Guess strokes: sent quietly, many a second, without holding up
@@ -1545,6 +1556,7 @@ function HellooRoot() {
     else if (kind === "word") setWordOpen(true);
     else if (kind === "sudoku") setSudokuOpen(true);
     else if (kind === "emoji") setEmojiOpen(true);
+    else if (kind === "chess") { const id = openIdRef.current; const ch = (threads[id] && threads[id].chat) || (chatRows || []).find((c) => c.id === id); askChess(Boolean(ch && ch.group)); }
     else startGame(kind);
   };
   // Today's Word of the day result, as a card: colours only, never letters.
@@ -2391,6 +2403,12 @@ function HellooRoot() {
     const firstName = (person.name || "").split(" ")[0];
     // Names for the players in a game: "You", the other person, or the group.
     const gameNames = Object.assign(groupNames ? Object.fromEntries(Object.entries(groupNames).map(([k, v]) => [k, String(v).split(" ")[0]])) : { [person.accountId]: firstName }, { [meId]: "You" });
+    // A cup's game: open it if this phone has it loaded.
+    const openCupGame = (id) => {
+      setGameErr("");
+      if (msgs.some((x) => x.id === id)) setGameOpen(id);
+      else { setToast("That game is further up the chat"); if (thread && thread.more) loadThread(openId, true); }
+    };
     const bubbles = hellooThreadBubbles(msgs, meId, serverChat && serverChat.theyReadAt, (m) => {
       if (m.kind === "call") return { onCallBack: () => startCall(person, Boolean(m.call && m.call.video)) };
       if (m.kind === "payment" && m.payment && m.payment.referenceId) return { onOpenReceipt: () => openGloobalReceipt(m.payment.referenceId) };
@@ -2400,7 +2418,7 @@ function HellooRoot() {
         if (type === "word") return { onPlay: () => setWordOpen(true) };
         if (type === "sudoku") return { onPlay: () => setSudokuOpen(true) };
         if (type === "emoji") return { onPlay: () => setEmojiOpen(true) };
-        return { names: gameNames, onPlay: () => { setGameErr(""); setGameOpen(m.id); }, onAgain: () => startGame(type || "ttt"), onAct: (body) => { setGameErr(""); moveGame(Object.assign({ chatId: openId }, m), body); } };
+        return { names: gameNames, onPlay: () => { setGameErr(""); setGameOpen(m.id); }, onAgain: type === "chess" ? () => askChess(false) : () => startGame(type || "ttt"), onAct: (body) => { setGameErr(""); moveGame(Object.assign({ chatId: openId }, m), body); }, onOpenGame: (id) => openCupGame(id), onCup: m.game && m.game.cup ? () => { setGameErr(""); setGameOpen(m.game.cup); } : undefined };
       }
       if (m.kind === "order" && m.id) return { onOpenReceipt: m.payment && m.payment.referenceId ? () => openGloobalReceipt(m.payment.referenceId) : undefined, statusBusy: orderBusy === m.id, onStatus: (status) => answerOrder(m.id, status), onRefund: () => { setPay({ amount: String((m.order && m.order.total) || ""), note: "Order sold out · money back", busy: false, error: "" }); setSheet("pay"); } };
       if (m.kind === "voice" && m.id) return { playing: voicePlay.id === m.id, progress: voicePlay.id === m.id ? voicePlay.progress : 0, onPlay: () => playVoice(m.id) };
@@ -2498,6 +2516,9 @@ function HellooRoot() {
       {sheet === "shopmenu" && <HellooShopMenuSheet shop={person} items={menu.items} basket={menu.basket} onAdd={(it) => menuBump(it, 1)} onRemove={(it) => menuBump(it, -1)} totalText={hellooMoneyText(menuTotal, menuCurrency)} note={menu.note} onNote={(v) => setMenu((m) => Object.assign({}, m, { note: v }))} busy={menu.busy} error={menu.error} loadError={menu.loadError} paidAlready={Boolean(menu.paidRef)} funding={menu.paidRef ? null : payFunding(person, menuTotal, menuCurrency === me.currency)} blockPay={!menu.paidRef && payBlocked} onPay={async () => { if (menu.paidRef) { orderNow(person, openId, ""); return; } if (!(await hellooLocationOk())) { setMenu((m) => Object.assign({}, m, { error: HELLOO_LOCATION_NEEDED })); return; } setOrderPinOpen(true); }} onClose={() => { if (!menu.busy) setSheet(null); }} />}
       <PayPinModal open={orderPinOpen} onClose={() => setOrderPinOpen(false)} amountLabel={hellooMoneyText(menuTotal, menuCurrency)} onVerified={(pinValue) => orderNow(person, openId, pinValue)} />
       {sheet === "games" && <HellooGamesSheet person={person} group={Boolean(serverChat && serverChat.group)} onClose={() => setSheet(null)} onPick={pickGame} />}
+      {sheet === "chess-mode" && <HellooChessModeSheet person={person} rating={chessRating} onPick={(rated) => startGame("chess", rated ? { rated: true } : null)} onRanks={() => { setSheet(null); setRanksOpen({ group: null }); }} onClose={() => setSheet(null)} />}
+      {sheet === "cup-setup" && <HellooCupSetupSheet groupName={person.name} count={groupPeople.length} onStart={(opts) => startGame("cup", opts)} onClose={() => setSheet(null)} />}
+      {ranksOpen && <HellooChessRanksScreen group={ranksOpen.group} onClose={() => setRanksOpen(null)} />}
       {gameOpen && (() => {
         const gm = bubbles.find((b) => b.id === gameOpen && b.kind === "game");
         if (!gm) return null;
@@ -2507,7 +2528,9 @@ function HellooRoot() {
         if (type === "c4") return <HellooC4Sheet m={gm} person={person} busy={gameBusy} error={gameErr} onMove={(col) => moveGame(at, { col })} onAgain={() => startGame("c4")} onClose={close} />;
         if (type === "ludo") return <HellooLudoSheet m={gm} busy={gameBusy} error={gameErr} onAct={(body) => moveGame(at, body)} onAgain={() => startGame("ludo")} onClose={close} />;
         const common = { m: gm, person, busy: gameBusy, error: gameErr, onAct: (body) => moveGame(at, body), onAgain: () => startGame(type), onClose: close, mine: gameMine[gm.id] || null };
-        if (type === "chess") return <HellooChessSheet {...common} onMove={(body) => moveGame(at, body)} />;
+        const ranks = () => setRanksOpen({ group: groupMeta ? { id: openId, name: person.name } : null });
+        if (type === "chess") return <HellooChessSheet {...common} onMove={(body) => moveGame(at, body)} onAgain={() => askChess(false)} onCup={gm.game.cup ? () => setGameOpen(gm.game.cup) : undefined} onRanks={ranks} />;
+        if (type === "cup") return <HellooCupSheet m={gm} games={Object.fromEntries(bubbles.filter((b) => b.kind === "game" && b.game && b.game.cup === gm.id).map((b) => [b.id, b]))} busy={gameBusy} error={gameErr} onAct={(body) => moveGame(at, body)} onOpenGame={openCupGame} onRanks={ranks} onClose={close} />;
         if (type === "snakes") return <HellooSnakesSheet {...common} />;
         if (type === "dots") return <HellooDotsSheet {...common} />;
         if (type === "bingo") return <HellooMineLoader id={gm.id} k={`${gm.game.status}:${(gm.game.ready || []).join()}:${gm.mySeat}`} load={loadMine}><HellooBingoSheet {...common} /></HellooMineLoader>;

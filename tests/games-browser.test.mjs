@@ -68,7 +68,9 @@ before(() => {
 });
 after(async () => { if (browser) await browser.close(); });
 
-async function open({ messages = [], viewport = { width: 360, height: 780 }, inset = 0 } = {}) {
+// group: a group chat "Chess club" opens instead of Ravi's chat, with these
+// people ({ accountId, name }) and messages.
+async function open({ messages = [], viewport = { width: 360, height: 780 }, inset = 0, group = null } = {}) {
   browser = browser || await chromium.launch();
   const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport, deviceScaleFactor: SHOTS ? 2 : 1, serviceWorkers: "block", locale: "en-GB" });
   await installApi(context);
@@ -77,15 +79,27 @@ async function open({ messages = [], viewport = { width: 360, height: 780 }, ins
   const now = new Date().toISOString();
   const ravi = { accountId: "acc-c", gloobalId: "GL-RAVI-1", name: "Ravi Kumar", countryIso: "IN", side: "self", badge: 1 };
   const chats = [{ id: "chat-ravi", side: "self", person: ravi, lastAt: now, last: { from: "acc-c", kind: "text", preview: "Stuck in traffic" }, unread: 0 }];
+  const people = group ? group.people : [];
+  const club = group ? { id: "chat-club", side: "self", muted: false, group: { kind: "group", name: "Chess club", about: "", members: people.length, admin: true, invites: 0 }, person: { accountId: "", gloobalId: "", name: "Chess club", group: true, kind: "group", members: people.length }, lastAt: now, last: { from: "acc-c", kind: "text", preview: "Who's up for a cup?", fromName: "Ravi Kumar" }, unread: 0 } : null;
+  if (club) chats.unshift(club);
   // A game a test sets up comes as _raw (the server's own copy, secrets and
   // all); the chat only ever gets gameOut of it, as from the real server.
   const raw = {};
   for (const m of messages) if (m._raw) { raw[m.id] = m._raw; m.game = Rules.gameOut(m._raw); delete m._raw; }
-  const msgs = [{ id: "t0", chatId: "chat-ravi", from: "acc-c", kind: "text", text: "Stuck in traffic, 20 mins", at: now }, ...messages];
+  const msgs = [{ id: "t0", chatId: group ? "chat-club" : "chat-ravi", from: "acc-c", kind: "text", text: group ? "Who's up for a cup this week?" : "Stuck in traffic, 20 mins", at: now }, ...messages];
   const sent = [], moves = [];
   let n = 0;
   // dice: what Ludo's server rolls next (taken from the front).
-  const server = { msgs, sent, moves, sockets, raw, forceStale: false, dice: [], word: Word.createHellooWord({ HellooWordDay: wordTable() }), daily: Daily.createHellooDaily({ HellooDailyPlay: dailyTable() }) };
+  const server = { msgs, sent, moves, sockets, raw, forceStale: false, dice: [], seeds: {}, rating: null, boards: {}, word: Word.createHellooWord({ HellooWordDay: wordTable() }), daily: Daily.createHellooDaily({ HellooDailyPlay: dailyTable() }) };
+  // A cup's new round: its chess cards, posted into the group live.
+  server.postCup = async (cupMsg, res) => {
+    for (const c of (res && res.create) || []) {
+      const game = Object.assign(Rules.More.newChess(c.w, c.b), { rated: true, cup: cupMsg.id, cupRound: c.round, cupBoard: c.board });
+      const m = { id: c.id, chatId: "chat-club", from: "acc-a", at: new Date().toISOString(), clientId: c.id, kind: "game", game: Rules.gameOut(game) };
+      raw[m.id] = game; msgs.push(m);
+      for (const ws of sockets) ws.send(JSON.stringify({ type: "message", message: m }));
+    }
+  };
   const rng = () => (server.dice.length ? server.dice.shift() : 3);
   await context.route(`${API_ORIGIN}/api/helloo/**`, async (route) => {
     const r = route.request(); const p = new URL(r.url()).pathname; const method = r.method();
@@ -93,19 +107,24 @@ async function open({ messages = [], viewport = { width: 360, height: 780 }, ins
     const j = (o, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(Object.assign({ success: status < 300 }, o)) });
     if (p === "/api/helloo/faces") return j({ faces: [{ as: "self", kind: "self", accountId: "acc-a", gloobalId: A.symbolId, name: A.fullName, fresh: 0 }] });
     if (p === "/api/helloo/chats" && method === "GET") return j({ chats });
-    if (p === "/api/helloo/chats" && method === "POST") return j({ chat: chats[0] });
+    if (p === "/api/helloo/chats" && method === "POST") return j({ chat: chats[chats.length - 1] });
+    if (p === "/api/helloo/compete/chess") return j({ chess: server.rating || { rating: 1200, games: 0, wins: 0, losses: 0, draws: 0, peak: 1200, recent: [], settling: true, trophies: [], place: 0, players: 0 } });
+    if (p === "/api/helloo/compete/chess/board") { const ring = new URL(r.url()).searchParams.get("ring"); return j(server.boards[ring] || { ring, people: [], place: 0 }); }
+    if (club && p === "/api/helloo/chats/chat-club/messages" && method === "GET") return j({ messages: msgs, more: false, chat: Object.assign({}, club, { group: Object.assign({}, club.group, { people: people.map((x) => Object.assign({ gloobalId: "", hasPhoto: false, emoji: null, countryIso: "IN", admin: x.accountId === "acc-a", you: x.accountId === "acc-a" }, x)) }) }) });
     if (p === "/api/helloo/contacts") return j({ contacts: [ravi] });
     if (p === "/api/helloo/chats/chat-ravi/messages" && method === "GET") return j({ messages: msgs, more: false });
-    if (p === "/api/helloo/chats/chat-ravi/messages" && method === "POST") {
+    const posting = p.match(/^\/api\/helloo\/chats\/(chat-ravi|chat-club)\/messages$/);
+    if (posting && method === "POST") {
+      const inGroup = posting[1] === "chat-club";
       sent.push(body);
       let game = null;
       if (body.kind === "game") {
         const t = body.game && body.game.type;
         const word = t === "word" ? await server.word.resultFor("acc-a", body.game.day) : null;
         const daily = t === "sudoku" || t === "emoji" ? await server.daily.resultFor("acc-a", t, body.game.day, body.game.level) : null;
-        try { game = Rules.gameFromBody(body, { fromId: "acc-a", toId: "acc-c", inGroup: false, word, daily }); } catch (e) { return j({ code: e.code, message: e.message }, e.status); }
+        try { game = Rules.gameFromBody(body, { fromId: "acc-a", toId: inGroup ? null : "acc-c", inGroup, word, daily }); } catch (e) { return j({ code: e.code, message: e.message }, e.status); }
       }
-      const m = Object.assign({ id: `m${++n}`, chatId: "chat-ravi", from: "acc-a", at: new Date().toISOString(), clientId: body.clientId, kind: body.kind }, body.kind === "text" ? { text: body.text } : {}, game ? { game } : {});
+      const m = Object.assign({ id: `m${++n}`, chatId: posting[1], from: "acc-a", at: new Date().toISOString(), clientId: body.clientId, kind: body.kind }, body.kind === "text" ? { text: body.text } : {}, game ? { game } : {});
       if (game) { raw[m.id] = game; m.game = Rules.gameOut(game); }
       msgs.push(m);
       return j({ message: m }, 201);
@@ -115,6 +134,14 @@ async function open({ messages = [], viewport = { width: 360, height: 780 }, ins
       const m = msgs.find((x) => x.id === mv[1]);
       moves.push(body);
       if (server.forceStale) { server.forceStale = false; return j({ code: "game_moved", message: "The board changed just now. Look again.", game: m.game }, 409); }
+      if (m.game.type === "cup") {
+        try {
+          const res = Rules.Compete.cupAct(raw[m.id], "acc-a", body, same, { seeds: server.seeds, newId: () => `g${++n}` });
+          raw[m.id] = res.game; m.game = Rules.gameOut(res.game);
+          setTimeout(() => server.postCup(m, res), 50);
+          return j({ message: m });
+        } catch (e) { return j({ code: e.code, message: e.message, game: m.game }, e.status); }
+      }
       try {
         // Older tests move the other side by editing the chat's copy: use
         // whichever is newer.
@@ -174,8 +201,8 @@ async function open({ messages = [], viewport = { width: 360, height: 780 }, ins
   await page.goto(ORIGIN + "/");
   await page.getByTestId("helloo-find").waitFor({ timeout: 20000 });
   await page.getByTestId("helloo-find").click();
-  await page.getByTestId("helloo-find").fill("Ravi");
-  await page.getByText("Ravi Kumar").first().click();
+  await page.getByTestId("helloo-find").fill(group ? "Chess club" : "Ravi");
+  await page.getByText(group ? "Chess club" : "Ravi Kumar").first().click();
   await page.getByTestId("helloo-game-handle").waitFor({ timeout: 10000 });
   const pushUpdate = async (message) => { for (const ws of sockets) ws.send(JSON.stringify({ type: "update", message })); await page.waitForTimeout(500); };
   // The other player moves (by default Ravi, acc-c), checked by the real
@@ -343,9 +370,10 @@ test("a friend's score card opens Phal Kaat to beat it", async () => {
   await context.close();
 });
 
-test("tic-tac-toe, Connect Four, Chess and Battleship are offered for two only; in a group they say so", async () => {
+test("tic-tac-toe, Connect Four and Battleship are offered for two only; in a group chess becomes a cup", async () => {
   const src = fs.readFileSync(path.join(ROOT, "frontend", "screens", "Games.jsx"), "utf8");
-  for (const [k, n] of [["ttt", "Tic-tac-toe"], ["c4", "Connect Four"], ["chess", "Chess"], ["battle", "Battleship"]]) assert.ok(src.includes(`tile("${k}", "${n}", { two: true })`), k);
+  for (const [k, n] of [["ttt", "Tic-tac-toe"], ["c4", "Connect Four"], ["battle", "Battleship"]]) assert.ok(src.includes(`tile("${k}", "${n}", { two: true })`), k);
+  assert.ok(src.includes(`tile("chess", group ? "Chess cup" : "Chess", { two: false })`));
   assert.match(src, /const off = opts\.soon \|\| \(opts\.two && group\);/);
   assert.match(src, /opts\.soon \? "Soon" : "For two"/);
   for (const k of ["ttt", "c4", "chess", "battle"]) assert.throws(() => Rules.gameFromBody({ game: { type: k } }, { fromId: "acc-a", toId: null, inGroup: true }), (e) => e.code === "game_for_two");
@@ -592,6 +620,7 @@ for (const vp of SIZES) {
 const startFromSheet = async (page, server, kind) => {
   await page.getByTestId("helloo-game-handle").tap();
   await page.getByTestId(`game-${kind}`).click();
+  if (kind === "chess") await page.getByTestId("chess-friendly").click();
   await page.getByTestId(`game-card-${kind}`).last().waitFor();
   return server.msgs.filter((m) => m.kind === "game" && m.game.type === kind).at(-1);
 };
@@ -799,6 +828,199 @@ test("Emoji movie: five films, the answer only after choosing, the score goes to
   await page.getByTestId("emoji-close").click();
   await page.getByTestId("game-card-emoji").last().waitFor();
   assert.match(await page.getByTestId("game-card-emoji").last().innerText(), /4\/5/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+// ── Competitions: rated chess, ratings, a chess cup ──────────────────────
+const Compete = Rules.Compete;
+const CLUB = [["acc-a", "Asha Raman"], ["acc-c", "Ravi Kumar"], ["acc-d", "Meera Iyer"], ["acc-e", "Kabir Shah"], ["acc-f", "Zoya Khan"], ["acc-g", "Arjun Rao"], ["acc-h", "Priya Nair"], ["acc-i", "Dev Malhotra"]].map(([accountId, name]) => ({ accountId, name }));
+const SEEDS = { "acc-a": 1324, "acc-c": 1388, "acc-d": 1290, "acc-e": 1251, "acc-f": 1236, "acc-g": 1204, "acc-h": 1188, "acc-i": 1142 };
+// A few opening moves on a cup board, by whoever's turn it is.
+const OPENINGS = [["e2", "e4", "e7", "e5", "g1", "f3", "b8", "c6", "f1", "b5", "a7", "a6"], ["d2", "d4", "d7", "d5", "c2", "c4", "e7", "e6", "b1", "c3", "g8", "f6"], ["c2", "c4", "e7", "e5", "b1", "c3", "g8", "f6", "g2", "g3", "d7", "d5"]];
+function playOpening(server, id, k, plies) {
+  const line = OPENINGS[k % OPENINGS.length];
+  for (let i = 0; i < plies; i++) {
+    const g = server.raw[id];
+    const by = g.sans.length % 2 ? g.o : g.x;
+    server.raw[id] = Rules.gameAct(g, by, { from: line[i * 2], to: line[i * 2 + 1], version: g.version }, same, {});
+  }
+  const m = server.msgs.find((x) => x.id === id); m.game = Rules.gameOut(server.raw[id]);
+  return m;
+}
+
+test("Chess: rated or friendly; a rated win shows what it did to the rating", async () => {
+  const { context, page, server, other, pushUpdate, errors } = await open();
+  server.rating = { rating: 1324, games: 23, wins: 14, losses: 6, draws: 3, peak: 1340, recent: [1240, 1262, 1281, 1270, 1301, 1324], settling: false, trophies: [], place: 412, players: 18760 };
+  await page.getByTestId("helloo-game-handle").tap();
+  await page.getByTestId("game-chess").click();
+  await page.getByTestId("chess-mode-sheet").waitFor();
+  await page.waitForFunction(() => /1324/.test(document.querySelector("[data-testid=chess-mode-ranks]")?.innerText || ""));
+  await shot(page, "c1-rated-or-friendly");
+  await page.getByTestId("chess-rated").click();
+  await page.getByTestId("game-card-chess").last().waitFor();
+  assert.deepEqual(server.sent.at(-1).game, { type: "chess", rated: true });
+  const gm = server.msgs.filter((m) => m.kind === "game").at(-1);
+  assert.equal(gm.game.rated, true);
+  await page.getByTestId("chess-card-rated").last().waitFor();
+  // Scholar's mate: Asha (White) wins.
+  await openCard(page, "chess", "chess-sheet");
+  assert.match(await page.getByTestId("chess-rated").innerText(), /Rated/);
+  const mine = [["e2", "e4"], ["f1", "c4"], ["d1", "h5"], ["h5", "f7"]];
+  const theirs = [["e7", "e5"], ["b8", "c6"], ["g8", "f6"]];
+  for (let i = 0; i < mine.length; i++) {
+    await page.getByTestId(`chess-${mine[i][0]}`).click(); await page.getByTestId(`chess-${mine[i][1]}`).click();
+    if (i < theirs.length) { await waitState(page, "chess-sheet", "their-turn"); await other(gm, { from: theirs[i][0], to: theirs[i][1] }); await waitState(page, "chess-sheet", "your-turn"); }
+  }
+  await waitState(page, "chess-sheet", "won");
+  // The server counts it once and says how far each rating moved.
+  server.raw[gm.id] = Object.assign({}, server.raw[gm.id], { delta: { x: 24, o: -24 } });
+  gm.game = Rules.gameOut(server.raw[gm.id]);
+  await pushUpdate(gm);
+  await page.getByTestId("chess-delta").waitFor();
+  assert.match(await page.getByTestId("chess-delta").innerText(), /\+24/);
+  await shot(page, "c2-rated-win");
+  await page.getByText("Back to chat").click();
+  assert.match(await page.getByTestId("game-card-chess").last().innerText(), /You won 🎉 · \+24/);
+  // A friendly game says so and moves nothing.
+  await page.getByTestId("helloo-game-handle").tap();
+  await page.getByTestId("game-chess").click();
+  await page.getByTestId("chess-friendly").click();
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=game-card-chess]").length === 2);
+  assert.deepEqual(server.sent.at(-1).game, { type: "chess" });
+  assert.equal(await page.getByTestId("game-card-chess").last().getByTestId("chess-card-rated").count(), 0);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("Chess ratings: your number, its line, trophies, and the boards for friends and everyone", async () => {
+  const { context, page, server, errors } = await open();
+  server.rating = { rating: 1324, games: 23, wins: 14, losses: 6, draws: 3, peak: 1340, recent: [1210, 1236, 1228, 1252, 1240, 1262, 1281, 1270, 1301, 1296, 1324], settling: false, place: 412, players: 18760, trophies: [{ name: "Chess club cup", place: 1, players: 8, points: 3.5 }, { name: "Diwali blitz", place: 3, players: 12, points: 3 }, { name: "Office cup", place: 2, players: 6, points: 2.5 }] };
+  const row = (accountId, name, rating, games, wins, trophies = 0, me = false) => ({ accountId, name, rating, games, wins, trophies, me });
+  const friends = [row("acc-c", "Ravi Kumar", 1388, 41, 25, 1), row("acc-a", "Asha Raman", 1324, 23, 14, 1, true), row("acc-d", "Meera Iyer", 1290, 18, 9), row("acc-e", "Kabir Shah", 1251, 9, 4), row("acc-f", "Zoya Khan", 1236, 12, 5), row("acc-g", "Arjun Rao", 1204, 3, 1), row("acc-h", "Priya Nair", 1188, 7, 2)];
+  server.boards.friends = { ring: "friends", place: 2, people: friends.map((p, i) => Object.assign(p, { place: i + 1 })) };
+  const top = [row("x1", "Vikram Desai", 2104, 312, 228, 9), row("x2", "Ananya Bose", 2077, 280, 190, 6), row("x3", "Rohan Mehta", 2031, 199, 140, 4), row("x4", "Ishita Verma", 1988, 240, 151, 3), row("x5", "Farhan Ali", 1962, 150, 98, 2), row("x6", "Nisha Gupta", 1940, 175, 110, 1), row("x7", "Siddharth Jain", 1921, 133, 82)];
+  server.boards.everyone = { ring: "everyone", place: 412, people: top.map((p, i) => Object.assign(p, { place: i + 1 })) };
+  await page.getByTestId("helloo-game-handle").tap();
+  await page.getByTestId("game-chess").click();
+  await page.getByTestId("chess-mode-ranks").click();
+  await page.getByTestId("ranks-screen").waitFor();
+  await page.waitForFunction(() => /1324/.test(document.querySelector("[data-testid=ranks-rating]")?.innerText || ""));
+  await page.getByTestId("ranks-row-1").waitFor();
+  assert.match(await page.getByTestId("ranks-screen").innerText(), /#412 of 18760/);
+  assert.equal(await page.getByTestId("ranks-row-2").getAttribute("data-me"), "1");
+  assert.match(await page.getByTestId("ranks-trophies").innerText(), /Chess club cup[\s\S]*1st of 8/);
+  await shot(page, "c3-ratings-friends");
+  await page.getByTestId("ranks-ring-everyone").click();
+  await page.waitForFunction(() => /Vikram/.test(document.querySelector("[data-testid=ranks-board]")?.innerText || ""));
+  assert.match(await page.getByTestId("ranks-my-place").innerText(), /#412/);
+  await shot(page, "c4-ratings-everyone");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("Chess cup in a group: set it up, seven friends join, Swiss rounds, your game, the final table", async () => {
+  const { context, page, server, pushUpdate, errors } = await open({ group: { people: CLUB } });
+  Object.assign(server.seeds, SEEDS);
+  let k = 0;
+  const newId = () => `r${++k}`;
+  await page.getByTestId("helloo-game-handle").tap();
+  assert.match(await page.getByTestId("game-chess").innerText(), /Chess cup/);
+  assert.equal(await page.getByTestId("game-chess").isDisabled(), false);
+  await page.getByTestId("game-chess").click();
+  await page.getByTestId("cup-setup").waitFor();
+  await page.getByTestId("cup-rounds-4").click();
+  await shot(page, "c5-cup-setup");
+  await page.getByTestId("cup-create").click();
+  await page.getByTestId("cup-card").last().waitFor();
+  assert.deepEqual(server.sent.at(-1).game, { type: "cup", name: "Chess club cup", rounds: 4, play: true });
+  const cup = server.msgs.find((m) => m.kind === "game" && m.game.type === "cup");
+  await waitState(page, "cup-card", "need-more");
+  // Seven friends join from their phones.
+  for (const p of CLUB.slice(1)) {
+    server.raw[cup.id] = Compete.cupAct(server.raw[cup.id], p.accountId, { action: "join", version: server.raw[cup.id].version }, same, {}).game;
+    cup.game = Rules.gameOut(server.raw[cup.id]);
+  }
+  await pushUpdate(cup);
+  await waitState(page, "cup-card", "can-start");
+  assert.match(await page.getByTestId("cup-card").last().innerText(), /8 in · start when ready/);
+  await shot(page, "c6-cup-card-in-chat");
+  await page.getByLabel("Open the cup").last().click();
+  await page.getByTestId("cup-sheet").waitFor();
+  assert.match(await page.getByTestId("cup-players").innerText(), /Ravi[\s\S]*Dev/);
+  await shot(page, "c7-cup-lobby");
+  await page.getByTestId("cup-start").click();
+  await page.getByTestId("cup-your-game").waitFor();
+  assert.equal(server.moves.at(-1).action, "start");
+  // Round 1: the top half meets the bottom half.
+  const r1 = server.raw[cup.id].pairs[0];
+  assert.deepEqual(r1.map((p) => [p.w, p.b]), [["acc-c", "acc-f"], ["acc-g", "acc-a"], ["acc-d", "acc-h"], ["acc-i", "acc-e"]]);
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=cup-board-1-4]").length === 1);
+  // Results arrive: each chess card ends, the cup moves on, the next round
+  // is paired by the real rules.
+  const finish = async (pair, r) => {
+    const g = server.raw[pair.m];
+    server.raw[pair.m] = Object.assign({}, g, { status: "over", winner: r === "1-0" ? "x" : r === "0-1" ? "o" : "draw", reason: r === "d" ? "repetition" : "checkmate", delta: r === "d" ? { x: 0, o: 0 } : r === "1-0" ? { x: 16, o: -16 } : { x: -16, o: 16 }, version: g.version + 1 });
+    const gm = server.msgs.find((x) => x.id === pair.m); gm.game = Rules.gameOut(server.raw[pair.m]);
+    const res = Compete.cupResult(server.raw[cup.id], pair.m, r, newId);
+    server.raw[cup.id] = res.game; cup.game = Rules.gameOut(res.game);
+    await pushUpdate(gm); await pushUpdate(cup); await server.postCup(cup, res);
+  };
+  // Asha wins as she goes; elsewhere the higher seed wins, with a draw.
+  const decide = (p) => {
+    if (p.w === "acc-a") return "1-0";
+    if (p.b === "acc-a") return "0-1";
+    if (p.w === "acc-d" && p.b === "acc-h") return "d";
+    return SEEDS[p.w] >= SEEDS[p.b] ? "1-0" : "0-1";
+  };
+  const ours = r1.find((p) => p.w === "acc-a" || p.b === "acc-a");
+  for (let i = 0; i < 50 && !server.raw[ours.m]; i++) await page.waitForTimeout(50);
+  playOpening(server, ours.m, 0, 5); await pushUpdate(server.msgs.find((x) => x.id === ours.m));
+  await page.getByTestId("cup-your-game").click();
+  await page.getByTestId("chess-sheet").waitFor();
+  assert.match(await page.getByTestId("chess-rated").innerText(), /Cup · round 1 · board 2/);
+  assert.match(await page.getByTestId("chess-sheet").innerText(), /you vs Arjun/);
+  await shot(page, "c8-cup-your-game");
+  await page.getByText("Back to chat").click();
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=game-card-chess]").length === 4);
+  assert.match(await page.getByTestId("game-card-chess").last().innerText(), /Round 1 · board 4[\s\S]*Dev[\s\S]*Kabir/);
+  await shot(page, "c8b-cup-games-in-chat");
+  for (const p of r1) await finish(p, decide(p));
+  for (const p of server.raw[cup.id].pairs[1]) await finish(p, decide(p));
+  for (const p of server.raw[cup.id].pairs[2]) await finish(p, decide(p));
+  // Round 4: two boards done, two still going, Asha's among them.
+  const r4 = server.raw[cup.id].pairs[3];
+  const mineR4 = r4.find((p) => p.w === "acc-a" || p.b === "acc-a");
+  const rest = r4.filter((p) => p !== mineR4);
+  playOpening(server, mineR4.m, 1, 6); await pushUpdate(server.msgs.find((x) => x.id === mineR4.m));
+  playOpening(server, rest[0].m, 2, 4); await pushUpdate(server.msgs.find((x) => x.id === rest[0].m));
+  await finish(rest[1], decide(rest[1])); await finish(rest[2], decide(rest[2]));
+  await page.getByLabel("Open the cup").last().click();
+  await page.getByTestId("cup-sheet").waitFor();
+  await page.getByTestId("cup-round-4").waitFor();
+  assert.match(await page.getByTestId("cup-say").innerText(), /Round 4: you vs/);
+  await shot(page, "c9-cup-round-4");
+  await page.getByTestId("cup-tab-table").click();
+  await page.getByTestId("cup-row-1").waitFor();
+  assert.match(await page.getByTestId("cup-row-1").innerText(), /You/);
+  await shot(page, "c10-cup-table");
+  await finish(rest[0], decide(rest[0])); await finish(mineR4, decide(mineR4));
+  await page.getByTestId("cup-podium-1").waitFor();
+  assert.equal(server.raw[cup.id].status, "over");
+  assert.equal(server.raw[cup.id].winner, "acc-a");
+  assert.match(await page.getByTestId("cup-podium-1").innerText(), /You[\s\S]*4 pts/);
+  await page.getByTestId("cup-sheet").evaluate((el) => { el.parentElement.scrollTop = 0; });
+  await shot(page, "c11-cup-final");
+  await page.getByLabel("Back").last().click();
+  await waitState(page, "cup-card", "champion");
+  await page.getByTestId("cup-card").last().scrollIntoViewIfNeeded();
+  await shot(page, "c12-champion-card");
+  // Nothing spills sideways on a small phone.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.getByLabel("Open the cup").last().click();
+  await page.getByTestId("cup-sheet").waitFor();
+  const wide = await page.evaluate(() => [...document.querySelectorAll("[data-testid=cup-sheet] *")].filter((e) => e.getBoundingClientRect().right > 321 && !(e.parentElement && getComputedStyle(e.parentElement).overflowX === "auto")).map((e) => `${e.tagName}.${e.dataset.testid || ""}:${(e.innerText || "").slice(0, 30)}:${Math.round(e.getBoundingClientRect().right)}`));
+  assert.deepEqual(wide, [], "something in the cup sheet is wider than a 320 px phone");
   assert.deepEqual(errors, []);
   await context.close();
 });
