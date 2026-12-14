@@ -1,0 +1,176 @@
+// The shop side of Soocial, in a real browser (14 Dec 2026, the founder: "a
+// social feed, not a commerce feed"): a shop's For you carries its
+// questions to other shops and the milestones of shops it follows (with
+// Cheer); its Explore, what shops talk about, the makers and behind the
+// counter; a shop's page, how it is growing. The person's side is as it was.
+//
+// Needs the GLOOBAL checkout beside this one (GLOOBAL_ROOT, default
+// ../gloobalv3) for its browser harness and Playwright. It builds Helloo first.
+//
+//   node --test tests/soocial-shop-side-browser.test.mjs
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const GLOOBAL = process.env.GLOOBAL_ROOT || path.join(ROOT, "..", "gloobalv3");
+const PREVIEW = path.join(ROOT, "gloobal-helloo-preview");
+const DIST = path.join(PREVIEW, "dist");
+const ORIGIN = "https://helloo.test";
+const harness = await import(pathToFileURL(path.join(GLOOBAL, "tests", "browser-harness.mjs")).href);
+const { installApi, ACCOUNTS, API_ORIGIN } = harness;
+const { chromium } = createRequire(path.join(GLOOBAL, "package.json"))("playwright");
+const A = ACCOUNTS.india;
+const SHOTS = process.env.SHOTS || "";
+
+let browser;
+before(() => {
+  execFileSync(process.execPath, [path.join(ROOT, "build_app.mjs")], { cwd: ROOT, env: { ...process.env, GLOOBAL_ROOT: GLOOBAL }, stdio: "ignore" });
+  execFileSync(process.platform === "win32" ? "npx.cmd" : "npx", ["vite", "build", "--logLevel", "error"], { cwd: PREVIEW, stdio: "ignore", shell: process.platform === "win32" });
+});
+after(async () => { if (browser) await browser.close(); });
+
+
+
+const pic = (label, hue) => "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000"><rect width="800" height="1000" fill="hsl(${hue},60%,50%)"/><text x="400" y="520" font-size="90" font-family="sans-serif" font-weight="700" fill="white" text-anchor="middle">${label}</text></svg>`);
+const NOW = new Date().toISOString();
+const shop = (n, handle, name) => ({ accountId: "acc-" + n, gloobalId: "GL" + n.toUpperCase().padEnd(10, "X"), name, handle, side: "shop", verified: true });
+const KAKA = shop("k", "kaka.bakery", "Kaka Bakery"), MEENA = shop("m", "meenas.kitchen", "Meena's Kitchen"), CHAI = shop("c", "chai.point", "Chai Point");
+const RAVI = { accountId: "acc-r", gloobalId: "GLRAVIXXXXXX", name: "Ravi Kumar", side: "self", verified: true };
+const post = (id, author, caption, extra) => Object.assign({ id, author, mine: false, format: "post", media: [{ id: id + "m", kind: "photo", url: pic(caption.slice(0, 10), id.length * 40) }], caption, likes: 12, comments: 2, reposts: 0, saves: 1, views: 80, liked: false, saved: false, reposted: false, tags: [], at: NOW, createdAt: NOW }, extra || {});
+const ASK = { id: "ask1", author: CHAI, mine: false, format: "ask", media: [], caption: "How do you keep deliveries hot in winter without plastic?", comments: 24, likes: 0, reposts: 0, saves: 0, views: 0, tags: [], at: NOW, createdAt: NOW, answer: { text: "Cloth-lined steel boxes. Customers return them for 10% off.", by: KAKA } };
+const MILESTONE = { key: "followers:1000", kind: "followers", n: 1000, shop: MEENA, story: "From one jar of mango pickle", cheers: 85, cheered: false, cheerFaces: [KAKA, CHAI] };
+
+async function open({ side = "shop" } = {}) {
+  browser = browser || await chromium.launch();
+  const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 780 }, serviceWorkers: "block", locale: "en-GB" });
+  await installApi(context);
+  if (context.routeWebSocket) await context.routeWebSocket(/\/api\/helloo\/live/, (ws) => { ws.onMessage(() => {}); });
+  await context.route(`${API_ORIGIN}/api/helloo/**`, (route) => {
+    const p = new URL(route.request().url()).pathname;
+    const j = (o) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(Object.assign({ success: true }, o)) });
+    if (p === "/api/helloo/faces") return j({ faces: [{ as: "self", kind: "self", accountId: "acc-a", gloobalId: A.symbolId, name: A.fullName, fresh: 0 }, { as: "acc-a", kind: "shop", accountId: "acc-a", gloobalId: A.symbolId, name: "Sharma Sweets", handle: "sharma.sweets", fresh: 0 }] });
+    if (p === "/api/helloo/chats") return j({ chats: [] });
+    if (p === "/api/helloo/calls") return j({ calls: [] });
+    if (p === "/api/helloo/calls/active") return j({ call: null });
+    if (p === "/api/helloo/photos") return j({ photos: {} });
+    return j({ asks: [], prices: {}, blocked: [], invites: [], contacts: [], shops: [], messages: [], more: false });
+  });
+  const sent = [];
+  await context.route("**/api/social/**", async (route) => {
+    const r = route.request(); const u = new URL(r.url()); const p = u.pathname;
+    const onShop = (u.searchParams.get("as") || "self") !== "self";
+    const j = (o) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(Object.assign({ success: true }, o)) });
+    if (r.method() === "POST") { const b = JSON.parse(r.postData() || "{}"); sent.push({ path: p, body: b, as: u.searchParams.get("as") });
+      if (p === "/api/social/cheer") return j({ cheers: b.on === false ? 85 : 86, cheered: b.on !== false });
+      if (p === "/api/social/posts" && b.format === "ask") return j({ post: Object.assign({}, ASK, { id: "ask-new", author: Object.assign({}, KAKA, { handle: "sharma.sweets", name: "Sharma Sweets" }), caption: b.caption, comments: 0, answer: null, mine: true }) });
+      return j({});
+    }
+    if (p === "/api/social/feed") return j(onShop ? { posts: [post("k1", KAKA, "5 a.m. and the first tray of plum cakes is out"), ASK, post("m1", MEENA, "How we pack namkeen, no plastic")], milestones: [MILESTONE], end: true } : { posts: [post("r1", RAVI, "Morning walk")], end: true });
+    if (p === "/api/social/explore") return j(onShop ? { grid: [post("k2", KAKA, "Cupcakes"), post("c2", CHAI, "Chai")], tags: [], talked: [{ tag: "makingof", posts: 9, rise: 3 }, { tag: "christmasbaking", posts: 4, rise: null }], makers: [Object.assign({}, CHAI, { story: "Our chai, forty years one way.", shopNow: { since: 2021, followersMonth: 240, postsMonth: 6, category: "food" } })], behind: [post("b1", CHAI, "Behind", { format: "reel" })] } : { grid: [post("r2", RAVI, "Sunset")], tags: [] });
+    if (p.startsWith("/api/social/profile/")) return j({ profile: Object.assign({}, CHAI, { posts: 12, followers: 2100, following: 8, isFollowing: false, followsMe: false, isMe: false, on: true, bio: "Our chai, forty years one way.", shopNow: { since: 2021, followersMonth: 240, postsMonth: 6 } }), grid: [] });
+    if (p === "/api/social/posts/ask1/comments") return j({ comments: [] });
+    return j({ posts: [], stories: [], people: [], tags: [], grid: [] });
+  });
+  await context.route(`${ORIGIN}/**`, (route) => {
+    let f = path.join(DIST, decodeURIComponent(new URL(route.request().url()).pathname));
+    if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(DIST, "index.html");
+    const type = f.endsWith(".js") ? "text/javascript" : f.endsWith(".css") ? "text/css" : f.endsWith(".html") ? "text/html" : f.endsWith(".svg") ? "image/svg+xml" : "application/octet-stream";
+    return route.fulfill({ status: 200, contentType: type, body: fs.readFileSync(f) });
+  });
+  const token = Buffer.from(JSON.stringify({ sub: A.symbolId, app: "helloo", iat: Date.now(), exp: Date.now() + 864e5 })).toString("base64url") + ".sig";
+  await context.addInitScript(({ A, token, side }) => {
+    if (location.origin !== "https://helloo.test") return;
+    localStorage.setItem("gloobal.session.v1", JSON.stringify({ user: { symbolId: A.symbolId, fullName: A.fullName, mobileNumber: A.mobileNumber, country: A.country, countryIso: A.countryIso, currency: A.currency, accountId: "acc-a" }, phoneNumber: A.mobileNumber, token, savedAt: Date.now(), loggedInAt: new Date().toISOString(), biometricEnrolled: false }));
+    localStorage.setItem("gloobal.permissionsGateSeen.v1", "1");
+    localStorage.setItem("gloobal.hasRegistered.v1", "1");
+    // Chats and calls as the person (Helloo asks once when there is a shop).
+    localStorage.setItem("helloo.face", JSON.stringify({ account: "acc-a", as: "self" }));
+    localStorage.setItem("helloo.social.as", JSON.stringify({ account: "acc-a", as: side === "shop" ? "acc-a" : "self" }));
+  }, { A, token, side });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(ORIGIN + "/");
+  await page.getByTestId("helloo-bottom-bar").waitFor({ timeout: 20000 });
+  await page.waitForTimeout(800);
+  await page.locator('[data-testid=helloo-bottom-bar] button[aria-label="GLOOBAL Soocial"]').click({ timeout: 8000 });
+  await page.getByTestId("social-home").waitFor({ timeout: 15000 });
+  await page.waitForTimeout(800);
+  return { context, page, errors, sent };
+}
+const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false }); } };
+
+test("a shop's For you: a question to shops with its answer, a milestone to cheer", async () => {
+  const { context, page, errors, sent } = await open();
+  const ask = page.getByTestId("social-ask");
+  await ask.waitFor({ timeout: 10000 });
+  assert.match(await ask.innerText(), /ASK SHOPS[\s\S]*keep deliveries hot[\s\S]*kaka\.bakery:[\s\S]*steel boxes[\s\S]*24 answers/i);
+  const ms = page.getByTestId("social-milestone");
+  assert.match(await ms.innerText(), /meenas\.kitchen reached 1K followers[\s\S]*mango pickle[\s\S]*85 shops cheered/);
+  await ms.scrollIntoViewIfNeeded();
+  await shot(page, "shop-feed");
+  await page.getByTestId("social-cheer").click();
+  await page.waitForTimeout(400);
+  assert.equal(await page.getByTestId("social-cheer").getAttribute("aria-pressed"), "true");
+  assert.match(await page.getByTestId("social-milestone-count").innerText(), /86 shops cheered/);
+  const c = sent.find((x) => x.path === "/api/social/cheer");
+  assert.deepEqual([c.body.key, c.body.on, c.as], ["followers:1000", true, "acc-a"]);
+  await page.getByTestId("social-ask-reply").click();
+  await page.waitForTimeout(400);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("a shop asks other shops from +: words only, and it lands at the top", async () => {
+  const { context, page, errors, sent } = await open();
+  await page.getByTestId("helloo-new-chat").click();
+  await page.getByTestId("social-add-ask").click();
+  const box = page.getByTestId("social-ask-input");
+  await box.waitFor();
+  assert.equal(await page.getByTestId("social-ask-send").isDisabled(), true, "nothing to send yet");
+  await box.fill("Which courier is best for cakes in Delhi?");
+  await shot(page, "shop-ask");
+  await page.getByTestId("social-ask-send").click();
+  await page.waitForTimeout(600);
+  const a = sent.find((x) => x.path === "/api/social/posts");
+  assert.deepEqual([a.body.format, a.body.caption, a.as], ["ask", "Which courier is best for cakes in Delhi?", "acc-a"]);
+  assert.match(await page.getByTestId("social-ask").first().innerText(), /Which courier is best[\s\S]*No answers yet[\s\S]*Answer/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("a shop's Explore: what shops talk about, the makers, behind the counter, then more from shops", async () => {
+  const { context, page, errors } = await open();
+  await page.getByTestId("social-view-explore").click();
+  await page.getByTestId("social-shop-explore").waitFor({ timeout: 10000 });
+  assert.deepEqual((await page.getByTestId("social-talked").allInnerTexts()).map((t) => t.replace(/\s+/g, " ")), ["#makingof ↑ 3×", "#christmasbaking ↑ new"]);
+  const maker = page.getByTestId("social-maker").first();
+  assert.match(await maker.innerText(), /chai\.point[\s\S]*Since 2021[\s\S]*forty years[\s\S]*\+240 followers this month[\s\S]*6 posts this month/);
+  assert.equal(await page.getByTestId("social-behind").count(), 1);
+  assert.match(await page.getByTestId("social-shop-explore").locator("..").innerText(), /More from shops/i);
+  await shot(page, "shop-explore");
+  // A maker opens its page: how it is growing, under its name.
+  await maker.locator("button").first().click();
+  await page.getByTestId("social-shop-now").waitFor({ timeout: 10000 });
+  assert.match(await page.getByTestId("social-shop-now").innerText(), /On GLOOBAL since 2021[\s\S]*\+240 followers this month[\s\S]*6 posts this month/);
+  await shot(page, "shop-profile");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("the person's side is as it was: no questions, no milestones, no shop Explore, + is a post", async () => {
+  const { context, page, errors } = await open({ side: "self" });
+  await page.waitForTimeout(500);
+  assert.equal(await page.getByTestId("social-ask").count(), 0);
+  assert.equal(await page.getByTestId("social-milestone").count(), 0);
+  await page.getByTestId("social-view-explore").click();
+  await page.waitForTimeout(600);
+  assert.equal(await page.getByTestId("social-shop-explore").count(), 0);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

@@ -43,6 +43,10 @@ var socialApi = {
   search: (q) => socialHttp.get(`/api/social/search?q=${encodeURIComponent(q)}`),
   profile: (gloobalId, side) => socialHttp.get(`/api/social/profile/${encodeURIComponent(gloobalId)}${side ? `?side=${side}` : ""}`),
   // A face, not an account: the person, or the shop on the same account.
+  // The shop side (14 Dec): a shop's question to other shops, and a cheer
+  // for a shop's milestone.
+  ask: (caption) => socialHttp.post("/api/social/posts", { format: "ask", caption }, { timeoutMs: GLOOBAL_API_COLD_START_TIMEOUT_MS }),
+  cheer: (to, key, on) => socialHttp.post("/api/social/cheer", { to, key, on }),
   follow: (to, on, side) => socialHttp.post("/api/social/follow", { to, on, side: side === "shop" ? "shop" : "self" }),
   people: (gloobalId, which, side) => socialHttp.get(`/api/social/people/${encodeURIComponent(gloobalId)}/${which}?side=${side === "shop" ? "shop" : "self"}`),
   like: (id, on) => socialHttp.post(`/api/social/posts/${encodeURIComponent(id)}/like`, { on }),
@@ -451,6 +455,99 @@ function SocialTagCard({ tag, onShopItem }) {
   return <span style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 8px 8px 12px", borderRadius: 18, background: "rgba(255,255,255,0.94)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", boxShadow: "0 10px 26px -14px rgba(0,0,0,0.5)", minWidth: 0 }}><HlStore size={18} color={T.accent} style={{ flexShrink: 0 }} /><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 13, fontWeight: 800, color: "#111", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tag.title}</span><span style={{ display: "block", fontSize: 12, fontWeight: 800, color: T.accent, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{hellooMoneyText(tag.price, tag.currency)}</span></span>{tag.live === false ? <span data-testid="social-tag-soldout" style={{ height: 36, padding: "0 12px", borderRadius: 999, background: "rgba(0,0,0,0.07)", color: "#555", display: "flex", alignItems: "center", fontSize: 12.5, fontWeight: 800, flexShrink: 0, whiteSpace: "nowrap" }}>Sold out</span> : <button onClick={(e) => { e.stopPropagation(); onShopItem(tag); }} data-testid="social-tag-pay" className="v2-tap" style={{ height: 36, padding: "0 14px", borderRadius: 999, border: "none", background: T.gradButton, color: HT.onAccent || "#fff", display: "flex", alignItems: "center", fontSize: 13, fontWeight: 800, cursor: "pointer", flexShrink: 0, fontFamily: T.fontBody, whiteSpace: "nowrap" }}>CEL | {hellooCelSign(tag.currency)}</button>}</span>;
 }
 
+// ── THE SHOP SIDE (14 Dec 2026, the founder: "a social feed, not a
+// commerce feed") ─────────────────────────────────────────────────────
+// Shops followed the way people are: their story, their work, what they
+// reach. How a shop is doing, from public or total numbers only: here
+// since when, followers gained and posts made this month. Never sales.
+function socialShopNowWords(now) {
+  if (!now) return [];
+  const out = [];
+  if (now.since) out.push({ k: "since", text: `On GLOOBAL since ${now.since}` });
+  if (now.followersMonth > 0) out.push({ k: "followers", text: `+${socialCount(now.followersMonth)} ${now.followersMonth === 1 ? "follower" : "followers"} this month`, up: true });
+  if (now.postsMonth > 0) out.push({ k: "posts", text: `${socialCount(now.postsMonth)} ${now.postsMonth === 1 ? "post" : "posts"} this month`, up: true });
+  return out;
+}
+function SocialShopNow({ now, testid, small = false }) {
+  const words = socialShopNowWords(now);
+  if (!words.length) return null;
+  return <div data-testid={testid} style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: small ? 6 : 9 }}>{words.map((w) => <span key={w.k} data-k={w.k} style={{ display: "inline-flex", alignItems: "center", gap: 4, height: small ? 20 : 22, padding: "0 8px", borderRadius: 999, background: w.up ? hexToRgba("#059669", 0.1) : (T.surfaceAlt || T.surface), color: w.up ? "#059669" : T.inkSoft, fontSize: small ? 10.5 : 11, fontWeight: 800, whiteSpace: "nowrap" }}>{w.up ? <SxTrend size={12} strokeWidth={2.6} /> : null}{w.text}</span>)}</div>;
+}
+// A shop's question to other shops, its latest answer under it.
+function SocialAskCard({ post, photos, act }) {
+  const a = post.author;
+  const n = post.comments || 0;
+  return <div data-testid="social-ask" style={{ margin: "12px 16px 4px", padding: "12px 14px", borderRadius: HELLOO_MEDIA_RADIUS, background: HT.cardBg || T.surface, border: `1px solid ${T.line}` }}>
+    <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.8, textTransform: "uppercase", color: T.inkFaint }}>Ask shops</div>
+    <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
+      <button type="button" onClick={() => act.profile(a)} aria-label={a.handle || a.name} className="v2-tap" style={{ border: "none", background: "none", padding: 0, cursor: "pointer", alignSelf: "flex-start" }}><SocialFace card={a} photos={photos} size={34} /></button>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 12, fontWeight: 700, color: T.inkSoft }}><SocialName card={a} size={12.5} /></div>
+        <div data-testid="social-ask-text" style={{ fontSize: 15, fontWeight: 800, color: T.ink, lineHeight: 1.35, marginTop: 2, overflowWrap: "anywhere" }}>{post.caption}</div>
+        {post.answer ? <div data-testid="social-ask-answer" style={{ fontSize: 13, color: T.inkSoft, marginTop: 7, lineHeight: 1.45, overflowWrap: "anywhere" }}><b style={{ color: T.ink }}>{(post.answer.by && (post.answer.by.handle || post.answer.by.name)) || "A shop"}:</b> {post.answer.text}</div> : null}
+      </div>
+    </div>
+    <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
+      <span style={{ flex: 1, fontSize: 12.5, fontWeight: 700, color: T.inkSoft }}>{n ? `${socialCount(n)} ${n === 1 ? "answer" : "answers"}` : "No answers yet"}</span>
+      <button type="button" data-testid="social-ask-reply" onClick={() => act.comments(post)} className="v2-tap" style={{ height: 32, padding: "0 14px", borderRadius: 999, border: "none", background: n ? (T.surfaceAlt || T.surface) : T.gradButton, color: n ? T.ink : (HT.onAccent || "#fff"), fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>{n ? "See answers" : "Answer"}</button>
+    </div>
+  </div>;
+}
+// A followed shop's milestone: "turned 2", "1,000 followers". Cheer it.
+function SocialMilestone({ m, photos, act, onCheered }) {
+  const [busy, setBusy] = useStateH40(false);
+  const shop = m.shop || {};
+  const name = shop.handle || shop.name || "A shop";
+  const title = m.kind === "years" ? `🎉 ${name} turned ${m.n} on GLOOBAL` : `🎉 ${name} reached ${socialCount(m.n)} followers`;
+  const cheer = () => {
+    if (busy) return; setBusy(true);
+    const on = !m.cheered;
+    onCheered(Math.max(0, m.cheers + (on ? 1 : -1)), on);
+    socialApi.cheer(shop.gloobalId, m.key, on).then((r) => onCheered(r.cheers, r.cheered)).catch(() => onCheered(m.cheers, m.cheered)).finally(() => setBusy(false));
+  };
+  return <div data-testid="social-milestone" data-key={m.key} style={{ margin: "12px 16px 4px", padding: "12px 14px", borderRadius: HELLOO_MEDIA_RADIUS, background: HT.cardBg || T.surface, border: `1px solid ${T.line}` }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <button type="button" onClick={() => act.profile(shop)} aria-label={name} className="v2-tap" style={{ border: "none", background: "none", padding: 0, cursor: "pointer" }}><SocialFace card={shop} photos={photos} size={40} /></button>
+      <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 14, fontWeight: 900, color: T.ink }}>{title}</div>{m.story ? <div style={{ fontSize: 12.5, color: T.inkSoft, fontWeight: 600, marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.story}</div> : null}</div>
+    </div>
+    <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
+      <span style={{ display: "inline-flex", alignItems: "center" }}>{(m.cheerFaces || []).map((c, i) => <span key={i} style={{ marginLeft: i ? -8 : 0, borderRadius: "50%", boxShadow: `0 0 0 2px ${HT.cardBg || T.surface}`, display: "inline-flex" }}><SocialFace card={c} photos={photos} size={22} /></span>)}</span>
+      <span data-testid="social-milestone-count" style={{ flex: 1, fontSize: 12.5, fontWeight: 700, color: T.inkSoft }}>{m.cheers ? `${socialCount(m.cheers)} ${m.cheers === 1 ? "shop cheered" : "shops cheered"}` : "Be the first to cheer"}</span>
+      <button type="button" data-testid="social-cheer" aria-pressed={Boolean(m.cheered)} onClick={cheer} className="v2-tap" style={{ height: 32, padding: "0 14px", borderRadius: 999, border: "none", background: m.cheered ? (T.surfaceAlt || T.surface) : T.gradButton, color: m.cheered ? T.ink : (HT.onAccent || "#fff"), fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>{m.cheered ? "👏 Cheered" : "👏 Cheer"}</button>
+    </div>
+  </div>;
+}
+// Asking other shops: words only, 10 to 300 letters.
+function SocialAskComposer({ asName, onClose, onPosted, onToast }) {
+  const [text, setText] = useStateH40("");
+  const [busy, setBusy] = useStateH40(false);
+  const [err, setErr] = useStateH40("");
+  const n = [...text.trim()].length;
+  const ok = n >= 10 && n <= 300 && !busy;
+  const send = () => { if (!ok) return; setBusy(true); setErr(""); socialApi.ask(text.trim()).then((r) => { onPosted(r.post); onToast("Asked. Shops will answer here"); }).catch((e) => setErr((e && e.message) || "Couldn't ask that right now.")).finally(() => setBusy(false)); };
+  return <HellooSheet title="Ask shops" onClose={onClose}><div data-testid="social-ask-composer">
+    <div style={{ fontSize: 12.5, color: T.inkSoft, fontWeight: 600, lineHeight: 1.45 }}>Other shops see it on their side of Soocial and answer underneath. People's own profiles never see it.{asName ? <> Asking as <b style={{ color: T.ink }}>{asName}</b>.</> : null}</div>
+    <textarea data-testid="social-ask-input" value={text} onChange={(e) => setText(e.target.value.slice(0, 300))} rows={4} placeholder="How do you keep deliveries hot in winter without plastic?" aria-label="Your question" style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: 12, padding: 12, borderRadius: 14, border: `1px solid ${T.line}`, background: HT.cardBg || T.surface, color: T.ink, fontSize: 15, fontFamily: T.fontBody, resize: "none", outline: "none" }} />
+    <div style={{ display: "flex", alignItems: "center", marginTop: 8 }}><span style={{ flex: 1, fontSize: 12, color: err ? T.negative : T.inkFaint, fontWeight: 700 }}>{err || `${n}/300`}</span><button type="button" data-testid="social-ask-send" disabled={!ok} onClick={send} className="v2-tap" style={{ height: 40, padding: "0 20px", borderRadius: 999, border: "none", background: ok ? T.gradButton : (T.surfaceAlt || T.surface), color: ok ? (HT.onAccent || "#fff") : T.inkFaint, fontSize: 14, fontWeight: 800, cursor: ok ? "pointer" : "default", fontFamily: T.fontBody }}>{busy ? "Asking…" : "Ask"}</button></div>
+  </div></HellooSheet>;
+}
+// The shop side's Explore, on top of its grid: what shops are talking
+// about (rising hashtags), the makers behind shops, and behind the counter.
+function SocialShopExplore({ ex, photos, act, onOpen, onTag }) {
+  const head = (t) => <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.8, textTransform: "uppercase", color: T.inkFaint, margin: "16px 16px 8px" }}>{t}</div>;
+  const talked = ex.talked || [], makers = ex.makers || [], behind = ex.behind || [];
+  return <div data-testid="social-shop-explore">
+    {talked.length ? <>{head("Talked about this week")}<div style={{ display: "flex", gap: 6, padding: "0 16px", flexWrap: "wrap" }}>{talked.map((t) => <button key={t.tag} type="button" data-testid="social-talked" onClick={() => onTag(t.tag)} className="v2-tap" style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 30, padding: "0 11px", borderRadius: 999, background: HT.cardBg || T.surface, border: `1px solid ${T.line}`, fontSize: 12.5, fontWeight: 800, color: T.ink, cursor: "pointer", fontFamily: T.fontBody }}>#{t.tag}<span style={{ color: "#059669" }}>{t.rise ? `↑ ${t.rise}×` : "↑ new"}</span></button>)}</div></> : null}
+    {makers.length ? <>{head("Meet the makers")}<div style={{ display: "flex", gap: 10, overflowX: "auto", padding: "0 16px 2px", scrollbarWidth: "none" }}>{makers.map((m) => <div key={m.accountId} data-testid="social-maker" style={{ flex: "0 0 232px", padding: 12, borderRadius: HELLOO_MEDIA_RADIUS, background: HT.cardBg || T.surface, border: `1px solid ${T.line}`, display: "flex", flexDirection: "column" }}>
+      <button type="button" onClick={() => act.profile(m)} className="v2-tap" style={{ display: "flex", alignItems: "center", gap: 9, border: "none", background: "none", padding: 0, cursor: "pointer", textAlign: "left", fontFamily: T.fontBody }}><SocialFace card={m} photos={photos} size={42} /><span style={{ minWidth: 0 }}><SocialName card={m} size={13.5} />{m.shopNow && m.shopNow.since ? <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: T.inkSoft }}>Since {m.shopNow.since}</span> : null}</span></button>
+      <div style={{ flex: 1, fontSize: 12.5, color: m.story ? T.ink : T.inkFaint, lineHeight: 1.4, marginTop: 8, minHeight: 36, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{m.story || "New on Soocial"}</div>
+      <SocialShopNow now={m.shopNow ? Object.assign({}, m.shopNow, { since: null }) : null} small />
+      <div style={{ marginTop: 8 }}><SocialFollowButton card={m} act={act} kind="wide" testid="social-maker-follow" /></div>
+    </div>)}</div></> : null}
+    {behind.length ? <>{head("Behind the counter")}<div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, padding: "0 16px" }}>{behind.slice(0, 4).map((p) => <div key={p.id} data-testid="social-behind" style={{ aspectRatio: "3 / 4.2" }}><SocialTile post={p} onOpen={onOpen} tall /></div>)}</div></> : null}
+  </div>;
+}
+
 // ── One post in the feed ────────────────────────────────────────────────
 function SocialPostCard({ post, photos, act, muted, onMuted }) {
   const [at, setAt] = useStateH40(0);
@@ -660,6 +757,8 @@ function HellooSocialHome({ me, faces, photos, chats = [], onSendPost, openPost 
     if (dx > 0 && view === "explore") setView("feed");
   };
   const [feed, setFeed] = useStateH40(null);
+  // The shop side: milestones of the shops it follows (from the feed).
+  const [milestones, setMilestones] = useStateH40([]);
   const [feedErr, setFeedErr] = useStateH40("");
   const [ex, setEx] = useStateH40(null);
   const [see, setSee] = useStateH40(socialSeeRead);
@@ -709,7 +808,7 @@ function HellooSocialHome({ me, faces, photos, chats = [], onSendPost, openPost 
 
   const loadFeed = useCallbackH40(() => {
     setFeedErr("");
-    socialApi.feed().then((r) => { setFeed(r.posts || []); seen((r.posts || []).map((p) => p.author)); }).catch((err) => setFeedErr((err && err.message) || "Couldn't load posts."));
+    socialApi.feed().then((r) => { setFeed(r.posts || []); setMilestones(r.milestones || []); seen((r.posts || []).map((p) => p.author).concat((r.milestones || []).map((m) => m.shop))); }).catch((err) => setFeedErr((err && err.message) || "Couldn't load posts."));
   }, []);
   const loadExplore = useCallbackH40((topics, t) => {
     socialApi.explore(topics, t).then((r) => { setEx(r); seen((r.grid || []).map((p) => p.author)); }).catch(() => setEx({ error: true, grid: [], tags: [] }));
@@ -720,7 +819,8 @@ function HellooSocialHome({ me, faces, photos, chats = [], onSendPost, openPost 
   useEffectH40(() => { loadStories(); }, [loadStories, as]);
   useEffectH40(() => { loadFeed(); }, [loadFeed, as]);
   useEffectH40(() => { if (view === "explore") { setEx(null); loadExplore(see, tag); } }, [view, see, tag, loadExplore, as]);
-  useEffectH40(() => { if (composeTick) setCompose("post"); }, [composeTick]);
+  // The + : a shop is offered its question to other shops too.
+  useEffectH40(() => { if (composeTick) setCompose(face && face.kind === "shop" ? "pick" : "post"); }, [composeTick]);
   useEffectH40(() => {
     const term = q.trim();
     if (term.length < 2) { setFound(null); return undefined; }
@@ -815,9 +915,9 @@ function HellooSocialHome({ me, faces, photos, chats = [], onSendPost, openPost 
       ? (feedErr ? <SocialNote title="Couldn't load posts" text={feedErr} action="Try again" onAction={loadFeed} /> : <SocialNote title="Loading…" />)
       : feed.length === 0
         ? <SocialNote title="Nothing here yet" text="Follow people and shops in Explore, or share the first picture." action="Explore" onAction={() => setView("explore")} second="New post" onSecond={() => setCompose("post")} />
-        : <>{feed.map((p) => <SocialPostCard key={p.id} post={p} photos={photos} act={act} muted={muted} onMuted={setMuted} />)}<div style={{ height: 120 }} /></>;
+        : <>{feed.map((p, i) => <span key={p.id} style={{ display: "contents" }}>{p.format === "ask" ? <SocialAskCard post={p} photos={photos} act={act} /> : <SocialPostCard post={p} photos={photos} act={act} muted={muted} onMuted={setMuted} />}{i === 0 && milestones.length ? milestones.map((m) => <SocialMilestone key={m.key + m.shop.accountId} m={m} photos={photos} act={act} onCheered={(n, on) => setMilestones((list) => list.map((x) => (x === m ? Object.assign({}, x, { cheers: n, cheered: on }) : x)))} />) : null}</span>)}<div style={{ height: 120 }} /></>;
   } else {
-    body = <SocialExplore ex={ex} see={see} tag={tag} onTag={setTag} onFilter={() => setFilter(true)} q={q} onQ={setQ} found={found} photos={photos} act={act} follows={follows} onOpen={setOpen} onToast={onToast} />;
+    body = <SocialExplore shopSide={face && face.kind === "shop"} ex={ex} see={see} tag={tag} onTag={setTag} onFilter={() => setFilter(true)} q={q} onQ={setQ} found={found} photos={photos} act={act} follows={follows} onOpen={setOpen} onToast={onToast} />;
   }
 
   return <HellooScreen><div data-testid="social-home" onTouchStart={onSwipeStart} onTouchEnd={onSwipeEnd} style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "block" }}>{head}{view === "feed" ? statusRow : null}{isOff ? <div data-testid="social-off-banner" style={{ margin: "4px 14px 10px", padding: "12px 14px", borderRadius: 18, background: HT.cardBg || T.surface, boxShadow: HT.cardShadow ?? T.shadowCard, display: "flex", alignItems: "center", gap: 12 }}><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>{face.kind === "shop" ? `${face.handle || face.name} is off` : "Your social profile is off"}</span><span style={{ display: "block", fontSize: 12.5, color: T.inkSoft, marginTop: 2, lineHeight: 1.4 }}>You can look around. Turn it on to post, follow, like and comment.</span></span><button onClick={() => setWho(true)} data-testid="social-turn-on" className="v2-tap" style={{ flexShrink: 0, border: "none", borderRadius: 999, padding: "9px 14px", background: T.gradButton, color: HT.onAccent || "#fff", fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>Turn on</button></div> : null}<div key={view} className="social-swap" style={{ animation: "socialSwap 0.22s ease-out" }}>{body}</div></div>
@@ -849,7 +949,8 @@ function HellooSocialHome({ me, faces, photos, chats = [], onSendPost, openPost 
       <button data-testid="social-unfollow-yes" onClick={() => { const c = unfollow; setUnfollow(null); act.follow(c, false); }} className="v2-tap" style={{ width: "100%", height: 48, marginTop: 6, borderRadius: 14, border: "none", background: `${T.negative}14`, color: T.negative, fontSize: 15, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>Unfollow</button>
       <button onClick={() => setUnfollow(null)} className="v2-tap" style={{ width: "100%", height: 46, borderRadius: 14, border: "none", background: T.surfaceAlt, color: T.ink, fontSize: 15, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>Keep following</button>
     </div></HellooSheet> : null}
-    {compose === "pick" ? <HellooSheet title="Create" onClose={() => setCompose("")}><div data-testid="social-create" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>{SOCIAL_KINDS.map(([k, Icon, label, note]) => <span key={k} data-testid={k === "story" ? "social-add-status" : `social-add-${k}`} style={{ display: "flex", minWidth: 0 }}><button onClick={() => setCompose(k === "story" ? "status" : k)} className="v2-tap" style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8, padding: "14px 14px 12px", borderRadius: 20, border: "none", background: HT.cardBg || T.surface, boxShadow: HT.cardShadow ?? T.shadowCard, cursor: "pointer", textAlign: "left", fontFamily: T.fontBody, minWidth: 0 }}><span style={{ width: 44, height: 44, borderRadius: 14, background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={22} color={T.accent} /></span><span style={{ fontSize: 15, fontWeight: 800, color: T.ink }}>{label}</span><span style={{ fontSize: 12, color: T.inkSoft, lineHeight: 1.35 }}>{note}</span></button></span>)}</div></HellooSheet> : null}
+    {compose === "pick" ? <HellooSheet title="Create" onClose={() => setCompose("")}><div data-testid="social-create" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>{(face && face.kind === "shop" ? SOCIAL_SHOP_KINDS : SOCIAL_KINDS).map(([k, Icon, label, note]) => <span key={k} data-testid={k === "story" ? "social-add-status" : `social-add-${k}`} style={{ display: "flex", minWidth: 0 }}><button onClick={() => setCompose(k === "story" ? "status" : k)} className="v2-tap" style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8, padding: "14px 14px 12px", borderRadius: 20, border: "none", background: HT.cardBg || T.surface, boxShadow: HT.cardShadow ?? T.shadowCard, cursor: "pointer", textAlign: "left", fontFamily: T.fontBody, minWidth: 0 }}><span style={{ width: 44, height: 44, borderRadius: 14, background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={22} color={T.accent} /></span><span style={{ fontSize: 15, fontWeight: 800, color: T.ink }}>{label}</span><span style={{ fontSize: 12, color: T.inkSoft, lineHeight: 1.35 }}>{note}</span></button></span>)}</div></HellooSheet> : null}
+    {compose === "ask" ? <SocialAskComposer asName={face.handle || face.name} onClose={() => setCompose("")} onPosted={posted} onToast={onToast} /> : null}
     {compose === "post" || compose === "reel" || compose === "video" || compose === "status" ? <SocialComposer photos={photos} kind={compose === "status" ? "story" : compose} onKind={(k) => setCompose(k === "story" ? "status" : k)} me={me} asName={face.kind === "shop" ? (face.handle || face.name) : (face.name || me.name)} status={compose === "status"} onClose={() => setCompose("")} onPosted={posted} onToast={onToast} /> : null}
   </HellooScreen>;
 }
@@ -859,7 +960,7 @@ function SocialNote({ title, text, action, onAction, second, onSecond }) {
 }
 
 // ── Explore ─────────────────────────────────────────────────────────────
-function SocialExplore({ ex, see, tag, onTag, onFilter, q, onQ, found, photos, act, follows, onOpen, onToast }) {
+function SocialExplore({ shopSide = false, ex, see, tag, onTag, onFilter, q, onQ, found, photos, act, follows, onOpen, onToast }) {
   const n = see.length + (tag ? 1 : 0);
   const search = <div style={{ display: "flex", gap: 8, padding: "2px 16px 6px" }}><label style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, height: 48, borderRadius: 16, background: HT.cardBg || T.surface, boxShadow: HT.cardShadow ?? T.shadowCard, padding: "0 16px" }}><HlSearch size={18} color={T.inkFaint} /><input value={q} onChange={(e) => onQ(e.target.value)} placeholder="People, shops, #hashtags" data-testid="social-search" style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontSize: 15, color: T.ink, fontFamily: T.fontBody }} />{q ? <button onClick={() => onQ("")} aria-label="Clear" style={{ border: "none", background: "none", padding: 0, cursor: "pointer", display: "flex" }}><HlX size={17} color={T.inkFaint} /></button> : null}</label><button onClick={onFilter} aria-label="Filter" data-testid="social-filter" className="v2-tap" style={{ position: "relative", width: 48, height: 48, borderRadius: 16, border: "none", background: n ? T.accentSoft : (HT.cardBg || T.surface), boxShadow: n ? `inset 0 0 0 1.5px ${T.accent}` : (HT.cardShadow ?? T.shadowCard), display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}><SxFilter size={19} color={n ? T.accent : T.ink} />{n ? <span style={{ position: "absolute", right: -3, top: -3, minWidth: 18, height: 18, borderRadius: 9, background: T.accent, color: "#fff", fontSize: 10.5, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{n}</span> : null}</button></div>;
   if (q.trim().length >= 2) {
@@ -876,7 +977,8 @@ function SocialExplore({ ex, see, tag, onTag, onFilter, q, onQ, found, photos, a
       {chips.map((t) => <SocialChip key={t} on={tag === t} onClick={() => onTag(tag === t ? "" : t)} testid={`social-tagchip-${t}`}>#{t}{tag === t ? <HlX size={13} color={T.accent} /> : null}</SocialChip>)}
     </div> : null}
     {tag ? <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "4px 16px 12px" }}><span style={{ width: 44, height: 44, borderRadius: 15, background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><SxHash size={21} color={T.accent} /></span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 18, fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>#{tag}</span><span style={{ display: "block", fontSize: 12, color: T.inkSoft }}>{ex ? `${(ex.grid || []).length}${(ex.grid || []).length >= 30 ? "+" : ""} ${(ex.grid || []).length === 1 ? "post" : "posts"}` : "…"}</span></span><button onClick={() => socialCopy(`#${tag}`, onToast)} data-testid="social-tag-copy" className="v2-tap" style={{ height: 36, padding: "0 12px", borderRadius: 12, border: "none", background: T.surfaceAlt, color: T.ink, display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody, flexShrink: 0 }}><SxCopy size={14} color={T.ink} />Copy</button></div> : null}
-    {!ex ? <SocialNote title="Loading…" /> : (ex.grid || []).length ? <SocialGrid posts={ex.grid} onOpen={onOpen} masonry /> : <SocialNote title={ex.error ? "Couldn't load Explore" : "No posts here yet"} text={ex.error ? "Check your connection and try again." : n ? "Nothing matches what you picked yet. Change the filter to see more." : "Be the first to post."} action={n && !ex.error ? "Change filter" : undefined} onAction={onFilter} />}
+    {shopSide && ex && !tag && !see.length ? <SocialShopExplore ex={ex} photos={photos} act={act} onOpen={onOpen} onTag={onTag} /> : null}
+    {!ex ? <SocialNote title="Loading…" /> : (ex.grid || []).length ? <>{shopSide && !tag && !see.length ? <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.8, textTransform: "uppercase", color: T.inkFaint, margin: "16px 16px 8px" }}>More from shops</div> : null}<SocialGrid posts={ex.grid} onOpen={onOpen} masonry /></> : <SocialNote title={ex.error ? "Couldn't load Explore" : "No posts here yet"} text={ex.error ? "Check your connection and try again." : n ? "Nothing matches what you picked yet. Change the filter to see more." : "Be the first to post."} action={n && !ex.error ? "Change filter" : undefined} onAction={onFilter} />}
     <div style={{ height: 120 }} />
   </>;
 }
@@ -1154,7 +1256,7 @@ function SocialProfile({ state, me, photos, act, onBack, onOpen, onMessage, onCa
     <div style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}><GloobalSealedGate onSetup={() => { try { window.open("https://gloobalv3.netlify.app/", "_blank", "noopener"); } catch (e) { /* fine */ } }} /></div>
     <div data-testid="social-cover" style={{ position: "relative", height: 150, margin: "calc(8px + env(safe-area-inset-top, 0px)) 8px 0", background: p && p.cover ? `${hue} center / cover no-repeat url(${coverSrc})` : `linear-gradient(135deg, ${hue}99 0%, ${hue} 60%, ${hue}CC 100%)`, borderRadius: HELLOO_MEDIA_RADIUS, overflow: "hidden", isolation: "isolate", transform: "translateZ(0)" }}>{p && p.isMe ? <button type="button" onClick={() => setEditing(true)} aria-label="Change cover" className="v2-tap" style={{ position: "absolute", right: 12, bottom: 12, zIndex: 2, width: 36, height: 36, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><HlCamera size={17} color="#fff" /></button> : null}<span aria-hidden="true" style={{ position: "absolute", inset: 0, background: "radial-gradient(90% 120% at 100% 0%, rgba(255,255,255,0.35) 0%, transparent 55%), linear-gradient(180deg, transparent 55%, rgba(0,0,0,0.18) 100%)" }} /><div style={{ position: "absolute", left: 12, top: 12 }}><button onClick={onBack} aria-label="Back" className="v2-tap" style={{ width: 40, height: 40, borderRadius: "50%", border: "none", background: "rgba(255,255,255,0.22)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><HlBack size={19} color="#fff" /></button></div></div>
     <div style={{ position: "relative", zIndex: 2, display: "flex", alignItems: "flex-end", gap: 12, padding: "0 18px", marginTop: -46 }}><span style={{ padding: 4, borderRadius: "50%", background: HT.screenBg && HT.screenBg.startsWith("#") ? HT.screenBg : T.bg, display: "flex" }}><SocialFace card={card} photos={photos} size={88} /></span><span style={{ display: "flex", flex: 1, paddingBottom: 6, minWidth: 0 }}>{p ? <>{stat(p.posts, "posts")}{stat(p.followers, "followers", () => setPeople("followers"))}{stat(p.following, "following", () => setPeople("following"))}</> : null}</span></div>
-    <div style={{ padding: "10px 18px 0", display: "flex", alignItems: "flex-start", gap: 10 }}><span style={{ flex: 1, minWidth: 0 }}><SocialName card={card} size={19} />{p && typeof p.visitors === "number" && (p.isMe || p.visitors >= 10) ? <div data-testid="social-visitors" title="Different people who have visited this shop" style={{ display: "flex", width: "fit-content", maxWidth: "100%", whiteSpace: "nowrap", alignItems: "center", gap: 6, marginTop: 6, padding: "4px 10px", borderRadius: 999, background: T.surfaceAlt, color: T.ink, fontSize: 12, fontWeight: 800 }}><SxViews size={13} color={T.accent} strokeWidth={2.6} />{socialCount(p.visitors)} {p.visitors === 1 ? "visitor" : "visitors"}<span style={{ color: T.inkFaint, fontWeight: 700 }}>· different people</span></div> : null}{card.handle && card.name && card.name !== card.handle ? <div style={{ fontSize: 13.5, color: T.inkSoft, marginTop: 3 }}>{card.name}</div> : null}{p && p.bio ? <div data-testid="social-bio" style={{ fontSize: 14, color: T.ink, marginTop: 7, lineHeight: 1.45, whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{p.bio}</div> : p && p.isMe ? <button type="button" onClick={() => setEditing(true)} className="v2-tap" style={{ marginTop: 7, border: "none", background: "none", padding: 0, color: T.accent, fontSize: 13.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>+ Add a few words about you</button> : null}</span></div>
+    <div style={{ padding: "10px 18px 0", display: "flex", alignItems: "flex-start", gap: 10 }}><span style={{ flex: 1, minWidth: 0 }}><SocialName card={card} size={19} />{p && typeof p.visitors === "number" && (p.isMe || p.visitors >= 10) ? <div data-testid="social-visitors" title="Different people who have visited this shop" style={{ display: "flex", width: "fit-content", maxWidth: "100%", whiteSpace: "nowrap", alignItems: "center", gap: 6, marginTop: 6, padding: "4px 10px", borderRadius: 999, background: T.surfaceAlt, color: T.ink, fontSize: 12, fontWeight: 800 }}><SxViews size={13} color={T.accent} strokeWidth={2.6} />{socialCount(p.visitors)} {p.visitors === 1 ? "visitor" : "visitors"}<span style={{ color: T.inkFaint, fontWeight: 700 }}>· different people</span></div> : null}{card.handle && card.name && card.name !== card.handle ? <div style={{ fontSize: 13.5, color: T.inkSoft, marginTop: 3 }}>{card.name}</div> : null}{p && p.shopNow ? <SocialShopNow now={p.shopNow} testid="social-shop-now" /> : null}{p && p.bio ? <div data-testid="social-bio" style={{ fontSize: 14, color: T.ink, marginTop: 7, lineHeight: 1.45, whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{p.bio}</div> : p && p.isMe ? <button type="button" onClick={() => setEditing(true)} className="v2-tap" style={{ marginTop: 7, border: "none", background: "none", padding: 0, color: T.accent, fontSize: 13.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>+ Add a few words about you</button> : null}</span></div>
     {state.error ? <SocialNote title="Couldn't open this profile" text={state.error} /> : !p ? <SocialNote title="Loading…" /> : <>
       {p.isMe ? <div style={{ height: 10 }} /> : <div style={{ display: "flex", gap: 8, padding: "14px 18px 4px" }}><><SocialFollowButton card={p} act={act} kind="wide" testid="social-profile-follow" />{icon(HlChat, "Message", () => onMessage(p), T.accent)}{onCall ? icon(HlPhone, "Call", () => onCall(p), HT.free) : null}{(p.side || card.side) === "shop" ? icon(SxCoins, "Tip", () => act.tip(p), "#D97706") : null}</></div>}
       <SocialHighlights p={p} card={card} photos={photos} act={act} />
@@ -1639,6 +1741,8 @@ var SOCIAL_KINDS = [
   ["video", SxVideo, "Video", "One video, up to 8 MB"],
   ["story", SxStory, "Status", "Gone after 24 hours"],
 ];
+// A shop can also ask other shops (14 Dec): words only, answered in comments.
+var SOCIAL_SHOP_KINDS = [...SOCIAL_KINDS, ["ask", SxComment, "Ask shops", "A question to other shops"]];
 var SOCIAL_REEL_SECONDS = 90;
 function socialVideoSeconds(file) {
   return new Promise((resolve) => { try { const v = document.createElement("video"); v.preload = "metadata"; const u = URL.createObjectURL(file); v.onloadedmetadata = () => { URL.revokeObjectURL(u); resolve(Number(v.duration) || 0); }; v.onerror = () => { URL.revokeObjectURL(u); resolve(0); }; v.src = u; } catch (e) { resolve(0); } });
