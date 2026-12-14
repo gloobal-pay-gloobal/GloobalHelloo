@@ -89361,29 +89361,89 @@ function hellooClearDeepLink() {
 
 // ── LOCKED ───────────────────────────────────────────────────────────────
 //
-// What shows after five minutes away. It used to be a word ("Locked"), a
-// paragraph and two equal buttons, the second of which signed you out — one
-// slip from losing the session. Now it is whose Helloo this is, and one
-// thing to do: the fingerprint itself is the button, with rings that move
-// while the phone is checking. Sign out is still there, small, at the foot,
-// worded for the one case it is for ("Not you?").
-function HellooLockScreen({ me, note, checking, onUnlock, onSignOut }) {
+// What shows after five minutes away. Chosen 14 Dec 2026 by the founder
+// from a run of versions ("B2", with Helloo's name where "Touch to open"
+// was): whose Helloo this is, one big fingerprint circle, the name, and two
+// small links at the foot. Nothing else.
+//
+// Nobody has to tap. The check starts by itself when the lock shows and
+// again whenever Helloo comes back to the front; if the fingerprint or face
+// does not match, the PIN pad opens by itself. The circle is still a button
+// (to try again), and "Use PIN" works at any moment — even while the phone
+// is still checking, so a check that never answers cannot trap anybody.
+//
+// The icon says what the phone will check (founder, 14 Dec: "for face lock
+// we need a face icon"). A website is never told which sensor the phone
+// uses, so this is read from the phone itself:
+//   - an iPhone with Face ID (every iPhone with a screen 812 points or
+//     taller — the iPhone X and everything since; the SE and 8 have Touch
+//     ID) → a face;
+//   - no fingerprint or face here, or fingerprint switched off for this
+//     account → a lock, because the PIN is what opens Helloo;
+//   - anything else → the fingerprint. Android phones do not say whether a
+//     face or a finger stands behind the check, and most use a finger.
+// Wherever there is a face or a finger, the screen shows both: the
+// fingerprint circle inside Face ID's four corners. The guess only chooses
+// the words under it while it checks.
+function hellooUnlockKindGuess(nav, scr) {
+  const ua = String((nav && nav.userAgent) || "");
+  if (/iPhone/.test(ua)) {
+    const tall = Math.max(Number(scr && scr.width) || 0, Number(scr && scr.height) || 0);
+    return tall >= 812 ? "face" : "finger";
+  }
+  return "finger";
+}
+function useHellooUnlockKind() {
+  const [kind, setKind] = useStateH9(() => (typeof navigator === "undefined" ? "finger" : hellooUnlockKindGuess(navigator, typeof screen === "undefined" ? null : screen)));
+  useEffectH9(() => {
+    let live = true;
+    (async () => {
+      const off = typeof gloobalBiometricLoginEnabled !== "undefined" && gloobalBiometricLoginEnabled === false;
+      const can = typeof gloobalPlatformAuthenticatorAvailable === "function" ? await gloobalPlatformAuthenticatorAvailable() : false;
+      if (live && (off || !can)) setKind("pin");
+    })();
+    return () => { live = false; };
+  }, []);
+  return kind;
+}
+// Chosen 14 Dec (founder: "4 is better", "Hi Sanjeev as Helloo Sanjeev,
+// top header"): Helloo's name and yours across the top, read as one
+// greeting; the fingerprint circle inside Face ID's four corners, so face
+// and fingerprint are both on the screen at once.
+function HellooLockScreen({ me, note, checking, onUnlock, onUsePin, onSignOut }) {
+  const kind = useHellooUnlockKind();
   const first = String((me && (me.handle || me.name)) || "").split(" ")[0];
-  return <HellooScreen><div data-testid="helloo-locked" style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", padding: "calc(28px + env(safe-area-inset-top, 0px)) 28px calc(22px + env(safe-area-inset-bottom, 0px))", textAlign: "center" }}>
-    <style>{"@keyframes hellooLockRing{0%{transform:scale(1);opacity:.5}100%{transform:scale(1.45);opacity:0}}@media (prefers-reduced-motion: reduce){.helloo-lock-ring{animation:none!important;opacity:0!important}}"}</style>
-    <span style={{ fontSize: 22 }}><HellooWordmark /></span>
-    <div style={{ flex: 1, minHeight: 20 }} />
-    <HellooAvatar person={me} size={76} flag={false} />
-    <div style={{ fontSize: 21, fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink, marginTop: 14 }}>{first ? `Welcome back, ${first}` : "Welcome back"}</div>
-    <div style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 8, padding: "5px 11px", borderRadius: 999, background: T.accentSoft, color: T.accent, fontSize: 12, fontWeight: 800 }}><HlLock size={12} color={T.accent} strokeWidth={2.6} />Locked after five minutes away</div>
-    <button type="button" data-testid="helloo-unlock" onClick={onUnlock} disabled={checking} aria-label={checking ? "Checking" : "Open Helloo"} className="v2-tap" style={{ position: "relative", width: 92, height: 92, borderRadius: "50%", border: "none", background: T.accent, boxShadow: `0 12px 28px ${hexToRgba(T.accent, 0.35)}`, display: "flex", alignItems: "center", justifyContent: "center", cursor: checking ? "default" : "pointer", marginTop: 46, padding: 0 }}>
-      {[0, 1].map((i) => <span key={i} className="helloo-lock-ring" aria-hidden="true" style={{ position: "absolute", inset: 0, borderRadius: "50%", border: `2px solid ${T.accent}`, animation: `hellooLockRing ${checking ? 1.2 : 2.4}s ${i * (checking ? 0.6 : 1.2)}s ease-out infinite`, pointerEvents: "none" }} />)}
-      <HlFinger size={42} color="#fff" strokeWidth={1.8} />
-    </button>
-    <div data-testid="helloo-unlock-word" style={{ fontSize: 15, fontWeight: 800, color: T.ink, marginTop: 30 }}>{checking ? "Checking…" : "Tap to open"}</div>
-    <div role={note ? "alert" : undefined} style={{ fontSize: 12.5, color: note ? T.negative : T.inkSoft, fontWeight: 600, lineHeight: 1.45, marginTop: 6, maxWidth: 280 }}>{note || "Fingerprint, Face ID or your GLOOBAL PIN"}</div>
-    <div style={{ flex: 1.4, minHeight: 20 }} />
-    <button type="button" data-testid="helloo-lock-signout" onClick={onSignOut} className="v2-tap" style={{ display: "inline-flex", alignItems: "center", gap: 7, border: "none", background: "none", padding: "10px 14px", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700, color: T.inkSoft }}><HlLogOut size={14} color={T.inkSoft} />Not you? Sign out</button>
+  const failed = Boolean(note) && !checking;
+  const S = 150, R = S + 28;
+  const edge = failed ? T.negative : "#A21CAF";
+  const corner = (pos) => <span aria-hidden="true" style={{ position: "absolute", width: 34, height: 34, borderColor: edge, borderStyle: "solid", borderWidth: 0, ...pos }} />;
+  const words = checking ? (kind === "face" ? "Look at your phone…" : kind === "pin" ? "Enter your PIN…" : "Checking it's you…") : failed ? note : kind === "pin" ? "Your PIN opens Helloo" : "Face or fingerprint";
+  return <HellooScreen><div data-testid="helloo-locked" data-state={checking ? "checking" : failed ? "failed" : "ready"} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", padding: "calc(34px + env(safe-area-inset-top, 0px)) 24px calc(20px + env(safe-area-inset-bottom, 0px))", textAlign: "center", background: T.bg }}>
+    <style>{"@keyframes hellooLockSpin{to{transform:rotate(360deg)}}@keyframes hellooLockShake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}@media (prefers-reduced-motion: reduce){.helloo-lock-anim{animation:none!important}}"}</style>
+    <h1 data-testid="helloo-lock-header" style={{ margin: 0, display: "flex", alignItems: "baseline", justifyContent: "center", flexWrap: "wrap", columnGap: 10, fontSize: 28, lineHeight: 1.2 }}>
+      <span data-testid="helloo-lock-wordmark"><HellooWordmark /></span>
+      {first ? <span data-testid="helloo-lock-name" style={{ fontWeight: 900, fontFamily: T.fontDisplay, letterSpacing: -0.5, background: "linear-gradient(90deg, #7C3AED, #DB2777)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{first}</span> : null}
+    </h1>
+    <div style={{ flex: 1 }} />
+    <div className={failed ? "helloo-lock-anim" : undefined} style={{ position: "relative", padding: kind === "pin" ? 0 : 10, animation: failed ? "hellooLockShake .45s ease-in-out 1" : "none" }}>
+      {kind === "pin" ? null : <span data-testid="helloo-lock-frame">{corner({ left: 0, top: 0, borderLeftWidth: 4, borderTopWidth: 4, borderTopLeftRadius: 18 })}{corner({ right: 0, top: 0, borderRightWidth: 4, borderTopWidth: 4, borderTopRightRadius: 18 })}{corner({ left: 0, bottom: 0, borderLeftWidth: 4, borderBottomWidth: 4, borderBottomLeftRadius: 18 })}{corner({ right: 0, bottom: 0, borderRightWidth: 4, borderBottomWidth: 4, borderBottomRightRadius: 18 })}</span>}
+      <div style={{ position: "relative", width: R, height: R, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <svg aria-hidden="true" width={R} height={R} viewBox={`0 0 ${R} ${R}`} style={{ position: "absolute", inset: 0 }}>
+          <circle cx={R / 2} cy={R / 2} r={(S + 20) / 2} fill="none" stroke={hexToRgba(failed ? T.negative : "#7C3AED", checking ? 0.12 : 0.08)} strokeWidth={checking ? 3 : 14} />
+          {checking ? <circle data-testid="helloo-lock-arc" className="helloo-lock-anim" cx={R / 2} cy={R / 2} r={(S + 20) / 2} fill="none" stroke="url(#hellooLockArc)" strokeWidth="4" strokeLinecap="round" strokeDasharray="130 400" style={{ transformOrigin: `${R / 2}px ${R / 2}px`, animation: "hellooLockSpin 1.1s linear infinite" }} /> : null}
+          <defs><linearGradient id="hellooLockArc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#7C3AED" /><stop offset="1" stopColor="#DB2777" /></linearGradient></defs>
+        </svg>
+        <button type="button" data-testid="helloo-unlock" data-kind={kind} onClick={onUnlock} disabled={checking} aria-label={checking ? "Checking it's you" : "Open Helloo"} className="v2-tap" style={{ position: "relative", width: S, height: S, borderRadius: "50%", border: "none", padding: 0, background: failed ? `linear-gradient(145deg, ${T.negative}, #9F1239)` : "linear-gradient(145deg, #7C3AED 0%, #A21CAF 55%, #DB2777 100%)", boxShadow: `0 18px 40px ${hexToRgba(failed ? T.negative : "#7C3AED", 0.35)}`, display: "flex", alignItems: "center", justifyContent: "center", cursor: checking ? "default" : "pointer" }}>
+          {kind === "pin" ? <HlLock size={62} color="#fff" strokeWidth={1.6} /> : <HlFinger size={70} color="#fff" strokeWidth={1.4} />}
+        </button>
+      </div>
+    </div>
+    <div role={failed ? "alert" : "status"} data-testid="helloo-lock-note" style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.45, marginTop: 14, maxWidth: 290, minHeight: 20, color: failed ? T.negative : T.inkSoft }}>{words}</div>
+    <div style={{ flex: 1.3 }} />
+    <div style={{ display: "flex", gap: 30 }}>
+      <button type="button" data-testid="helloo-use-pin" onClick={onUsePin || onUnlock} className="v2-tap" style={{ border: "none", background: "none", padding: "8px 4px", cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 800, color: T.accent, whiteSpace: "nowrap" }}>Use PIN</button>
+      <button type="button" data-testid="helloo-lock-signout" onClick={onSignOut} className="v2-tap" style={{ border: "none", background: "none", padding: "8px 4px", cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 700, color: T.inkFaint, whiteSpace: "nowrap" }}>Sign out</button>
+    </div>
   </div></HellooScreen>;
 }
 
@@ -89587,13 +89647,22 @@ function HellooRoot() {
   const [locked, setLocked] = useStateH9(false);
   const [unlocking, setUnlocking] = useStateH9(false);
   const [lockNote, setLockNote] = useStateH9("");
+  // Still locked? A check that answers late (after "Use PIN" already opened
+  // Helloo) must not then open a PIN pad over the open app.
+  const lockedRef = useRefH9(false);
+  lockedRef.current = locked;
+  const pinOpenRef = useRefH9(false);
+  pinOpenRef.current = Boolean(pinFallback);
   const unlock = useCallbackH9(async () => {
     if (typeof requireBiometric !== "function") { setLocked(false); return; }
     setUnlocking(true); setLockNote("");
     let ok = false;
-    try { ok = await requireBiometric({ symbolId: user && user.symbolId, pinReason: "Confirm it's you to open Helloo.", onBiometricError: (why) => setLockNote(why || "") }); } catch (e) { ok = false; }
+    const pinIfStillLocked = (o) => (lockedRef.current && !pinOpenRef.current && typeof gloobalPinFallbackHost === "function" ? gloobalPinFallbackHost(o) : Promise.resolve(false));
+    try { ok = await requireBiometric({ symbolId: user && user.symbolId, pinReason: "Confirm it's you to open Helloo.", onPinFallback: pinIfStillLocked, onBiometricError: (why) => setLockNote(why || "") }); } catch (e) { ok = false; }
     setUnlocking(false);
+    if (!lockedRef.current) return;
     if (ok) { setLocked(false); setLockNote(""); if (typeof gloobalMarkAway === "function") gloobalMarkAway(); }
+    else setLockNote((n) => n || "That didn't work. Try again or use your PIN.");
   }, [user && user.symbolId]);
   useEffectH9(() => {
     if (!signedIn || typeof document === "undefined" || typeof gloobalAwayRecently !== "function") return undefined;
@@ -89610,7 +89679,17 @@ function HellooRoot() {
     window.addEventListener("pagehide", gloobalMarkAway);
     return () => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener("pagehide", gloobalMarkAway); };
   }, [signedIn]);
-  useEffectH9(() => { if (locked && !unlocking && !pinFallback) unlock(); }, [locked]);
+  // Nobody has to tap: the check starts when the lock shows, and again when
+  // Helloo comes back to the front still locked.
+  const unlockBusy = useRefH9(false);
+  unlockBusy.current = unlocking || Boolean(pinFallback);
+  useEffectH9(() => {
+    if (!locked) return undefined;
+    if (!unlockBusy.current) unlock();
+    const onBack = () => { if (document.visibilityState === "visible" && lockedRef.current && !unlockBusy.current) unlock(); };
+    document.addEventListener("visibilitychange", onBack);
+    return () => document.removeEventListener("visibilitychange", onBack);
+  }, [locked]);
   const [photos, setPhotos] = useStateH9({});
   const [contactCards, setContactCards] = useStateH9(null);
   const [chatRows, setChatRows] = useStateH9(null);
@@ -91652,7 +91731,17 @@ function HellooRoot() {
   // full and small.
   const callBar = call && me && callMin ? <button data-testid="helloo-call-bar" onClick={() => setCallMin(false)} className="v2-tap" style={{ position: "absolute", top: 0, left: 0, right: 0, height: "calc(48px + env(safe-area-inset-top, 0px))", paddingTop: "env(safe-area-inset-top, 0px)", boxSizing: "border-box", zIndex: 280, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, border: "none", background: "#0B9E6B", color: "#fff", fontFamily: T.fontBody, fontSize: 13.5, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden" }}><HlPhone size={15} color="#fff" /><span>{call.state === "live" ? (call.reconnecting ? "Reconnecting…" : hellooDuration(call.seconds)) : call.state === "ringing" ? (call.direction === "in" ? "Incoming call" : "Calling…") : "Connecting…"}</span><span style={{ opacity: 0.85, maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis" }}>· {call.person.handle || hellooName(call.person)}</span><span style={{ opacity: 0.85 }}>· Back to call</span></button> : null;
   const callLayer = call && me ? <div key="helloo-call" style={callMin ? { display: "none" } : { position: "absolute", inset: 0, zIndex: 200 }}><HellooCallScreen person={call.person} paid={Boolean(call.paid)} video={call.video} state={call.state} reached={Boolean(call.reached)} seconds={call.seconds} muted={call.muted} cameraOff={call.cameraOff} mirror={call.facing !== "environment"} speaker={call.speaker} reconnecting={Boolean(call.reconnecting)} theirMuted={Boolean(call.theirMuted)} theirCameraOff={Boolean(call.theirCameraOff)} incoming={call.direction === "in"} paidCall={call.paid || null} me={me} onReply={call.direction === "in" && call.state === "ringing" ? replyToCall : undefined} onAccept={answerCall} onEnd={hangUp} onMute={toggleMute} onCamera={toggleCamera} onSpeaker={toggleSpeaker} onFlip={flipCamera} onMinimise={() => setCallMin(true)} onChat={() => { if (call.chatId) { setCallMin(true); setScreen(null); openChat(call.chatId); } }} onShop={hellooIsBusiness(call.person) && call.person.gloobalId ? () => { const shopPerson = call.person; setCallMin(true); setScreen(null); Promise.resolve(openChatWith(shopPerson.accountId)).then(() => openMenu(shopPerson)); } : undefined} localVideoRef={localVideoRef} remoteVideoRef={remoteVideoRef} remoteAudioRef={remoteAudioRef} /></div> : null;
-  if (locked && signedIn && me && !call) return shell(<HellooLockScreen me={me} note={lockNote} checking={unlocking} onUnlock={unlock} onSignOut={() => { setLocked(false); signOut("Signed out"); }} />);
+  if (locked && signedIn && me && !call) {
+    // "Use PIN" works at any moment, even while the phone is still checking.
+    const usePin = typeof gloobalPinFallbackHost === "function" ? async () => {
+      if (pinFallback) return;
+      setLockNote("");
+      let ok = false;
+      try { ok = await gloobalPinFallbackHost({ symbolId: user && user.symbolId, pinReason: "Confirm it's you to open Helloo." }); } catch (e) { ok = false; }
+      if (ok && lockedRef.current) { setLocked(false); setUnlocking(false); if (typeof gloobalMarkAway === "function") gloobalMarkAway(); }
+    } : unlock;
+    return shell(<HellooLockScreen me={me} note={lockNote} checking={unlocking} onUnlock={unlock} onUsePin={usePin} onSignOut={() => { setLocked(false); signOut("Signed out"); }} />);
+  }
   if (call && me && !callMin) return shell(null);
 
 
