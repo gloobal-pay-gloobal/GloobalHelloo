@@ -94,7 +94,7 @@ function HellooShareInSheet({ share, chats, onSend, onClose }) {
       <button onClick={onClose} aria-label="Close" className="v2-tap" style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: T.surfaceSunk, color: T.inkSoft, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}><HlX size={16} /></button>
     </div>
     <HellooCard style={{ display: "flex", alignItems: "center", gap: 11, padding: 10, marginBottom: 10 }}>
-      {pic ? <img src={pic} alt="" style={{ width: 54, height: 54, borderRadius: 10, objectFit: "cover", flexShrink: 0, background: T.surfaceSunk }} /> : null}
+      {pic ? <img src={pic} alt="" style={{ width: 54, height: 54, borderRadius: HELLOO_THUMB_RADIUS, objectFit: "cover", flexShrink: 0, background: T.surfaceSunk }} /> : null}
       <div data-testid="helloo-share-in-text" style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: T.inkSoft, lineHeight: 1.4, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", wordBreak: "break-word" }}>{share.text || "Photo"}</div>
     </HellooCard>
     <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 12px", height: 40, borderRadius: 14, background: T.surfaceSunk, marginBottom: 10 }}>

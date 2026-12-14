@@ -45,6 +45,14 @@ var HT = {
   wash: "linear-gradient(180deg, #F6F5FC 0%, #F3EFFD 100%)"
 };
 
+// Corners on photos and videos (14 Dec, the founder: "smooth edges on
+// photo and video everywhere, not too smooth, flat, not deep"). One size
+// for anything big (a post, a photo in a chat, a preview), a smaller one
+// for thumbnails in a grid. No shadow under a picture: a thin line at most.
+// Full-screen viewers stay edge to edge.
+var HELLOO_MEDIA_RADIUS = 16;
+var HELLOO_THUMB_RADIUS = 12;
+
 var HELLOO_DOT_COLORS = ["#2563EB", "#DC2626", "#EA580C", "#059669", "#9333EA", "#DB2777"];
 
 // HELL●●  — the same device as GL●●BAL: the two Os are two coloured

@@ -90,10 +90,14 @@ async function open() {
   await page.goto(ORIGIN + "/");
   await page.getByTestId("helloo-bottom-bar").waitFor({ timeout: 20000 });
   await page.locator('[data-testid=helloo-bottom-bar] button[aria-label="GLOOBAL Soocial"]').click();
+  await page.getByTestId("social-post-media").first().waitFor({ timeout: 15000 });
+  if (SHOTS) { await page.waitForTimeout(500); await page.screenshot({ path: `${SHOTS}/soocial-feed.png` }); }
   await page.getByTestId("social-view-explore").click();
   await page.getByTestId("social-tile").first().waitFor({ timeout: 15000 });
+  if (SHOTS) { await page.waitForTimeout(500); await page.screenshot({ path: `${SHOTS}/soocial-grid.png` }); }
   return { context, page, errors, swipe };
 }
+// (shot is defined below; open() takes its two pictures itself)
 const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${name}.png` }); } };
 // Every side cell: its icon, its count, and the box they sit in.
 const sideCells = (page) => page.evaluate(() => {
@@ -163,6 +167,18 @@ test("Explore → Reels: one swipe up is one reel, down goes back, numbers stay 
   // Across on a reel's photos turns the photo, not the reel.
   await swipe(300, 420, 60, 424);
   assert.equal(await at(), 1, "a sideways swipe leaves the reel where it is");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("photos and videos have the same gentle corners, flat (no shadow under them)", async () => {
+  const { context, page, errors } = await open();
+  const tile = await page.getByTestId("social-tile").first().evaluate((e) => ({ r: getComputedStyle(e).borderTopLeftRadius, sh: getComputedStyle(e).boxShadow }));
+  assert.equal(tile.r, "12px");
+  await page.getByTestId("social-view-feed").click();
+  const post = await page.getByTestId("social-post-media").first().evaluate((e) => ({ r: getComputedStyle(e).borderTopLeftRadius, sh: getComputedStyle(e).boxShadow }));
+  assert.equal(post.r, "16px");
+  assert.equal(post.sh, "none");
   assert.deepEqual(errors, []);
   await context.close();
 });
