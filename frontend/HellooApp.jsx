@@ -115,35 +115,21 @@ function useHellooUnlockKind() {
 // Chosen 14 Dec (founder: "4 is better", "Hi Sanjeev as Helloo Sanjeev,
 // top header"): Helloo's name and yours across the top, read as one
 // greeting; the fingerprint circle inside Face ID's four corners, so face
-// and fingerprint are both on the screen at once.
+// and fingerprint are both on the screen at once. The mark itself is
+// GLOOBAL's (components/common/unlockMark.jsx), shared so both apps show the
+// same thing when they ask for a face or a finger; here in Helloo's colours.
 function HellooLockScreen({ me, note, checking, onUnlock, onUsePin, onSignOut }) {
   const kind = useHellooUnlockKind();
   const first = String((me && (me.handle || me.name)) || "").split(" ")[0];
   const failed = Boolean(note) && !checking;
-  const S = 150, R = S + 28;
-  const edge = failed ? T.negative : "#A21CAF";
-  const corner = (pos) => <span aria-hidden="true" style={{ position: "absolute", width: 34, height: 34, borderColor: edge, borderStyle: "solid", borderWidth: 0, ...pos }} />;
   const words = checking ? (kind === "face" ? "Look at your phone…" : kind === "pin" ? "Enter your PIN…" : "Checking it's you…") : failed ? note : kind === "pin" ? "Your PIN opens Helloo" : "Face or fingerprint";
-  return <HellooScreen><div data-testid="helloo-locked" data-state={checking ? "checking" : failed ? "failed" : "ready"} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", padding: "calc(34px + env(safe-area-inset-top, 0px)) 24px calc(20px + env(safe-area-inset-bottom, 0px))", textAlign: "center", background: T.bg }}>
-    <style>{"@keyframes hellooLockSpin{to{transform:rotate(360deg)}}@keyframes hellooLockShake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}@media (prefers-reduced-motion: reduce){.helloo-lock-anim{animation:none!important}}"}</style>
+  return <HellooScreen><div data-testid="helloo-locked" data-state={checking ? "checking" : failed ? "failed" : "ready"} data-kind={kind} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", padding: "calc(34px + env(safe-area-inset-top, 0px)) 24px calc(20px + env(safe-area-inset-bottom, 0px))", textAlign: "center", background: T.bg }}>
     <h1 data-testid="helloo-lock-header" style={{ margin: 0, display: "flex", alignItems: "baseline", justifyContent: "center", flexWrap: "wrap", columnGap: 10, fontSize: 28, lineHeight: 1.2 }}>
       <span data-testid="helloo-lock-wordmark"><HellooWordmark /></span>
       {first ? <span data-testid="helloo-lock-name" style={{ fontWeight: 900, fontFamily: T.fontDisplay, letterSpacing: -0.5, background: "linear-gradient(90deg, #7C3AED, #DB2777)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{first}</span> : null}
     </h1>
     <div style={{ flex: 1 }} />
-    <div className={failed ? "helloo-lock-anim" : undefined} style={{ position: "relative", padding: kind === "pin" ? 0 : 10, animation: failed ? "hellooLockShake .45s ease-in-out 1" : "none" }}>
-      {kind === "pin" ? null : <span data-testid="helloo-lock-frame">{corner({ left: 0, top: 0, borderLeftWidth: 4, borderTopWidth: 4, borderTopLeftRadius: 18 })}{corner({ right: 0, top: 0, borderRightWidth: 4, borderTopWidth: 4, borderTopRightRadius: 18 })}{corner({ left: 0, bottom: 0, borderLeftWidth: 4, borderBottomWidth: 4, borderBottomLeftRadius: 18 })}{corner({ right: 0, bottom: 0, borderRightWidth: 4, borderBottomWidth: 4, borderBottomRightRadius: 18 })}</span>}
-      <div style={{ position: "relative", width: R, height: R, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <svg aria-hidden="true" width={R} height={R} viewBox={`0 0 ${R} ${R}`} style={{ position: "absolute", inset: 0 }}>
-          <circle cx={R / 2} cy={R / 2} r={(S + 20) / 2} fill="none" stroke={hexToRgba(failed ? T.negative : "#7C3AED", checking ? 0.12 : 0.08)} strokeWidth={checking ? 3 : 14} />
-          {checking ? <circle data-testid="helloo-lock-arc" className="helloo-lock-anim" cx={R / 2} cy={R / 2} r={(S + 20) / 2} fill="none" stroke="url(#hellooLockArc)" strokeWidth="4" strokeLinecap="round" strokeDasharray="130 400" style={{ transformOrigin: `${R / 2}px ${R / 2}px`, animation: "hellooLockSpin 1.1s linear infinite" }} /> : null}
-          <defs><linearGradient id="hellooLockArc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#7C3AED" /><stop offset="1" stopColor="#DB2777" /></linearGradient></defs>
-        </svg>
-        <button type="button" data-testid="helloo-unlock" data-kind={kind} onClick={onUnlock} disabled={checking} aria-label={checking ? "Checking it's you" : "Open Helloo"} className="v2-tap" style={{ position: "relative", width: S, height: S, borderRadius: "50%", border: "none", padding: 0, background: failed ? `linear-gradient(145deg, ${T.negative}, #9F1239)` : "linear-gradient(145deg, #7C3AED 0%, #A21CAF 55%, #DB2777 100%)", boxShadow: `0 18px 40px ${hexToRgba(failed ? T.negative : "#7C3AED", 0.35)}`, display: "flex", alignItems: "center", justifyContent: "center", cursor: checking ? "default" : "pointer" }}>
-          {kind === "pin" ? <HlLock size={62} color="#fff" strokeWidth={1.6} /> : <HlFinger size={70} color="#fff" strokeWidth={1.4} />}
-        </button>
-      </div>
-    </div>
+    <GloobalUnlockMark testid="helloo-lock-mark" state={checking ? "checking" : failed ? "failed" : "ready"} pin={kind === "pin"} fill="linear-gradient(145deg, #7C3AED 0%, #A21CAF 55%, #DB2777 100%)" edge="#A21CAF" glow="#7C3AED" onClick={onUnlock} label="Open Helloo" />
     <div role={failed ? "alert" : "status"} data-testid="helloo-lock-note" style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.45, marginTop: 14, maxWidth: 290, minHeight: 20, color: failed ? T.negative : T.inkSoft }}>{words}</div>
     <div style={{ flex: 1.3 }} />
     <div style={{ display: "flex", gap: 30 }}>
@@ -1899,6 +1885,11 @@ function HellooRoot() {
     }, 800);
   });
   useEffectH9(() => () => clearTimeout(iconTimer.current), []);
+  // When Calls was last looked at BEFORE this visit: missed calls after it
+  // are the new ones (red, counted); the rest were seen. Taken as Calls
+  // opens, before the next line marks everything seen.
+  const [callsNewSince, setCallsNewSince] = useStateH9(0);
+  useEffectH9(() => { if (signedIn && tab === "calls") setCallsNewSince(hellooCallsSeenLoad()); }, [signedIn, tab]);
   useEffectH9(() => {
     if (!signedIn || tab !== "calls") return;
     const at = Date.now();
@@ -2922,7 +2913,7 @@ function HellooRoot() {
       onShop={(card) => Promise.resolve(openChatWith(card.gloobalId)).then(() => openMenu({ gloobalId: card.gloobalId })).catch(() => {})}
       onShopItem={(tag) => { if (user && tag.shop === user.symbolId) { setToast("That is your own shop"); return; } Promise.resolve(openChatWith(tag.shop)).then(() => openMenu({ gloobalId: tag.shop }, tag.itemId)).catch(() => {}); }} />}
     {tab === "earn" && <HellooAdsHome me={me} photos={photos} onCards={askPhotos} onToast={setToast} onReceipt={openGloobalReceipt} />}
-    {tab === "calls" && <HellooCallsHome me={me} calls={callsAll} filter={callFilter} onFilter={setCallFilter} when={callWhen} onWhen={setCallWhen} onCallBack={(c) => startCall(c.person, c.video)} onInfo={(c) => { setCallCard(c.person); setSheet("callcard"); const who = c.person && c.person.accountId; if (who && !hellooIsBusiness(c.person) && !personShops[who]) hellooApi.personShops(who).then((r) => { const list = r.shops || []; askPhotos(list); setPersonShops((all) => Object.assign({}, all, { [who]: list })); }).catch(() => {}); }} onOpenDial={() => { setDial({ value: "", status: "", match: null }); setSheet("dial"); }} onAdd={() => setSheet("add")} onSearch={() => { setContactQuery(""); refreshContacts(); setScreen("contacts"); }} onScan={() => setScreen("scan")} onMe={openMeOrFaces} />}
+    {tab === "calls" && <HellooCallsHome me={me} calls={callsAll} newSince={callsNewSince} onContacts={() => { setContactQuery(""); refreshContacts(); setScreen("contacts"); }} filter={callFilter} onFilter={setCallFilter} when={callWhen} onWhen={setCallWhen} onCallBack={(c) => startCall(c.person, c.video)} onInfo={(c) => { setCallCard(c.person); setSheet("callcard"); const who = c.person && c.person.accountId; if (who && !hellooIsBusiness(c.person) && !personShops[who]) hellooApi.personShops(who).then((r) => { const list = r.shops || []; askPhotos(list); setPersonShops((all) => Object.assign({}, all, { [who]: list })); }).catch(() => {}); }} onOpenDial={() => { setDial({ value: "", status: "", match: null }); setSheet("dial"); }} onAdd={() => setSheet("add")} onSearch={() => { setContactQuery(""); refreshContacts(); setScreen("contacts"); }} onScan={() => setScreen("scan")} onMe={openMeOrFaces} />}
     {sheet === "dial" && <HellooDialSheet contacts={contacts} saved={Boolean(dial.match && contacts.some((c) => c.accountId === dial.match.accountId && c.saved))} saving={dialSaving} onSave={() => { const m = dial.match; if (!m || dialSaving) return; setDialSaving(true); saveContact(m, true).then(() => setDialSaving(false)); }} onUnsave={() => { const m = dial.match; if (!m || dialSaving) return; setDialSaving(true); saveContact(m, false).then(() => setDialSaving(false)); }} dial={dial.value} onDial={(v) => setDial((d) => Object.assign({}, d, { value: v }))} match={dial.match} status={dial.status} mode={dial.mode === "id" ? "id" : "mobile"} onMode={(m) => setDial((d) => ({ value: "", phone: "", status: "", match: null, mode: m, country: d.country }))} phone={dial.phone || ""} onPhone={(v) => setDial((d) => Object.assign({}, d, { phone: v }))} dialCode={dialCode} dialCountry={dialCountry} onCountry={(c) => setDial((d) => Object.assign({}, d, { country: c, phone: "", status: "", match: null }))} onMessage={() => dial.match && openChatWith(dial.match.gloobalId, false, false, "self")} onCall={() => { if (dial.match) { setSheet(null); startCall(dial.match, false); } }} onVideo={() => { if (dial.match) { setSheet(null); startCall(dial.match, true); } }} onClose={() => setSheet(null)} />}
     {sheet === "add" && addSheet}
     {sheet === "release" && release && releaseSheet}
@@ -2938,5 +2929,5 @@ function HellooRoot() {
       return <HellooContactCard p={p} onClose={() => { setSheet(null); setCallCard(null); }} onMessage={(x) => openChatWith(x.accountId, false, true)} onCall={(x) => startCall(x, false)} onVideo={(x) => startCall(x, true)} onShop={(x) => { Promise.resolve(openChatWith(x.accountId)).then(() => openMenu(x)).catch(() => {}); }} shops={(personShops[p.accountId] || []).map((c) => Object.assign({}, hellooPersonFrom(c, photos), { handle: c.handle }))} onOpenShop={(sp) => openChatWith(sp.accountId, true)} onOpen={(x) => openChatWith(x.accountId, true, true)} onSaveName={saveContactName} onSaveToggle={(x) => saveContact(x, !x.saved)} onRemove={known ? (x) => { const name = x.handle || (x.name || "").split(" ")[0]; hellooApi.hideContact(x.accountId, true).then(() => { refreshContacts(); setToast(`${name} is out of your contacts · back if you pay or chat again`); }).catch((err) => setToast(err.message || "Couldn't remove them.")); } : undefined} />;
     })() : null}
     {sheet === "start" && <HellooStartSheet suggested={contacts.slice(0, 8)} onPick={contactPick} onNewGroup={() => startGroup("group")} onNewAnnounce={() => startGroup("announce")} onPad={() => { setDial({ value: "", status: "", match: null }); setSheet("dial"); }} onScan={() => { setSheet(null); setScreen("scan"); }} onContacts={() => { setSheet(null); setContactQuery(""); refreshContacts(); setScreen("contacts"); }} onClose={() => setSheet(null)} />}
-  </div>{tab === "social" && socialView === "explore" ? null : <HellooBottomBar social active={tab === "earn" ? "bazaar" : tab} onChange={(t) => { setTab(t); setSheet(null); }} badges={{ chats: unread, calls: missedCount }} onBazaar={() => setScreen("bazaar")} onScan={() => setScreen("scan")} plusLabel={tab === "social" ? "New post" : tab === "calls" ? "Dial a GLOOBAL ID" : "New chat or call"} onPlus={tab === "social" ? () => setSocialCompose((n) => n + 1) : tab === "calls" ? () => { setDial({ value: "", status: "", match: null }); setSheet("dial"); } : () => setSheet("start")} />}</div>);
+  </div>{tab === "social" && socialView === "explore" ? null : <HellooBottomBar social active={tab === "earn" ? "bazaar" : tab} onChange={(t) => { setTab(t); setSheet(null); }} badges={{ chats: unread, calls: missedCount }} onBazaar={() => setScreen("bazaar")} onScan={() => setScreen("scan")} plusIcon={tab === "calls" ? "dial" : tab === "earn" ? "search" : "plus"} plusLabel={tab === "social" ? "New post" : tab === "calls" ? "Dial a GLOOBAL ID" : tab === "earn" ? "Search GLOOBAL बाज़ार" : "New chat or call"} onPlus={tab === "social" ? () => setSocialCompose((n) => n + 1) : tab === "calls" ? () => { setDial({ value: "", status: "", match: null }); setSheet("dial"); } : tab === "earn" ? () => { setScreen("bazaar"); setTimeout(() => { const box = document.querySelector("[data-testid=helloo-bazaar-find]"); if (box) box.focus(); }, 150); } : () => setSheet("start")} />}</div>);
 }

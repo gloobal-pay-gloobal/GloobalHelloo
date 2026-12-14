@@ -100,8 +100,8 @@ test("locked: Helloo and your name across the top, the circle; no tap needed —
   assert.equal(await page.getByTestId("helloo-use-pin").innerText(), "Use PIN");
   assert.equal(await page.getByTestId("helloo-lock-signout").innerText(), "Sign out");
   // No fingerprint or face on this phone: a lock, not a fingerprint.
-  assert.equal(await page.getByTestId("helloo-unlock").getAttribute("data-kind"), "pin");
-  assert.equal(await page.getByTestId("helloo-lock-frame").count(), 0, "no face corners without a face or finger");
+  assert.equal(await page.getByTestId("helloo-locked").getAttribute("data-kind"), "pin");
+  assert.equal(await page.getByTestId("helloo-lock-mark-frame").count(), 0, "no face corners without a face or finger");
   // Nothing tapped: this phone has no fingerprint, so the PIN pad is up.
   await page.getByRole("dialog", { name: "Confirm with your PIN" }).waitFor({ timeout: 10000 });
   await shot(page, "2-pin");
@@ -114,12 +114,12 @@ test("locked: Helloo and your name across the top, the circle; no tap needed —
 
 test("a fingerprint check that never answers: Use PIN still opens Helloo", async () => {
   const { context, page, errors } = await openLocked({ hangingFingerprint: true, userAgent: ANDROID_UA });
-  assert.equal(await page.getByTestId("helloo-unlock").getAttribute("data-kind"), "finger");
+  assert.equal(await page.getByTestId("helloo-locked").getAttribute("data-kind"), "finger");
   await page.waitForTimeout(600);
   assert.equal(await page.getByTestId("helloo-locked").getAttribute("data-state"), "checking");
-  assert.equal(await page.getByTestId("helloo-lock-arc").count(), 1);
+  assert.equal(await page.getByTestId("helloo-lock-mark-arc").count(), 1);
   assert.match(await page.getByTestId("helloo-lock-note").innerText(), /Checking it's you/);
-  assert.equal(await page.getByTestId("helloo-lock-frame").count(), 1, "fingerprint inside the face corners");
+  assert.equal(await page.getByTestId("helloo-lock-mark-frame").count(), 1, "fingerprint inside the face corners");
   await shot(page, "1-checking");
   await page.getByTestId("helloo-use-pin").click();
   await enterPin(page);
@@ -142,7 +142,7 @@ test("the PIN pad closed without a PIN: it says so, and the circle tries again",
   assert.equal(await lock.getAttribute("data-state"), "failed");
   assert.match(await page.getByTestId("helloo-lock-note").innerText(), /didn't work.*PIN/);
   await shot(page, "3-failed");
-  await page.getByTestId("helloo-unlock").click();
+  await page.getByTestId("helloo-lock-mark-button").click();
   await enterPin(page);
   await page.getByTestId("helloo-bottom-bar").waitFor({ timeout: 10000 });
   assert.deepEqual(errors, []);
@@ -152,10 +152,10 @@ test("the PIN pad closed without a PIN: it says so, and the circle tries again",
 test("an iPhone with Face ID: fingerprint inside the face corners, \"Look at your phone\" under it", async () => {
   const { context, page, errors } = await openLocked({ hangingFingerprint: true, userAgent: IPHONE_UA, size: { width: 390, height: 844 } });
   await page.waitForTimeout(600);
-  assert.equal(await page.getByTestId("helloo-unlock").getAttribute("data-kind"), "face");
+  assert.equal(await page.getByTestId("helloo-locked").getAttribute("data-kind"), "face");
   assert.equal(await page.getByTestId("helloo-locked").getAttribute("data-state"), "checking");
   assert.match(await page.getByTestId("helloo-lock-note").innerText(), /Look at your phone/);
-  assert.equal(await page.getByTestId("helloo-lock-frame").count(), 1, "fingerprint inside the face corners");
+  assert.equal(await page.getByTestId("helloo-lock-mark-frame").count(), 1, "fingerprint inside the face corners");
   await shot(page, "4-face");
   assert.deepEqual(errors, []);
   await context.close();
@@ -164,6 +164,6 @@ test("an iPhone with Face ID: fingerprint inside the face corners, \"Look at you
 test("an iPhone SE (Touch ID): the fingerprint", async () => {
   const { context, page } = await openLocked({ hangingFingerprint: true, userAgent: IPHONE_UA, size: { width: 375, height: 667 } });
   await page.waitForTimeout(400);
-  assert.equal(await page.getByTestId("helloo-unlock").getAttribute("data-kind"), "finger");
+  assert.equal(await page.getByTestId("helloo-locked").getAttribute("data-kind"), "finger");
   await context.close();
 });

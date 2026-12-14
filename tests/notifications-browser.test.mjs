@@ -117,7 +117,7 @@ test("Play on a game notification opens that game over its chat", async () => {
 test("See post / a new follower open Social", async () => {
   const { context, page } = await open({ url: "/?social=activity" });
   await page.waitForTimeout(600);
-  assert.equal(await onTab(page), "GLOOBAL Social");
+  assert.equal(await onTab(page), "GLOOBAL Soocial");
   await context.close();
 });
 

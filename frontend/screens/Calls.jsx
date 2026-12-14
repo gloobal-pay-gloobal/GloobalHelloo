@@ -159,6 +159,118 @@ function HellooIncomingBanner({ person, video = false, onAccept, onDecline }) {
   return <div role="alertdialog" aria-label={`Incoming ${video ? "video" : "voice"} call from ${hellooName(person)}`} style={{ position: "absolute", left: 12, right: 12, top: "calc(10px + env(safe-area-inset-top, 0px))", zIndex: 80, display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderRadius: 22, background: HT.callBg, color: HT.callInk, boxShadow: T.shadowFloat }}><HellooAvatar person={person} size={46} flag={false} /><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14.5, fontWeight: 800 }}><HellooNameB p={person} /></span><span style={{ display: "block", fontSize: 11.5, color: HT.callSoft, marginTop: 1 }}>Helloo {video ? "video" : "voice"} call · {person.country} · free</span></span><button onClick={onDecline} aria-label="Decline" className="v2-tap" style={{ width: 44, height: 44, borderRadius: "50%", border: "none", background: T.negative, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><HlEnd size={20} color="#fff" /></button><button onClick={onAccept} aria-label="Accept" className="v2-tap" style={{ width: 44, height: 44, borderRadius: "50%", border: "none", background: HT.free, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>{video ? <HlVideo size={20} color="#fff" /> : <HlPhone size={20} color="#fff" />}</button></div>;
 }
 
+// ── TIME ON CALLS ───────────────────────────────────────────────────────
+//
+// (14 Dec) What the calls in a period add up to. Only calls that were
+// picked up (status "ended") count as time; voice and video apart.
+//   made       calls you placed
+//   answered   calls you picked up
+//   missed     calls to you nobody picked up (the same "missed" as the list)
+//   noAnswer   calls you placed that they did not pick up
+function hellooCallIsNewMissed(c, since) {
+  return Boolean(c && c.missed && c.direction === "in" && c.status !== "declined" && new Date(c.at).getTime() > (Number(since) || 0));
+}
+function hellooCallStats(calls) {
+  const st = { total: 0, voice: 0, video: 0, voiceN: 0, videoN: 0, talks: 0, made: 0, answered: 0, missed: 0, noAnswer: 0, longest: null, count: 0 };
+  (calls || []).forEach((c) => {
+    st.count += 1;
+    const sec = c.status === "ended" ? Math.max(0, Number(c.seconds) || 0) : 0;
+    if (c.direction === "out") { st.made += 1; if (!sec) st.noAnswer += 1; }
+    else if (sec) st.answered += 1;
+    if (c.missed) st.missed += 1;
+    if (!sec) return;
+    st.talks += 1; st.total += sec;
+    if (c.video) { st.video += sec; st.videoN += 1; } else { st.voice += sec; st.voiceN += 1; }
+    if (!st.longest || sec > st.longest.seconds) st.longest = { seconds: sec, person: c.person, video: Boolean(c.video) };
+  });
+  st.average = st.talks ? Math.round(st.total / st.talks) : 0;
+  return st;
+}
+// Most time with, top first. One person is one person on voice and video.
+function hellooCallPeople(calls, top = 5) {
+  const by = new Map();
+  (calls || []).forEach((c) => {
+    const sec = c.status === "ended" ? Math.max(0, Number(c.seconds) || 0) : 0;
+    const p = c.person || {};
+    const key = p.accountId || p.gloobalId || p.handle || p.name;
+    if (!key) return;
+    const row = by.get(key) || { person: p, total: 0, voice: 0, video: 0, calls: 0 };
+    row.calls += 1;
+    row.total += sec; if (c.video) row.video += sec; else row.voice += sec;
+    by.set(key, row);
+  });
+  return Array.from(by.values()).filter((r) => r.total > 0).sort((a, b) => b.total - a.total).slice(0, top);
+}
+// Voice and video minutes for each of the last seven days, today last.
+function hellooCallDays(calls, now = new Date()) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const days = Array.from({ length: 7 }, (_, i) => ({ at: today - (6 - i) * 864e5, voice: 0, video: 0 }));
+  (calls || []).forEach((c) => {
+    const sec = c.status === "ended" ? Math.max(0, Number(c.seconds) || 0) : 0;
+    if (!sec) return;
+    const t = new Date(c.at).getTime();
+    const d = days.find((x) => t >= x.at && t < x.at + 864e5);
+    if (d) { if (c.video) d.video += sec; else d.voice += sec; }
+  });
+  return days;
+}
+var HELLOO_VOICE_COLOR = "#7C3AED";
+var HELLOO_VIDEO_COLOR = "#DB2777";
+function hellooTalkShort(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  if (h) return m ? `${h}h ${m}m` : `${h}h`;
+  if (m) return r && m < 10 ? `${m}m ${r}s` : `${m}m`;
+  return `${r}s`;
+}
+// The full picture (14 Dec; the founder chose "3 · week first", with call
+// and video time in the same list, and asked for it shorter). One screen:
+// the period, the daily average over a small seven-day chart, ONE list
+// (called, answered, missed, voice, video, average, and who you talk with
+// most, as faces and names on its last line).
+var HELLOO_STATS_SPANS = [["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"]];
+// Days the period covers so far, for the daily average.
+function hellooStatsDays(span, calls, now = new Date()) {
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (span === "today") return 1;
+  if (span === "week") return ((new Date(day).getDay() + 6) % 7) + 1;
+  if (span === "month") return new Date(day).getDate();
+  const first = (calls || []).reduce((t, c) => Math.min(t, new Date(c.at).getTime()), day);
+  return Math.max(1, Math.floor((day - new Date(new Date(first).getFullYear(), new Date(first).getMonth(), new Date(first).getDate()).getTime()) / 864e5) + 1);
+}
+function HellooCallStatsSheet({ calls: allCalls, when = "all", onClose }) {
+  const [span, setSpan] = useStateH12(when === "all" ? "week" : when);
+  const calls = (allCalls || []).filter((c) => hellooInPeriod(c.at, span));
+  const stats = hellooCallStats(calls);
+  const people = hellooCallPeople(calls, 6);
+  const days = hellooCallDays(allCalls);
+  const peak = Math.max(60, ...days.map((d) => d.voice + d.video));
+  const perDay = Math.round(stats.total / hellooStatsDays(span, allCalls));
+  const tall = 50;
+  const row = (Icon, color, word, value, sub, testid, valueColor) => <div data-testid={testid} style={{ display: "flex", alignItems: "center", gap: 11, padding: "6px 0", borderTop: `1px solid ${T.line}` }}><span style={{ width: 26, height: 26, borderRadius: 9, background: hexToRgba(color, 0.12), display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon size={14} color={color} strokeWidth={2.3} /></span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 13.5, fontWeight: 700, color: T.ink }}>{word}</span>{sub ? <span style={{ display: "block", fontSize: 11, fontWeight: 600, color: T.inkSoft, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sub}</span> : null}</span><span data-value="1" style={{ fontSize: 14.5, fontWeight: 900, color: valueColor || T.ink, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{value}</span></div>;
+  const n = (k, w) => `${k} ${k === 1 ? w : w + "s"}`;
+  const first = (p) => (p && (p.handle || String(p.name || "").split(" ")[0])) || "";
+  return <HellooSheet title="Time on calls" onClose={onClose} label="Time on calls"><div data-testid="helloo-call-stats" style={{ padding: "0 16px 18px" }}>
+    <div data-testid="helloo-stats-spans" role="tablist" aria-label="Which calls" style={{ display: "flex", gap: 4, padding: 4, borderRadius: 14, background: T.surfaceAlt || T.surface, border: `1px solid ${T.line}` }}>{HELLOO_STATS_SPANS.map(([k, w]) => <button key={k} type="button" role="tab" aria-selected={span === k} onClick={() => setSpan(k)} className="v2-tap" style={{ flex: 1, border: "none", borderRadius: 10, padding: "7px 0", background: span === k ? (HT.cardBg || T.surface) : "transparent", boxShadow: span === k ? "0 2px 8px rgba(76,29,149,0.12)" : "none", color: span === k ? T.ink : T.inkSoft, fontSize: 13, fontWeight: 800, fontFamily: "inherit", cursor: "pointer" }}>{w}</button>)}</div>
+    <HellooCard style={{ marginTop: 8, padding: "10px 14px 8px" }}>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 10 }}>
+        <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 11.5, fontWeight: 700, color: T.inkSoft }}>{span === "today" ? "Talking today" : "Daily average"}</div><div data-testid="helloo-stats-perday" style={{ fontSize: 26, fontWeight: 900, color: T.ink, fontFamily: T.fontDisplay, letterSpacing: -0.6, lineHeight: 1.15 }}>{hellooTalkShort(span === "today" ? stats.total : perDay)}</div></div>
+        <div style={{ textAlign: "right" }}><div style={{ fontSize: 11.5, fontWeight: 700, color: T.inkSoft }}>In all</div><div data-testid="helloo-stats-total" style={{ fontSize: 16, fontWeight: 900, color: T.ink, fontVariantNumeric: "tabular-nums" }}>{stats.total ? hellooDurationHms(stats.total) : "0s"}</div></div>
+      </div>
+      <div data-testid="helloo-stats-days" aria-label="Last 7 days" style={{ display: "flex", alignItems: "flex-end", gap: 7, marginTop: 10 }}>{days.map((d, i) => { const t = d.voice + d.video, today = i === 6; return <div key={d.at} title={hellooDurationHms(t) || "0s"} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 3 }}><span style={{ fontSize: 9.5, fontWeight: 800, color: t ? T.inkSoft : "transparent", whiteSpace: "nowrap" }}>{t ? hellooTalkShort(t) : "·"}</span><div style={{ width: "100%", maxWidth: 24, height: tall, display: "flex", flexDirection: "column", justifyContent: "flex-end", borderRadius: 7, background: hexToRgba(T.ink, 0.04), overflow: "hidden" }}>{d.video ? <span style={{ height: Math.max(3, d.video / peak * tall), background: HELLOO_VIDEO_COLOR }} /> : null}{d.voice ? <span style={{ height: Math.max(3, d.voice / peak * tall), background: HELLOO_VOICE_COLOR }} /> : null}</div><span style={{ fontSize: 10, fontWeight: today ? 900 : 700, color: today ? T.accent : T.inkFaint }}>{today ? "Today" : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(d.at).getDay()]}</span></div>; })}</div>
+    </HellooCard>
+    <HellooCard style={{ marginTop: 8, padding: "0 14px" }}><div style={{ marginTop: -1 }}>
+      {row(HlOut, T.accent, "You called", stats.made, stats.made ? `${stats.made - stats.noAnswer} picked up · ${stats.noAnswer} no answer` : "", "helloo-stats-made")}
+      {row(HlIn, HT.free || "#0B9E6B", "You answered", stats.answered, "", "helloo-stats-answered")}
+      {row(HlMissed, T.negative, "You missed", stats.missed, "", "helloo-stats-missed", stats.missed ? T.negative : null)}
+      {row(HlPhone, HELLOO_VOICE_COLOR, "Voice", stats.voice ? hellooDurationHms(stats.voice) : "0s", n(stats.voiceN, "call"), "helloo-stats-voice")}
+      {row(HlVideo, HELLOO_VIDEO_COLOR, "Video", stats.video ? hellooDurationHms(stats.video) : "0s", n(stats.videoN, "call"), "helloo-stats-video")}
+      {stats.talks ? row(HlTimer, T.inkSoft, "Average call", hellooTalkShort(stats.average), stats.longest ? `Longest ${hellooTalkShort(stats.longest.seconds)}${first(stats.longest.person) ? ` · ${first(stats.longest.person)}` : ""}` : "", "helloo-stats-average") : null}
+      {people.length ? <div data-testid="helloo-stats-people" style={{ display: "flex", alignItems: "center", gap: 11, padding: "7px 0", borderTop: `1px solid ${T.line}` }}><span style={{ display: "flex", flexShrink: 0, width: 26 + Math.min(2, people.length - 1) * 14 }}>{people.slice(0, 3).map((r, i) => <span key={i} style={{ marginLeft: i ? -12 : 0, borderRadius: "50%", boxShadow: `0 0 0 2px ${HT.cardBg || T.surface}`, display: "inline-flex" }}><HellooAvatar person={r.person} size={26} flag={false} /></span>)}</span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 13.5, fontWeight: 700, color: T.ink }}>Most time with</span><span style={{ display: "block", fontSize: 11, fontWeight: 600, color: T.inkSoft, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{people.slice(0, 3).map((r, i) => <span key={i} data-testid="helloo-stats-person">{i ? " · " : ""}{first(r.person)} {hellooTalkShort(r.total)}</span>)}</span></span></div> : null}
+    </div></HellooCard>
+  </div></HellooSheet>;
+}
+
 // ── THE CALLS SIDE ────────────────────────────────────────────────────
 //
 // Like the phone's own dialler: Recents fill the screen (All / Missed),
@@ -167,15 +279,30 @@ function HellooIncomingBanner({ person, video = false, onAccept, onDecline }) {
 // is a round button bottom-right that opens it as a sheet; it slips away
 // while the list scrolls. + top-right adds somebody; the scanner sits
 // beside it. The header says HELLOO, the same as the Messages side.
-function HellooCallsHome({ me, calls = [], onCallBack, onInfo, onOpenDial, onAdd, onSearch, onScan, onMe, filter = "all", onFilter, when = "all", onWhen, children }) {
+// (14 Dec, the founder: "missed calls are showing after we have seen
+// them", "a better analysis of time spent in call and video", "keep that
+// icon on the right side of Missed, and a contacts icon there too")
+//   - newSince: when Calls was last looked at before this visit. Only a
+//     missed call after it is new: its name red, and counted on Missed.
+//     One already seen keeps its red icon (it was missed) but its name goes
+//     back to ink, and nothing counts it again.
+//   - Time on calls is an icon in the chips' row (then "keep that
+//     analysis as an icon; on tap we open the view"): it opens the full
+//     picture (HellooCallStatsSheet), with its own Today / Week / Month /
+//     All, so looking at it never changes the list underneath.
+//   - Time on calls, contacts and the calendar sit at the right end of the
+//     chips' row.
+function HellooCallsHome({ me, calls = [], newSince = 0, onCallBack, onInfo, onOpenDial, onAdd, onSearch, onContacts, onScan, onMe, filter = "all", onFilter, when = "all", onWhen, children }) {
   const [scrolling, setScrolling] = useStateH12(false);
   const scrollTimer = useRefH12(null);
   const onScroll = () => { setScrolling(true); clearTimeout(scrollTimer.current); scrollTimer.current = setTimeout(() => setScrolling(false), 650); };
   const inWhen = calls.filter((c) => hellooInPeriod(c.at, when));
   const shown = filter === "missed" ? inWhen.filter((c) => c.missed) : inWhen;
   // What that period held, in one line: calls, time talking, missed.
-  const talked = inWhen.reduce((n, c) => n + (c.status === "ended" ? Number(c.seconds) || 0 : 0), 0);
   const missedN = inWhen.filter((c) => c.missed).length;
+  const isNew = (c) => hellooCallIsNewMissed(c, newSince);
+  const newMissed = inWhen.filter(isNew).length;
+  const [statsOpen, setStatsOpen] = useStateH12(false);
   const periodWords = hellooPeriodWords(when);
   const [picking, setPicking] = useStateH12(false);
   useHellooBackLayer(picking, () => setPicking(false));
@@ -187,7 +314,7 @@ function HellooCallsHome({ me, calls = [], onCallBack, onInfo, onOpenDial, onAdd
   shown.forEach((c) => { const d = dayOf(c.at); if (d !== lastDay) { rows.push({ day: hellooDayLabel(new Date(c.at)), key: "d" + d }); lastDay = d; } rows.push(c); });
   // The same top bar as Messages (logo, scan, you), so switching between
   // them in the side column never moves anything at the top.
-  return <HellooScreen><HellooTop big title={<span style={{ fontSize: 26 }}><HellooWordmark /></span>} right={<><button onClick={onMe} aria-label="Me: profile, price and settings" className="v2-tap" style={{ border: "none", background: "none", padding: 0, cursor: "pointer", borderRadius: "50%", display: "inline-flex" }}><HellooMeAvatar me={me} size={40} /></button></>} /><div style={{ padding: "0 16px 8px", display: "flex", flexDirection: "column", gap: 8, flexShrink: 0 }}><div style={{ display: "flex", alignItems: "center", gap: 10 }}><span style={{ flex: 1, fontSize: 20, fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink, letterSpacing: -0.3 }}>Recents</span><HellooRoundButton Icon={HlCalendar} label="Find calls by date" onClick={() => setPicking(true)} size={38} color={when !== "all" ? T.accent : T.inkSoft} /></div><div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><HellooPeriodPill value={when} onOpen={() => setPicking(true)} onClear={() => onWhen && onWhen("all")} />{missedN || filter === "missed" ? <><HellooChip on={filter === "all"} onClick={() => onFilter && onFilter("all")}>Every call</HellooChip><HellooChip on={filter === "missed"} onClick={() => onFilter && onFilter("missed")} count={missedN}>Missed</HellooChip></> : null}</div><span data-testid="helloo-calls-summary" style={{ fontSize: 12, fontWeight: 700, color: T.inkSoft }}>{inWhen.length} {inWhen.length === 1 ? "call" : "calls"}{periodWords ? ` ${periodWords}` : ""}{talked ? ` · ${hellooDurationHms(talked)} talking` : ""}{missedN ? <span style={{ color: T.negative }}> · {missedN} missed</span> : null}</span></div>{picking ? <HellooDateSheet aboveNav title="Find calls by date" value={when} marks={callDays} onClose={() => setPicking(false)} onPick={(k) => { setPicking(false); onWhen && onWhen(k); }} /> : null}<div onScroll={onScroll} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0 16px 290px" }}>{shown.length === 0 ? <HellooCard style={{ padding: "22px 16px", textAlign: "center" }}><div style={{ fontSize: 15, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>{filter === "missed" ? `No missed calls${periodWords ? " " + periodWords : ""}` : periodWords ? `No calls ${periodWords}` : "No calls yet"}</div><div style={{ fontSize: 12.5, color: T.inkSoft, marginTop: 4, lineHeight: 1.45 }}>{filter === "missed" ? "Calls you didn't answer show here." : "Tap the dial button to call a GLOOBAL ID, or call from any chat. Free, over data."}</div></HellooCard> : <HellooCard>{rows.map((r, i) => r.day ? <div key={r.key} style={{ padding: "10px 14px 4px", fontSize: 10.5, fontWeight: 800, letterSpacing: 0.8, textTransform: "uppercase", color: T.inkFaint, borderTop: i ? `1px solid ${T.line}` : "none" }}>{r.day}</div> : <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 10px 9px 14px" }}><button onClick={() => onCallBack && onCallBack(r)} className="v2-tap" style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 0, border: "none", background: "none", padding: 0, cursor: "pointer", textAlign: "left", fontFamily: T.fontBody }}><span style={{ width: 22, display: "flex", justifyContent: "center", flexShrink: 0 }}>{r.missed ? <HlMissed size={18} color={T.negative} /> : r.direction === "out" ? <HlOut size={18} color={T.inkSoft} /> : <HlIn size={18} color={HT.free} />}</span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 15.5, fontWeight: 700, color: r.missed ? T.negative : T.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}><HellooNameB p={r.person} /></span><span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12, color: T.inkSoft, marginTop: 2 }}>{r.video ? <HlVideo size={12} /> : <HlPhone size={12} />}{line(r)}</span></span><span style={{ fontSize: 12, color: T.inkFaint, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{hellooClock(r.at)}</span></button><button onClick={() => onInfo && onInfo(r)} aria-label={`About ${hellooName(r.person)}`} className="v2-tap" style={{ width: 36, height: 36, borderRadius: "50%", border: "none", background: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}><HlInfo size={20} color={T.inkSoft} /></button></div>)}</HellooCard>}</div>{children}</HellooScreen>;
+  return <HellooScreen><HellooTop big title={<span style={{ fontSize: 26 }}><HellooWordmark /></span>} right={<><button onClick={onMe} aria-label="Me: profile, price and settings" className="v2-tap" style={{ border: "none", background: "none", padding: 0, cursor: "pointer", borderRadius: "50%", display: "inline-flex" }}><HellooMeAvatar me={me} size={40} /></button></>} /><div style={{ padding: "0 16px 8px", display: "flex", flexDirection: "column", gap: 8, flexShrink: 0 }}><div style={{ display: "flex", alignItems: "center", gap: 10 }}><span style={{ flex: 1, fontSize: 20, fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink, letterSpacing: -0.3 }}>Recents</span></div><div data-testid="helloo-calls-chips" style={{ display: "flex", alignItems: "center", gap: 6 }}><div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><HellooPeriodPill value={when} onOpen={() => setPicking(true)} onClear={() => onWhen && onWhen("all")} />{missedN || filter === "missed" ? <><HellooChip on={filter === "all"} onClick={() => onFilter && onFilter("all")}>Every call</HellooChip><span data-testid="helloo-calls-missed-chip" data-new={newMissed}><HellooChip on={filter === "missed"} onClick={() => onFilter && onFilter("missed")} count={newMissed || undefined}>Missed</HellooChip></span></> : null}</div><span data-testid="helloo-calls-stats"><HellooRoundButton Icon={HlStats} label="Time on calls" onClick={() => setStatsOpen(true)} size={38} color={T.inkSoft} /></span>{onContacts ? <span data-testid="helloo-calls-contacts"><HellooRoundButton Icon={HlContact} label="Contacts" onClick={onContacts} size={38} color={T.inkSoft} /></span> : null}<span data-testid="helloo-calls-calendar"><HellooRoundButton Icon={HlCalendar} label="Find calls by date" onClick={() => setPicking(true)} size={38} color={when !== "all" ? T.accent : T.inkSoft} /></span></div></div>{statsOpen ? <HellooCallStatsSheet calls={calls} when={when === "all" || /^(today|week|month)$/.test(when) ? when : "all"} onClose={() => setStatsOpen(false)} /> : null}{picking ? <HellooDateSheet aboveNav title="Find calls by date" value={when} marks={callDays} onClose={() => setPicking(false)} onPick={(k) => { setPicking(false); onWhen && onWhen(k); }} /> : null}<div onScroll={onScroll} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0 16px 290px" }}>{shown.length === 0 ? <HellooCard style={{ padding: "22px 16px", textAlign: "center" }}><div style={{ fontSize: 15, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>{filter === "missed" ? `No missed calls${periodWords ? " " + periodWords : ""}` : periodWords ? `No calls ${periodWords}` : "No calls yet"}</div><div style={{ fontSize: 12.5, color: T.inkSoft, marginTop: 4, lineHeight: 1.45 }}>{filter === "missed" ? "Calls you didn't answer show here." : "Tap the dial button to call a GLOOBAL ID, or call from any chat. Free, over data."}</div></HellooCard> : <HellooCard>{rows.map((r, i) => r.day ? <div key={r.key} style={{ padding: "10px 14px 4px", fontSize: 10.5, fontWeight: 800, letterSpacing: 0.8, textTransform: "uppercase", color: T.inkFaint, borderTop: i ? `1px solid ${T.line}` : "none" }}>{r.day}</div> : <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 10px 9px 14px" }}><button onClick={() => onCallBack && onCallBack(r)} className="v2-tap" style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, minWidth: 0, border: "none", background: "none", padding: 0, cursor: "pointer", textAlign: "left", fontFamily: T.fontBody }}><span data-testid="helloo-call-row" data-missed={r.missed ? "1" : "0"} data-new={isNew(r) ? "1" : "0"} style={{ width: 22, display: "flex", justifyContent: "center", flexShrink: 0 }}>{r.missed ? <HlMissed size={18} color={T.negative} /> : r.direction === "out" ? <HlOut size={18} color={T.inkSoft} /> : <HlIn size={18} color={HT.free} />}</span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 15.5, fontWeight: 700, color: isNew(r) ? T.negative : T.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}><HellooNameB p={r.person} /></span><span style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12, color: T.inkSoft, marginTop: 2 }}>{r.video ? <HlVideo size={12} /> : <HlPhone size={12} />}{line(r)}</span></span><span style={{ fontSize: 12, color: T.inkFaint, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{hellooClock(r.at)}</span></button><button onClick={() => onInfo && onInfo(r)} aria-label={`About ${hellooName(r.person)}`} className="v2-tap" style={{ width: 36, height: 36, borderRadius: "50%", border: "none", background: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}><HlInfo size={20} color={T.inkSoft} /></button></div>)}</HellooCard>}</div>{children}</HellooScreen>;
 }
 
 // The dial pad as a sheet: the symbols you have typed appear only once you

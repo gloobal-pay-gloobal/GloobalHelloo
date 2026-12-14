@@ -66,6 +66,25 @@ function HellooWordmark({ suffix = "", size }) {
   return <span aria-label={`Helloo${suffix}`} style={{ textTransform: "uppercase", fontWeight: 800, fontFamily: T.fontWordmark, whiteSpace: "nowrap", fontSize: size }}>Hell{dot(c1)}{dot(c2)}{suffix}</span>;
 }
 
+// S●●CIAL (14 Dec, the founder: "replace Social with Soocial, the same
+// combo as Helloo, GLOOBAL, Hooman"). The same two drifting discs in the
+// place of the two Os, so the four marks read as one family.
+function SoocialWordmark({ suffix = "", size }) {
+  const pick = (not) => {
+    let c = HELLOO_DOT_COLORS[Math.floor(Math.random() * HELLOO_DOT_COLORS.length)];
+    while (c === not) c = HELLOO_DOT_COLORS[Math.floor(Math.random() * HELLOO_DOT_COLORS.length)];
+    return c;
+  };
+  const [c1, setC1] = useStateH0(() => pick());
+  const [c2, setC2] = useStateH0(() => pick(c1));
+  useEffectH0(() => {
+    const t = setInterval(() => { setC1((p) => pick(p)); setC2((p) => pick(p)); }, 3000);
+    return () => clearInterval(t);
+  }, []);
+  const dot = (c) => <span aria-hidden="true" style={{ display: "inline-block", width: "0.85em", height: "0.85em", borderRadius: "50%", background: c, margin: "0 0.03em", verticalAlign: "-0.05em", transition: "background 0.4s ease" }} />;
+  return <span data-testid="soocial-wordmark" aria-label={`Soocial${suffix}`} style={{ textTransform: "uppercase", fontWeight: 800, fontFamily: T.fontWordmark, whiteSpace: "nowrap", fontSize: size }}>S{dot(c1)}{dot(c2)}cial{suffix}</span>;
+}
+
 // The app mark: "Bubble G Clean" (25 Nov, founder's pick from the design
 // canvas). The same G that is also a speech bubble, now blue, with a green
 // phone inside it: Helloo is for talking, and talking with your people is

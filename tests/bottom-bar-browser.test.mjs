@@ -96,7 +96,7 @@ async function open({ width = 360, height = 780, inset = 0, posts = 2 } = {}) {
 test("the bar: Calls, Messages, Social, Bazaar, then a bigger +", async () => {
   const { context, bar, errors } = await open();
   const b = await bar();
-  assert.deepEqual(b.buttons.map((x) => x.label), ["Calls", "Messages", "GLOOBAL Social", "GLOOBAL बाज़ार", "New chat or call"]);
+  assert.deepEqual(b.buttons.map((x) => x.label), ["Calls", "Messages", "GLOOBAL Soocial", "GLOOBAL बाज़ार", "New chat or call"]);
   const plus = b.buttons[4];
   for (const t of b.buttons.slice(0, 4)) assert.ok(plus.icon.w > t.icon.w, "the + icon is bigger than the tab icons");
   assert.ok(plus.w >= 52, "the + button is big enough to hit");
@@ -142,7 +142,7 @@ test("Back from Calls returns to Messages", async () => {
 
 test("scrolled to the end of Social, nothing sits under the bar or the +", async () => {
   const { context, page, bar } = await open({ width: 360, height: 640, inset: 48, posts: 4 });
-  await page.locator('[data-testid=helloo-bottom-bar] button[aria-label="GLOOBAL Social"]').click();
+  await page.locator('[data-testid=helloo-bottom-bar] button[aria-label="GLOOBAL Soocial"]').click();
   await page.getByTestId("social-actions").first().waitFor();
   await page.evaluate(() => document.querySelectorAll("*").forEach((e) => { if (e.scrollHeight > e.clientHeight + 5 && /auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollTop = 1e6; }));
   await page.waitForTimeout(500);
@@ -153,7 +153,7 @@ test("scrolled to the end of Social, nothing sits under the bar or the +", async
 
 test("every count sits centred on its icon (normal and very big numbers)", async () => {
   const { context, page } = await open();
-  await page.locator('[data-testid=helloo-bottom-bar] button[aria-label="GLOOBAL Social"]').click();
+  await page.locator('[data-testid=helloo-bottom-bar] button[aria-label="GLOOBAL Soocial"]').click();
   await page.getByTestId("social-actions").first().waitFor();
   const off = await page.evaluate(() => [...document.querySelectorAll("[data-testid=social-actions]")].flatMap((row) => [...row.querySelectorAll("button, [data-testid=social-views]")].map((cell) => {
     const svg = cell.querySelector("svg"); const num = [...cell.querySelectorAll("span")].find((s) => /\d/.test(s.textContent) && !s.querySelector("span"));
@@ -169,20 +169,20 @@ test("every count sits centred on its icon (normal and very big numbers)", async
 test("swiping between tabs, and every swipe it must leave alone", async () => {
   const { context, page, swipe, on, errors } = await open({ posts: 2 });
   assert.equal(await on(), "Messages");
-  await swipe(300, 600, 60, 603); assert.equal(await on(), "GLOOBAL Social", "swipe left on Messages");
+  await swipe(300, 600, 60, 603); assert.equal(await on(), "GLOOBAL Soocial", "swipe left on Messages");
   // A post's photos scroll sideways themselves: the photos move, not the tab.
   const media = page.getByTestId("social-post-media").first();
   await media.scrollIntoViewIfNeeded();
   const mb = await media.boundingBox();
   await swipe(mb.x + mb.width - 40, mb.y + mb.height / 2, mb.x + 40, mb.y + mb.height / 2);
-  assert.equal(await on(), "GLOOBAL Social", "swipe on a post's photos");
+  assert.equal(await on(), "GLOOBAL Soocial", "swipe on a post's photos");
   await page.evaluate(() => document.querySelectorAll("*").forEach((e) => { if (e.scrollTop > 0) e.scrollTop = 0; }));
   const nb = await page.locator("text=Ravi 1").first().boundingBox(); const ny = Math.round(nb.y + nb.height / 2);
   // Social's own swipe: For you -> Explore, and back to For you only.
   await swipe(300, ny, 60, ny + 3);
   assert.equal(await page.getByTestId("helloo-bottom-bar").count(), 0, "Explore opens (the bar hides there)");
   await swipe(60, 300, 300, 303);
-  assert.equal(await on(), "GLOOBAL Social", "back from Explore lands on For you, not Messages");
+  assert.equal(await on(), "GLOOBAL Soocial", "back from Explore lands on For you, not Messages");
   await page.evaluate(() => document.querySelectorAll("*").forEach((e) => { if (e.scrollTop > 0) e.scrollTop = 0; }));
   const nb2 = await page.locator("text=Ravi 1").first().boundingBox(); const ny2 = Math.round(nb2.y + nb2.height / 2);
   await swipe(60, ny2, 300, ny2 + 3); assert.equal(await on(), "Messages", "swipe right on Social");
