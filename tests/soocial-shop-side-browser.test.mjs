@@ -174,3 +174,33 @@ test("the person's side is as it was: no questions, no milestones, no shop Explo
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+// 15 Dec (the founder, on his own profile): no activity button on the
+// right (My activity is in the heart panel), editing is the pencil on the
+// photo, and one + (the bottom bar's) for a new post.
+test("my own profile: edit on the photo, one +, no side buttons", async () => {
+  const { context, page, errors } = await open({ side: "self" });
+  await context.route("**/api/social/profile/**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, profile: { accountId: "acc-a", gloobalId: A.symbolId, name: A.fullName, side: "self", verified: true, posts: 6, followers: 2, following: 2, isMe: true, on: true, bio: "Founder" }, grid: [] }) }));
+  await context.route("**/api/social/accounts", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, accounts: { self: { on: true, followers: 2 }, "acc-a": { on: true, followers: 5 } } }) }));
+  await page.getByTestId("social-me").click();
+  await page.getByTestId("social-profiles-layer").waitFor();
+  await page.getByTestId("social-as-self").click();
+  await page.getByTestId("social-cover").waitFor({ timeout: 10000 });
+  await page.waitForTimeout(600);
+  await shot(page, "own-profile");
+  assert.equal(await page.getByTestId("social-profile-fabs").count(), 0, "no buttons stacked on the right");
+  assert.equal(await page.getByTestId("social-profile-mine").count(), 0);
+  assert.equal(await page.getByTestId("social-profile-new").count(), 0, "the bottom bar's + is the one");
+  const pencil = page.getByTestId("social-profile-edit");
+  await pencil.click();
+  await page.getByTestId("social-edit").waitFor({ timeout: 5000 });
+  await page.keyboard.press("Escape").catch(() => {});
+  await page.goBack().catch(() => {});
+  await page.waitForTimeout(500);
+  if (await page.getByTestId("social-edit").count()) await page.getByTestId("social-edit").locator("xpath=ancestor::*[@role='dialog'][1]").locator("button[aria-label=Close], button[aria-label=Back]").first().click().catch(() => {});
+  await page.waitForTimeout(400);
+  await page.locator("[data-testid=helloo-bottom-bar] button[data-kind]").first().click();
+  await page.getByTestId("social-composer").waitFor({ timeout: 5000 });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
