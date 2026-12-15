@@ -204,3 +204,77 @@ test("my own profile: edit on the photo, one +, no side buttons", async () => {
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+// 15 Dec (the founder): "allow me to see who watched it, liked it, messaged
+// on it … and I can highlight the story which shows in my profile with its
+// own tag". Someone's status: a reply box and a heart, and watching it is
+// told to its owner. Yours: Seen by (views, likes, replies) and Highlight.
+test("status: reply and like someone's, see who watched yours, highlight it", async () => {
+  const { context, page, errors, sent } = await open({ side: "self" });
+  const ME = { accountId: "acc-a", gloobalId: A.symbolId, name: A.fullName, side: "self", verified: true };
+  const mineItem = post("s-me", ME, "Sunday at the farm", { story: true, mine: true, expiresAt: new Date(Date.now() + 864e5).toISOString() });
+  const raviItem = post("s-ravi", RAVI, "New shop opening", { story: true, expiresAt: new Date(Date.now() + 864e5).toISOString() });
+  const fulfil = (route, o) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(Object.assign({ success: true }, o)) });
+  await context.route(/\/api\/social\/stories(\?|$)/, (route) => fulfil(route, { people: [{ author: ME, mine: true, items: [mineItem], last: NOW }, { author: RAVI, mine: false, items: [raviItem], last: NOW }] }));
+  await context.route("**/api/social/stories/s-me/viewers**", (route) => fulfil(route, { count: 3, likes: 2, replies: 1, viewers: [
+    { who: RAVI, at: NOW, liked: true, replies: [{ text: "Looks so peaceful!", at: NOW }] },
+    { who: Object.assign({}, KAKA, { side: "self", handle: undefined, name: "Priya Shah" }), at: NOW, liked: true, replies: [] },
+    { who: { accountId: "acc-n", gloobalId: "GLNEHAXXXXXX", name: "Neha Gupta", side: "self", verified: true }, at: NOW, liked: false, replies: [] }] }));
+  await context.route(/\/api\/social\/highlights\/(?!h1|item)[^/?]+/, (route) => fulfil(route, { highlights: [{ id: "h1", title: "Travel", count: 4, cover: { id: "c", kind: "photo", url: pic("T", 200) } }] }));
+  await context.route("**/api/social/highlights/h1**", (route) => { sent.push({ path: "/api/social/highlights/h1", body: JSON.parse(route.request().postData() || "{}") }); return fulfil(route, { highlight: { id: "h1", title: "Travel" } }); });
+  await page.reload();
+  await page.getByTestId("helloo-bottom-bar").waitFor({ timeout: 20000 });
+  await page.locator('[data-testid=helloo-bottom-bar] button[aria-label="GLOOBAL Soocial"]').click();
+  await page.getByTestId("social-status").first().waitFor({ timeout: 10000 });
+
+  // Someone else's: watching it is told, a heart, a reply.
+  await page.getByTestId("social-status").nth(1).click();
+  await page.getByTestId("social-status-reply-bar").waitFor({ timeout: 5000 });
+  await page.waitForTimeout(400);
+  assert.ok(sent.some((x) => x.path === "/api/social/stories/s-ravi/seen"), "watching tells its owner");
+  await page.getByTestId("social-status-like").click();
+  assert.equal(await page.getByTestId("social-status-like").getAttribute("aria-pressed"), "true");
+  assert.ok(sent.some((x) => x.path === "/api/social/posts/s-ravi/like" && x.body.on === true));
+  await page.getByTestId("social-status-reply").click();
+  assert.equal(await page.getByTestId("social-status-viewer").getAttribute("data-paused"), "yes", "typing holds the status");
+  await page.getByTestId("social-status-reply").fill("All the best!");
+  await shot(page, "status-reply");
+  await page.getByTestId("social-status-send").click();
+  await page.waitForTimeout(400);
+  assert.ok(sent.some((x) => x.path === "/api/social/posts/s-ravi/comments" && x.body.text === "All the best!"));
+  await page.getByTestId("social-status-close").click();
+
+  // Yours: Seen by, then the list.
+  await page.getByTestId("social-status").first().click();
+  await page.getByTestId("social-status-own-bar").waitFor({ timeout: 5000 });
+  assert.equal(await page.getByTestId("social-status-reply-bar").count(), 0, "no reply box on your own");
+  await page.waitForFunction(() => /Seen by 3/.test(document.querySelector("[data-testid=social-status-seen]").innerText), null, { timeout: 5000 });
+  assert.ok(!sent.some((x) => x.path === "/api/social/stories/s-me/seen"), "your own view is not counted");
+  await shot(page, "status-own");
+  await page.getByTestId("social-status-seen").click();
+  await page.getByTestId("social-status-viewers").waitFor();
+  assert.equal(await page.getByTestId("social-status-viewer-row").count(), 3);
+  assert.equal(await page.getByTestId("social-status-viewer-liked").count(), 2);
+  assert.match(await page.getByTestId("social-status-viewer-reply").first().innerText(), /Looks so peaceful/);
+  assert.equal(await page.getByTestId("social-status-viewer").getAttribute("data-paused"), "yes");
+  await shot(page, "status-seen-by");
+  await page.goBack();
+  await page.getByTestId("social-status-viewers").waitFor({ state: "detached", timeout: 5000 });
+
+  // Highlight it: into one you have, or a new one with its own name.
+  await page.getByTestId("social-status-highlight").click();
+  await page.getByTestId("social-add-highlight").waitFor();
+  await page.getByTestId("social-add-highlight-to").first().waitFor();
+  await page.getByTestId("social-add-highlight-name").fill("Farm life");
+  await shot(page, "status-highlight");
+  await page.getByTestId("social-add-highlight-new").locator("button").click();
+  await page.waitForTimeout(400);
+  const made = sent.find((x) => x.path === "/api/social/highlights");
+  assert.deepEqual([made.body.title, made.body.stories], ["Farm life", ["s-me"]]);
+  await page.getByTestId("social-status-highlight").click();
+  await page.getByTestId("social-add-highlight-to").first().click();
+  await page.waitForTimeout(400);
+  assert.ok(sent.some((x) => x.path === "/api/social/highlights/h1" && x.body.add === "s-me"));
+  assert.deepEqual(errors, []);
+  await context.close();
+});

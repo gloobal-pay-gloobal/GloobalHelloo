@@ -68,6 +68,10 @@ var socialApi = {
   highlights: (id, side) => socialHttp.get(`/api/social/highlights/${encodeURIComponent(id)}?side=${side === "shop" ? "shop" : "self"}`),
   highlight: (id) => socialHttp.get(`/api/social/highlights/item/${encodeURIComponent(id)}`),
   addHighlight: (title, stories) => socialHttp.post("/api/social/highlights", { title, stories }),
+  addToHighlight: (id, story) => gloobalApiClient.put(socialAs(`/api/social/highlights/${encodeURIComponent(id)}`), { add: story }),
+  // A status: say you watched it, and (yours) who watched, liked, replied.
+  storySeen: (id) => socialHttp.post(`/api/social/stories/${encodeURIComponent(id)}/seen`, {}),
+  storyViewers: (id) => socialHttp.get(`/api/social/stories/${encodeURIComponent(id)}/viewers`),
   dropHighlight: (id) => gloobalApiClient.delete(socialAs(`/api/social/highlights/${encodeURIComponent(id)}`)),
   post: (body) => socialHttp.post("/api/social/posts", body, { timeoutMs: GLOOBAL_API_COLD_START_TIMEOUT_MS }),
   myItems: () => socialHttp.get("/api/social/my-items"),
@@ -631,7 +635,7 @@ function SocialActivity({ photos, onBack, onProfile, act, onSeen, onMine }) {
     socialApi.activity().then((r) => { if (!live) return; setData(r.items || []); socialApi.activitySeen().then(() => onSeen && onSeen()).catch(() => {}); }).catch((e) => live && setErr((e && e.message) || "Couldn't load your activity."));
     return () => { live = false; };
   }, []);
-  const line = (it) => it.type === "mention" ? <>mentioned you{it.text ? <>: <span style={{ color: T.ink }}>“{it.text.length > 70 ? `${it.text.slice(0, 70)}…` : it.text}”</span></> : ""}</> : it.type === "like" ? "liked your post" : it.type === "comment" ? <>commented: <span style={{ color: T.ink }}>“{it.text.length > 70 ? `${it.text.slice(0, 70)}…` : it.text}”</span></> : "started following you";
+  const line = (it) => it.type === "mention" ? <>mentioned you{it.text ? <>: <span style={{ color: T.ink }}>“{it.text.length > 70 ? `${it.text.slice(0, 70)}…` : it.text}”</span></> : ""}</> : it.type === "like" ? (it.post && it.post.story ? "liked your status" : "liked your post") : it.type === "comment" ? <>{it.post && it.post.story ? "replied to your status" : "commented"}: <span style={{ color: T.ink }}>“{it.text.length > 70 ? `${it.text.slice(0, 70)}…` : it.text}”</span></> : "started following you";
   const row = (it, i) => {
     const followed = it.type === "follow" && (back[it.who.accountId] ?? it.followingBack);
     return <div key={i} data-testid="social-activity-row" style={{ display: "flex", alignItems: "center", gap: 11, padding: "10px 16px", background: it.fresh ? (T.accentSoft ? `${T.accentSoft}` : "transparent") : "transparent" }}>
@@ -937,7 +941,7 @@ function HellooSocialHome({ me, faces, photos, chats = [], onSendPost, openPost 
       ? [...(more.format === "reel" ? [[SxVideo, more.fullVideo ? "Change the full video" : "Connect the full video", () => { const r = more; setMore(null); setConnectFor(r); }]] : []), [HlTrash, "Delete post", () => { const id = more.id; setMore(null); socialApi.remove(id).then(() => { drop(id); onToast("Post deleted"); }).catch((err) => onToast((err && err.message) || "Couldn't delete it.")); }, true]]
       : [[HlUser, "View profile", () => { const a = more.author; setMore(null); openProfile(a); }], [HlChat, "Message", () => { const a = more.author; setMore(null); onOpenChat(a); }], [HlFlag, "Report", () => { const id = more.id; setMore(null); socialApi.report(id, "").then(() => onToast("Reported · thank you")).catch(() => onToast("Couldn't report right now.")); }, true]]
     ).map(([Icon, title, fn, danger], i) => <HellooRow key={title} Icon={Icon} title={title} first={i === 0} onPress={fn} danger={danger} color={danger ? T.negative : T.accent} />)}</HellooCard></HellooSheet> : null}
-    {story !== null && stories[story] ? <SocialStatusViewer people={stories} start={story} photos={photos} muted={muted} onMuted={setMuted} onClose={() => setStory(null)} onProfile={(c) => { setStory(null); openProfile(c); }} onDelete={(id) => { setStory(null); socialApi.remove(id).then(() => { loadStories(); onToast("Status removed"); }).catch(() => onToast("Couldn't remove it.")); }} /> : null}
+    {story !== null && stories[story] ? <SocialStatusViewer people={stories} start={story} photos={photos} muted={muted} onMuted={setMuted} onToast={onToast} onMessage={onOpenChat} onClose={() => setStory(null)} onProfile={(c) => { setStory(null); openProfile(c); }} onDelete={(id) => { setStory(null); socialApi.remove(id).then(() => { loadStories(); onToast("Status removed"); }).catch(() => onToast("Couldn't remove it.")); }} /> : null}
     {who ? <SocialProfilesSheet me={me} list={list} face={face} photos={photos} accounts={accounts} onUse={useAs} onSet={setOn} onOpen={(f) => { setWho(false); if (f.as !== face.as) useAs(f); openProfile({ gloobalId: f.gloobalId || me.gloobalId, accountId: f.accountId || myId, name: f.name || me.name, side: f.kind === "shop" ? "shop" : "self" }); }} onClose={() => setWho(false)} /> : null}
     {filter ? <SocialFilter see={see} tag={tag} tags={(ex && ex.tags) || []} onClose={() => setFilter(false)} onSave={(nextSee, nextTag) => { socialSeeWrite(nextSee); setSee(nextSee); setTag(nextTag); setFilter(false); onToast(nextSee.length ? "Saved · Explore shows what you picked" : "Explore shows everything"); }} /> : null}
     {collectFor ? <SocialCollectPick post={collectFor} onToast={onToast} onSaved={() => setSavedTick((n) => n + 1)} onOpenSaved={() => { setSaved(true); }} onClose={() => setCollectFor(null)} /> : null}
@@ -1008,34 +1012,142 @@ function SocialStatusRow({ people, photos, onAdd, onOpen }) {
     {people.map((g, i) => cell(g.author.accountId + g.author.side, <span style={{ width: 62, height: 62, borderRadius: "50%", background: T.gradButton, padding: 2.5, boxSizing: "border-box", display: "flex" }}><span style={{ flex: 1, borderRadius: "50%", background: HT.screenBg && HT.screenBg.startsWith("#") ? HT.screenBg : T.bg, display: "flex", alignItems: "center", justifyContent: "center" }}><SocialFace card={g.author} photos={photos} size={52} /></span></span>, g.mine ? "Your status" : (g.author.handle || g.author.name), () => onOpen(i), "social-status", g.mine ? null : g.author))}
   </div>;
 }
-function SocialStatusViewer({ people, start, photos, muted, onMuted, onClose, onProfile, onDelete, extra = null }) {
+// A status, full screen. (15 Dec, the founder) Someone else's: a reply
+// box and a heart at the bottom; watching it tells its owner you saw it.
+// Yours: "Seen by" (who watched, who liked, what they replied) and
+// "Highlight" (keep it on your profile under a name). Typing, or a sheet
+// open, holds the status where it is.
+var SOCIAL_STATUS_MS = 5000;
+function SocialStatusViewer({ people, start, photos, muted, onMuted, onClose, onProfile, onDelete, onToast, onMessage, extra = null }) {
   useHellooBackLayer(true, onClose);
   const [at, setAt] = useStateH40({ g: start, i: 0 });
+  const [typing, setTyping] = useStateH40(false);
+  const [text, setText] = useStateH40("");
+  const [sending, setSending] = useStateH40(false);
+  const [liked, setLiked] = useStateH40({});
+  const [seenBy, setSeenBy] = useStateH40({}); // id → { count, likes, replies, viewers }
+  const [sheet, setSheet] = useStateH40(""); // "" | "viewers" | "highlight"
+  const left = useRefH40(SOCIAL_STATUS_MS);
+  const told = useRefH40({});
+  const vid = useRefH40(null);
   const g = people[at.g];
   const it = g && g.items[at.i];
   const m = it && (it.media || [])[0];
   const video = m && m.kind === "video";
+  const own = Boolean(g && g.mine);
+  const canReply = Boolean(g && !g.mine && !g.ownHighlight);
+  const paused = typing || Boolean(sheet) || sending;
+  const toast = (t) => { if (onToast) onToast(t); };
+  const first = g ? String(g.author.handle || g.author.name || "").split(" ")[0] : "";
   const next = () => setAt((a) => { const cur = people[a.g]; if (cur && a.i + 1 < cur.items.length) return { g: a.g, i: a.i + 1 }; if (a.g + 1 < people.length) return { g: a.g + 1, i: 0 }; setTimeout(onClose, 0); return a; });
   const prev = () => setAt((a) => (a.i > 0 ? { g: a.g, i: a.i - 1 } : a.g > 0 ? { g: a.g - 1, i: people[a.g - 1].items.length - 1 } : a));
-  useEffectH40(() => { if (!it || video) return undefined; const t = setTimeout(next, 5000); return () => clearTimeout(t); }, [at.g, at.i, video]);
+  useEffectH40(() => { left.current = SOCIAL_STATUS_MS; setText(""); }, [at.g, at.i]);
+  // The timer keeps what is left of the five seconds while held.
+  useEffectH40(() => {
+    if (!it || video || paused) return undefined;
+    const began = Date.now();
+    const t = setTimeout(next, Math.max(200, left.current));
+    return () => { clearTimeout(t); left.current = Math.max(200, left.current - (Date.now() - began)); };
+  }, [at.g, at.i, video, paused]);
+  useEffectH40(() => { const v = vid.current; if (!v) return; if (paused) v.pause(); else v.play().catch(() => {}); }, [paused]);
+  // Watching someone's status tells them, once.
+  useEffectH40(() => { if (!it || !canReply || told.current[it.id] || g.author.highlightTitle) return; told.current[it.id] = true; socialApi.storySeen(it.id).catch(() => {}); }, [it && it.id]);
+  // Yours: how many have seen it.
+  const loadSeen = (id) => socialApi.storyViewers(id).then((r) => setSeenBy((x) => Object.assign({}, x, { [id]: r }))).catch(() => {});
+  useEffectH40(() => { if (it && own && !seenBy[it.id]) loadSeen(it.id); }, [it && it.id]);
   if (!it) return null;
-  return <div data-testid="social-status-viewer" style={{ position: "absolute", inset: 0, zIndex: 60, background: "#000", overflow: "hidden", fontFamily: T.fontBody }}>
-    <style>{"@keyframes socialStatusFill{from{width:0}to{width:100%}}"}</style>
-    {video ? <video key={it.id} src={socialMediaSrc(m)} autoPlay playsInline muted={muted} onEnded={next} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} /> : <img key={it.id} src={socialMediaSrc(m)} alt="" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />}
-    <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0.5) 0%, transparent 18%, transparent 70%, rgba(0,0,0,0.7) 100%)", pointerEvents: "none" }} />
+  const isLiked = liked[it.id] !== undefined ? liked[it.id] : Boolean(it.liked);
+  const like = () => { const on = !isLiked; setLiked((x) => Object.assign({}, x, { [it.id]: on })); socialApi.like(it.id, on).catch(() => setLiked((x) => Object.assign({}, x, { [it.id]: !on }))); };
+  const send = async () => {
+    const words = text.trim();
+    if (!words || sending) return;
+    setSending(true);
+    try { await socialApi.comment(it.id, words, []); setText(""); setTyping(false); toast(`Sent to ${first}`); if (typeof document !== "undefined" && document.activeElement) document.activeElement.blur(); }
+    catch (e) { toast((e && e.message) || "Couldn't send it."); }
+    setSending(false);
+  };
+  const seen = seenBy[it.id];
+  const glass = { borderRadius: 999, border: "1px solid rgba(255,255,255,0.35)", background: "rgba(0,0,0,0.35)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", color: "#fff" };
+  return <div data-testid="social-status-viewer" data-paused={paused ? "yes" : "no"} style={{ position: "absolute", inset: 0, zIndex: 60, background: "#000", overflow: "hidden", fontFamily: T.fontBody }}>
+    {/* A status is full screen: the app's bottom bar steps aside while it is open. */}
+    <style>{"@keyframes socialStatusFill{from{width:0}to{width:100%}}[data-testid=helloo-bottom-bar]{display:none !important}"}</style>
+    {video ? <video ref={vid} key={it.id} src={socialMediaSrc(m)} autoPlay playsInline muted={muted} onEnded={next} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} /> : <img key={it.id} src={socialMediaSrc(m)} alt="" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />}
+    <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0.5) 0%, transparent 18%, transparent 66%, rgba(0,0,0,0.75) 100%)", pointerEvents: "none" }} />
     <button onClick={prev} aria-label="Previous" style={{ position: "absolute", left: 0, top: 90, bottom: 110, width: "32%", border: "none", background: "transparent", cursor: "pointer" }} />
     <button onClick={next} aria-label="Next" data-testid="social-status-next" style={{ position: "absolute", right: 0, top: 90, bottom: 110, width: "68%", border: "none", background: "transparent", cursor: "pointer" }} />
     <div style={{ position: "absolute", left: 10, right: 10, top: "calc(10px + env(safe-area-inset-top, 0px))" }}>
-      <div style={{ display: "flex", gap: 4 }}>{g.items.map((x, i) => <span key={x.id} style={{ flex: 1, height: 3, borderRadius: 2, background: "rgba(255,255,255,0.35)", overflow: "hidden" }}><span key={`${at.g}-${at.i}`} style={{ display: "block", height: "100%", background: "#fff", width: i < at.i ? "100%" : 0, animation: i === at.i && !video ? "socialStatusFill 5s linear forwards" : "none" }} /></span>)}</div>
+      <div style={{ display: "flex", gap: 4 }}>{g.items.map((x, i) => <span key={x.id} style={{ flex: 1, height: 3, borderRadius: 2, background: "rgba(255,255,255,0.35)", overflow: "hidden" }}><span key={`${at.g}-${at.i}`} style={{ display: "block", height: "100%", background: "#fff", width: i < at.i ? "100%" : 0, animation: i === at.i && !video ? `socialStatusFill ${SOCIAL_STATUS_MS / 1000}s linear forwards` : "none", animationPlayState: paused ? "paused" : "running" }} /></span>)}</div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
-        <button onClick={() => onProfile(g.author)} className="v2-tap" style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 9, border: "none", background: "none", padding: 0, cursor: "pointer", textAlign: "left" }}><SocialFace card={g.author} photos={photos} size={36} /><span style={{ minWidth: 0 }}><SocialName card={g.author} color="#fff" /><span style={{ display: "block", fontSize: 11.5, color: "rgba(255,255,255,0.8)" }}>{hellooWhen(it.at)} · gone after a day</span></span></button>
+        <button onClick={() => onProfile(g.author)} className="v2-tap" style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 9, border: "none", background: "none", padding: 0, cursor: "pointer", textAlign: "left" }}><SocialFace card={g.author} photos={photos} size={36} /><span style={{ minWidth: 0 }}><SocialName card={g.author} color="#fff" /><span style={{ display: "block", fontSize: 11.5, color: "rgba(255,255,255,0.8)" }}>{g.author.highlightTitle ? <>{g.author.highlightTitle} · {hellooWhen(it.at)}</> : <>{hellooWhen(it.at)} · gone after a day</>}</span></span></button>
         {video ? <button onClick={() => onMuted(!muted)} aria-label={muted ? "Sound on" : "Sound off"} className="v2-tap" style={{ width: 38, height: 38, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.35)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>{muted ? <SxMute size={17} color="#fff" /> : <SxSound size={17} color="#fff" />}</button> : null}
-        {extra}{g.mine ? <button onClick={() => onDelete(it.id)} aria-label="Remove status" data-testid="social-status-remove" className="v2-tap" style={{ width: 38, height: 38, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.35)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><HlTrash size={17} color="#fff" /></button> : null}
+        {extra}{own ? <button onClick={() => onDelete(it.id)} aria-label="Remove status" data-testid="social-status-remove" className="v2-tap" style={{ width: 38, height: 38, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.35)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><HlTrash size={17} color="#fff" /></button> : null}
         <button onClick={onClose} aria-label="Close" data-testid="social-status-close" className="v2-tap" style={{ width: 38, height: 38, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.35)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><HlX size={19} color="#fff" /></button>
       </div>
     </div>
-    {it.caption ? <div style={{ position: "absolute", left: 18, right: 18, bottom: "calc(34px + env(safe-area-inset-bottom, 0px))", color: "#fff", fontSize: 15, lineHeight: 1.4, textAlign: "center", whiteSpace: "pre-wrap", overflowWrap: "anywhere", textShadow: "0 1px 6px rgba(0,0,0,0.5)" }}>{it.caption}</div> : null}
+    {it.caption ? <div style={{ position: "absolute", left: 18, right: 18, bottom: `calc(${own || canReply ? 84 : 34}px + env(safe-area-inset-bottom, 0px))`, color: "#fff", fontSize: 15, lineHeight: 1.4, textAlign: "center", whiteSpace: "pre-wrap", overflowWrap: "anywhere", textShadow: "0 1px 6px rgba(0,0,0,0.5)" }}>{it.caption}</div> : null}
+    {canReply ? <div data-testid="social-status-reply-bar" style={{ position: "absolute", left: 12, right: 12, bottom: "calc(16px + env(safe-area-inset-bottom, 0px))", display: "flex", alignItems: "center", gap: 10 }}>
+      <label style={{ ...glass, flex: 1, minWidth: 0, height: 48, display: "flex", alignItems: "center", padding: "0 6px 0 16px", boxSizing: "border-box" }}>
+        <input value={text} onChange={(e) => setText(e.target.value.slice(0, 500))} onFocus={() => setTyping(true)} onBlur={() => { if (!text.trim()) setTyping(false); }} onKeyDown={(e) => { if (e.key === "Enter") send(); }} placeholder={`Reply to ${first}…`} aria-label={`Reply to ${first}`} data-testid="social-status-reply" style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", color: "#fff", fontSize: 15, fontFamily: T.fontBody }} />
+        {text.trim() ? <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={send} disabled={sending} aria-label="Send" data-testid="social-status-send" className="v2-tap" style={{ width: 38, height: 38, borderRadius: "50%", border: "none", background: T.gradButton, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}><HlSend size={17} color="#fff" /></button> : null}
+      </label>
+      {text.trim() ? null : <button type="button" onClick={like} aria-pressed={isLiked} aria-label={isLiked ? "Unlike" : "Like"} data-testid="social-status-like" className="v2-tap" style={{ width: 48, height: 48, borderRadius: "50%", border: "none", background: "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}><SxHeart size={28} color={isLiked ? "#F43F5E" : "#fff"} fill={isLiked ? "#F43F5E" : "none"} style={{ filter: "drop-shadow(0 1px 4px rgba(0,0,0,0.4))", transition: "transform 0.15s", transform: isLiked ? "scale(1.08)" : "none" }} /></button>}
+    </div> : null}
+    {own ? <div data-testid="social-status-own-bar" style={{ position: "absolute", left: 12, right: 12, bottom: "calc(16px + env(safe-area-inset-bottom, 0px))", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+      <button type="button" onClick={() => { setSheet("viewers"); loadSeen(it.id); }} data-testid="social-status-seen" className="v2-tap" style={{ ...glass, minWidth: 0, height: 44, padding: "0 14px 0 10px", display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 14, fontWeight: 800, fontFamily: T.fontBody, whiteSpace: "nowrap", overflow: "hidden" }}>
+        {seen && seen.viewers && seen.viewers.length ? <span style={{ display: "flex", flexShrink: 0 }}>{seen.viewers.slice(0, 2).map((v, i) => <span key={i} style={{ marginLeft: i ? -8 : 0, borderRadius: "50%", boxShadow: "0 0 0 2px rgba(0,0,0,0.6)", display: "flex" }}><SocialFace card={v.who} photos={photos} size={24} /></span>)}</span> : <HlEye size={18} color="#fff" />}
+        <span>{seen ? (seen.count ? `Seen by ${socialCount(seen.count)}` : "No views yet") : "Seen by…"}</span>
+        {seen && seen.likes ? <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontWeight: 800 }}><SxHeart size={14} color="#F43F5E" fill="#F43F5E" />{socialCount(seen.likes)}</span> : null}
+        {seen && seen.replies ? <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontWeight: 800 }}><SxComment size={14} color="#fff" />{socialCount(seen.replies)}</span> : null}
+      </button>
+      <button type="button" onClick={() => setSheet("highlight")} data-testid="social-status-highlight" className="v2-tap" style={{ ...glass, flexShrink: 0, height: 44, padding: "0 14px", display: "flex", alignItems: "center", gap: 7, cursor: "pointer", fontSize: 14, fontWeight: 800, fontFamily: T.fontBody }}><HlStar size={17} color="#fff" />Highlight</button>
+    </div> : null}
+    {sheet === "viewers" ? <SocialStatusSeenSheet seen={seen} photos={photos} onClose={() => setSheet("")} onProfile={(c) => { setSheet(""); onProfile(c); }} onMessage={onMessage ? (c, draft) => { setSheet(""); onClose(); onMessage(c, draft); } : null} /> : null}
+    {sheet === "highlight" ? <SocialAddToHighlight story={it} me={g.author} onClose={() => setSheet("")} onDone={(t) => { setSheet(""); toast(t); }} /> : null}
   </div>;
+}
+
+// Yours: who watched this status, newest first, with what they did.
+function SocialStatusSeenSheet({ seen, photos, onClose, onProfile, onMessage }) {
+  const list = seen && seen.viewers;
+  return <HellooSheet title={seen && seen.count ? `Seen by ${socialCount(seen.count)}` : "Seen by"} onClose={onClose} zIndex={70}><div data-testid="social-status-viewers" style={{ fontFamily: T.fontBody }}>
+    {seen ? <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>{[[HlEye, seen.count || 0, "views", T.ink], [SxHeart, seen.likes || 0, "likes", "#F43F5E"], [SxComment, seen.replies || 0, "replies", T.accent]].map(([I, n, l, c]) => <span key={l} style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, height: 40, borderRadius: 12, background: T.surfaceAlt, fontSize: 13, fontWeight: 800, color: T.ink }}><I size={16} color={c} fill={l === "likes" && n ? c : "none"} />{socialCount(n)} <span style={{ color: T.inkSoft, fontWeight: 700 }}>{l}</span></span>)}</div> : null}
+    {!list ? <div style={{ padding: 20, textAlign: "center", color: T.inkSoft, fontSize: 13 }}>Loading…</div>
+      : !list.length ? <div style={{ padding: "18px 10px", textAlign: "center", color: T.inkSoft, fontSize: 13.5, lineHeight: 1.5 }}>Nobody has watched it yet. Everyone who does shows here, only to you.</div>
+        : <div style={{ maxHeight: "56vh", overflowY: "auto" }}>{list.map((v, i) => <div key={i} data-testid="social-status-viewer-row" style={{ display: "flex", alignItems: "flex-start", gap: 11, padding: "10px 2px", borderTop: i ? `1px solid ${T.line}` : "none" }}>
+          <button type="button" onClick={() => onProfile(v.who)} aria-label="Profile" style={{ border: "none", background: "none", padding: 0, cursor: "pointer", display: "flex", position: "relative", flexShrink: 0 }}><SocialFace card={v.who} photos={photos} size={42} />{v.liked ? <span data-testid="social-status-viewer-liked" aria-label="Liked" style={{ position: "absolute", right: -3, bottom: -3, width: 18, height: 18, borderRadius: "50%", background: HT.cardBg || T.surface, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 1px 3px rgba(0,0,0,0.2)" }}><SxHeart size={11} color="#F43F5E" fill="#F43F5E" /></span> : null}</button>
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: "flex", alignItems: "baseline", gap: 6 }}><b style={{ fontSize: 14, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{v.who.handle || v.who.name}</b><span style={{ fontSize: 12, color: T.inkFaint, whiteSpace: "nowrap" }}>{socialAgo(v.at)}</span></span>
+            {v.replies.map((r, j) => <span key={j} data-testid="social-status-viewer-reply" style={{ display: "block", marginTop: 4, padding: "7px 11px", borderRadius: "4px 14px 14px 14px", background: T.surfaceAlt, fontSize: 13.5, color: T.ink, lineHeight: 1.4, overflowWrap: "anywhere", width: "fit-content", maxWidth: "100%" }}>{r.text}</span>)}
+          </span>
+          {onMessage && v.who.side !== "shop" ? <button type="button" onClick={() => onMessage(v.who, "")} aria-label={`Message ${v.who.handle || v.who.name}`} data-testid="social-status-viewer-message" className="v2-tap" style={{ width: 38, height: 38, borderRadius: "50%", border: "none", background: v.replies.length ? T.accentSoft : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}><HlChat size={18} color={T.accent} /></button> : null}
+        </div>)}</div>}
+    <div style={{ fontSize: 11.5, color: T.inkFaint, lineHeight: 1.45, marginTop: 10, textAlign: "center" }}>Only you see who watched, liked and replied.</div>
+  </div></HellooSheet>;
+}
+
+// Yours: keep this status on your profile, in a highlight you have or a
+// new one with its own name.
+function SocialAddToHighlight({ story, me, onClose, onDone }) {
+  const [list, setList] = useStateH40(null);
+  const [name, setName] = useStateH40("");
+  const [busy, setBusy] = useStateH40("");
+  const [err, setErr] = useStateH40("");
+  useEffectH40(() => { socialApi.highlights(me.gloobalId, me.side).then((r) => setList(r.highlights || [])).catch(() => setList([])); }, []);
+  const into = async (h) => { if (busy) return; setBusy(h.id); setErr(""); try { await socialApi.addToHighlight(h.id, story.id); onDone(`Added to ${h.title || "Highlights"}`); } catch (e) { setErr((e && e.message) || "Couldn't add it."); setBusy(""); } };
+  const make = async () => { const t = name.trim(); if (!t || busy) return; setBusy("new"); setErr(""); try { await socialApi.addHighlight(t, [story.id]); onDone(`Highlight "${t}" is on your profile`); } catch (e) { setErr((e && e.message) || "Couldn't save."); setBusy(""); } };
+  const m = (story.media || [])[0];
+  return <HellooSheet title="Add to highlight" onClose={onClose} zIndex={70}><div data-testid="social-add-highlight" style={{ fontFamily: T.fontBody }}>
+    <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+      <span style={{ width: 52, height: 52, borderRadius: "50%", overflow: "hidden", flexShrink: 0, background: "#000", boxShadow: `0 0 0 2px ${T.accent}` }}>{m ? (m.kind === "video" ? <video src={socialMediaSrc(m)} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <img src={socialMediaSrc(m)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />) : null}</span>
+      <input value={name} onChange={(e) => setName(e.target.value.slice(0, 24))} onKeyDown={(e) => { if (e.key === "Enter") make(); }} placeholder="New highlight name (e.g. Travel)" aria-label="New highlight name" data-testid="social-add-highlight-name" style={{ flex: 1, minWidth: 0, height: 46, borderRadius: 14, border: `1.5px solid ${T.line}`, padding: "0 14px", fontSize: 15, fontWeight: 700, color: T.ink, background: HT.cardBg || T.surface, outline: "none", fontFamily: T.fontBody, boxSizing: "border-box" }} />
+    </div>
+    <div style={{ display: "flex", marginTop: 10 }}><span data-testid="social-add-highlight-new" style={{ display: "flex", flex: 1 }}><HellooPrimary disabled={!name.trim() || Boolean(busy)} onClick={make}>{busy === "new" ? "Saving…" : name.trim() ? `Make "${name.trim()}"` : "Name a new highlight"}</HellooPrimary></span></div>
+    {list && list.length ? <>
+      <div style={{ fontSize: 12, fontWeight: 800, color: T.inkSoft, letterSpacing: 0.4, textTransform: "uppercase", margin: "16px 2px 8px" }}>Or add it to</div>
+      <div style={{ display: "flex", gap: 14, overflowX: "auto", scrollbarWidth: "none", paddingBottom: 4 }}>{list.map((h) => <button key={h.id} type="button" onClick={() => into(h)} disabled={Boolean(busy)} data-testid="social-add-highlight-to" className="v2-tap" style={{ flexShrink: 0, width: 70, border: "none", background: "none", padding: 0, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 5, fontFamily: T.fontBody, opacity: busy && busy !== h.id ? 0.5 : 1 }}><span style={{ width: 62, height: 62, borderRadius: "50%", overflow: "hidden", background: T.surfaceAlt, boxShadow: `0 0 0 2px ${T.line}` }}>{h.cover ? (h.cover.kind === "video" ? <video src={socialMediaSrc(h.cover)} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <img src={socialMediaSrc(h.cover)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />) : null}</span><span style={{ maxWidth: "100%", fontSize: 12, fontWeight: 700, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{busy === h.id ? "Adding…" : h.title || "Highlights"}</span></button>)}</div>
+    </> : null}
+    {err ? <div role="alert" style={{ marginTop: 10, fontSize: 13, fontWeight: 700, color: T.negative }}>{err}</div> : null}
+  </div></HellooSheet>;
 }
 // Share a post. In Helloo: pick the chats, and each gets a card that opens
 // the post (only for them, signed in). Outside: a sealed note with no
@@ -1136,7 +1248,7 @@ function SocialHighlights({ p, card, photos, act }) {
       {p.isMe ? <button type="button" onClick={() => setMaking(true)} data-testid="social-highlight-new" className="v2-tap" style={{ flexShrink: 0, width: 70, border: "none", background: "none", padding: 0, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 5, fontFamily: T.fontBody }}><span style={{ width: 68, height: 68, borderRadius: "50%", border: `2px dashed ${T.inkFaint}`, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center" }}><HlPlus size={24} color={T.ink} /></span><span style={{ fontSize: 12, fontWeight: 700, color: T.ink }}>New</span></button> : null}
       {list.map((h) => <button key={h.id} type="button" onClick={() => open(h)} data-testid="social-highlight" className="v2-tap" style={{ flexShrink: 0, width: 70, border: "none", background: "none", padding: 0, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 5, fontFamily: T.fontBody }}>{ring(h.cover ? (h.cover.kind === "video" ? <video src={socialMediaSrc(h.cover)} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <img src={socialMediaSrc(h.cover)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />) : <SxStory size={22} color={T.inkSoft} />, true)}<span style={{ maxWidth: "100%", fontSize: 12, fontWeight: 700, color: T.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{h.title}</span></button>)}
     </div>
-    {view ? <SocialStatusViewer people={[{ author: Object.assign({}, card, { highlightTitle: view.title }), items: view.items, mine: false }]} start={0} photos={photos} muted={muted} onMuted={setMuted} onClose={() => setView(null)} onProfile={() => setView(null)} onDelete={() => {}} extra={view.mine ? <button onClick={() => { const id = view.id; setView(null); socialApi.dropHighlight(id).then(() => { load(); act.toast && act.toast("Highlight removed"); }).catch(() => {}); }} aria-label="Remove highlight" data-testid="social-highlight-remove" className="v2-tap" style={{ width: 38, height: 38, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.35)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><HlTrash size={17} color="#fff" /></button> : null} /> : null}
+    {view ? <SocialStatusViewer people={[{ author: Object.assign({}, card, { highlightTitle: view.title }), items: view.items, mine: false, ownHighlight: Boolean(view.mine) }]} start={0} photos={photos} muted={muted} onMuted={setMuted} onToast={act.toast} onClose={() => setView(null)} onProfile={() => setView(null)} onDelete={() => {}} extra={view.mine ? <button onClick={() => { const id = view.id; setView(null); socialApi.dropHighlight(id).then(() => { load(); act.toast && act.toast("Highlight removed"); }).catch(() => {}); }} aria-label="Remove highlight" data-testid="social-highlight-remove" className="v2-tap" style={{ width: 38, height: 38, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.35)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><HlTrash size={17} color="#fff" /></button> : null} /> : null}
     {making ? <SocialHighlightMaker onClose={() => setMaking(false)} onMade={() => { setMaking(false); load(); act.toast && act.toast("Highlight added"); }} /> : null}
   </>;
 }
