@@ -250,7 +250,9 @@ test("dial: scrolling the people who match puts the pad away; Dial brings it bac
   // The header: Mobile or GLOOBAL ID, and contacts at the top right.
   const [head, mob, id, con] = await Promise.all(["helloo-dial-head", "helloo-dial-mode-mobile", "helloo-dial-mode-id", "helloo-dial-contacts"].map((t) => page.getByTestId(t).boundingBox()));
   assert.ok(con.x + con.width > 330 && Math.abs(con.y - head.y) < 12, "contacts at the top right");
-  assert.match(await page.getByTestId("helloo-dial-mode-switch").innerText(), /Mobile[\s\S]*GLOOBAL ID/);
+  const mark = await page.getByTestId("helloo-dial-mark").boundingBox();
+  assert.ok(mark.y + mark.height <= mob.y && mark.y + mark.height <= id.y, "the words sit above the Mobile and dial icons");
+  assert.equal(await page.getByTestId("helloo-dial-mode-mobile").getAttribute("aria-label"), "Mobile number");
   await shot(page, "dial-header");
   await page.getByTestId("helloo-dial-mode-mobile").click();
   await page.getByTestId("helloo-dial-numbers").waitFor({ timeout: 3000 });
