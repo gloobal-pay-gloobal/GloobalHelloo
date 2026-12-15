@@ -581,7 +581,7 @@ import { useState as useStateH53, useEffect as useEffectH52, useRef as useRefH53
 import { useState as useStateH54, useEffect as useEffectH54 } from "react";
 import { useState as useStateH10 } from "react";
 import { useState as useStateH40, useEffect as useEffectH40, useRef as useRefH40, useCallback as useCallbackH40 } from "react";
-import { BarChart2 as SxViews, Users as SxVisitors, Heart as SxHeart, MessageCircle as SxComment, Coins as SxCoins, Grid3x3 as SxGrid, Clapperboard as SxReels, PlaySquare as SxVideo, CircleDashed as SxStory, Images as SxPost, MoreHorizontal as SxMore, Volume2 as SxSound, VolumeX as SxMute, ImagePlus as SxAddPic, Tag as SxTag, TrendingUp as SxTrend, SlidersHorizontal as SxFilter, Hash as SxHash, Copy as SxCopy, Clock as SxClock, Eye as SxEye, EyeOff as SxEyeOff, Repeat2 as SxRepost, Bookmark as SxSave, AtSign as SxAt, History as SxMine, Menu as SxLines, Library as SxSaved, FolderPlus as SxNewFolder, Globe2 as SxGlobe, Lock as SxLock, Play as SxPlay, Pause as SxPause, RotateCcw as SxReplay, ChevronsDown as SxAutoNext } from "lucide-react";
+import { Rocket as SxBoost, BarChart2 as SxViews, Users as SxVisitors, Heart as SxHeart, MessageCircle as SxComment, Coins as SxCoins, Grid3x3 as SxGrid, Clapperboard as SxReels, PlaySquare as SxVideo, CircleDashed as SxStory, Images as SxPost, MoreHorizontal as SxMore, Volume2 as SxSound, VolumeX as SxMute, ImagePlus as SxAddPic, Tag as SxTag, TrendingUp as SxTrend, SlidersHorizontal as SxFilter, Hash as SxHash, Copy as SxCopy, Clock as SxClock, Eye as SxEye, EyeOff as SxEyeOff, Repeat2 as SxRepost, Bookmark as SxSave, AtSign as SxAt, History as SxMine, Menu as SxLines, Library as SxSaved, FolderPlus as SxNewFolder, Globe2 as SxGlobe, Lock as SxLock, Play as SxPlay, Pause as SxPause, RotateCcw as SxReplay, ChevronsDown as SxAutoNext } from "lucide-react";
 import { useState as useStateH43, useEffect as useEffectH43, useRef as useRefH43, useCallback as useCallbackH43 } from "react";
 import { Coins as AxCoins, ThumbsUp as AxYes, ThumbsDown as AxNo, Megaphone as AxHorn, Pause as AxPause, CircleStop as AxStop } from "lucide-react";
 import { useState as useStateH44, useRef as useRefH50 } from "react";
@@ -85604,6 +85604,28 @@ function socialFaceSave(accountId, as) {
   socialFaceNow = { account: accountId || "", as: as || "self" };
   try { localStorage.setItem(SOCIAL_AS_KEY, JSON.stringify(socialFaceNow)); } catch (e) { /* private window */ }
 }
+// Where the phone is, only if location is already allowed (never asks):
+// for boosted posts meant for a place. Kept a few minutes, on the phone.
+var socialPlaceNow = { at: 0, where: null };
+function socialQuietPlace() {
+  if (Date.now() - socialPlaceNow.at < 5 * 60e3) return Promise.resolve(socialPlaceNow.where);
+  return new Promise((resolve) => {
+    try {
+      if (typeof navigator === "undefined" || !navigator.geolocation || !navigator.permissions || !navigator.permissions.query) return resolve(null);
+      navigator.permissions.query({ name: "geolocation" }).then((st) => {
+        if (!st || st.state !== "granted") return resolve(null);
+        navigator.geolocation.getCurrentPosition((p) => { socialPlaceNow = { at: Date.now(), where: { lat: p.coords.latitude, lng: p.coords.longitude } }; resolve(socialPlaceNow.where); }, () => resolve(null), { enableHighAccuracy: false, timeout: 6000, maximumAge: 600000 });
+      }).catch(() => resolve(null));
+    } catch (e) { resolve(null); }
+  });
+}
+function socialBoostQuery(pl) {
+  const q = [`kind=${pl.kind}`];
+  if (pl.kind === "near" && pl.where) q.push(`km=${pl.km}`, `lat=${pl.where.lat.toFixed(3)}`, `lng=${pl.where.lng.toFixed(3)}`);
+  if (pl.kind === "city") q.push(`cities=${pl.cities.map((c) => c.id).join(",")}`);
+  if (pl.kind === "state") q.push(`states=${pl.states.map((c) => c.id).join(",")}`);
+  return q.join("&");
+}
 function socialAs(path) { return `${path}${path.indexOf("?") === -1 ? "?" : "&"}as=${encodeURIComponent(socialFaceNow.as || "self")}`; }
 var socialHttp = {
   get: (path, options) => gloobalApiClient.get(socialAs(path), options),
@@ -85651,6 +85673,17 @@ var socialApi = {
   addHighlight: (title, stories) => socialHttp.post("/api/social/highlights", { title, stories }),
   addToHighlight: (id, story) => gloobalApiClient.put(socialAs(`/api/social/highlights/${encodeURIComponent(id)}`), { add: story }),
   // A status: say you watched it, and (yours) who watched, liked, replied.
+  // Boosting a post (15 Dec): the fixed price, places by name, the crowd,
+  // making it (with the PIN), its counts, pause and end; and a viewer's
+  // watch of a boosted post, paid through Ads & Earn's route.
+  boostTerms: () => socialHttp.get("/api/social/boost/terms"),
+  boostPlaces: (kind, q) => socialHttp.get(`/api/social/boost/places?kind=${kind}&q=${encodeURIComponent(q)}`),
+  boostAudience: (pl) => socialHttp.get(`/api/social/boost/audience?${socialBoostQuery(pl)}`),
+  boost: (body) => socialHttp.post(`/api/social/boost?tz=${-new Date().getTimezoneOffset()}`, body),
+  boostOf: (postId) => socialHttp.get(`/api/social/boost/post/${encodeURIComponent(postId)}`),
+  boostChange: (id, action) => socialHttp.post(`/api/social/boost/${encodeURIComponent(id)}`, { action }),
+  boostStart: (id, where) => gloobalApiClient.post(`/api/ads/${encodeURIComponent(id)}/start?tz=${-new Date().getTimezoneOffset()}${where ? `&lat=${where.lat.toFixed(3)}&lng=${where.lng.toFixed(3)}` : ""}`, {}),
+  boostClaim: (id) => gloobalApiClient.post(`/api/ads/${encodeURIComponent(id)}/claim`, {}),
   storySeen: (id) => socialHttp.post(`/api/social/stories/${encodeURIComponent(id)}/seen`, {}),
   storyViewers: (id) => socialHttp.get(`/api/social/stories/${encodeURIComponent(id)}/viewers`),
   dropHighlight: (id) => gloobalApiClient.delete(socialAs(`/api/social/highlights/${encodeURIComponent(id)}`)),
@@ -86134,6 +86167,171 @@ function SocialShopExplore({ ex, photos, act, onOpen, onTag }) {
 }
 
 // ── One post in the feed ────────────────────────────────────────────────
+// A boosted post, for someone it is meant for (15 Dec): watched to the end
+// in view, the person is paid the boost's one price, once, by Ads & Earn's
+// payment from the poster. The clock is the server's; the phone only says
+// when the post came into view and when the time is up.
+function SocialBoostEarn({ post, act }) {
+  const b = post.boost;
+  const ref = useRefH40(null);
+  const [state, setStateRaw] = useStateH40("ready"); // ready | watching | paid | gone
+  const stateRef = useRefH40("ready");
+  const setState = (v) => { stateRef.current = v; setStateRaw(v); };
+  const [left, setLeft] = useStateH40(b.seconds || 5);
+  const timer = useRefH40(null);
+  const asking = useRefH40(false);
+  useEffectH40(() => {
+    const el = ref.current && ref.current.parentElement;
+    if (!el || typeof IntersectionObserver === "undefined") return undefined;
+    let tick = null;
+    const stop = () => { clearInterval(tick); tick = null; clearTimeout(timer.current); timer.current = null; };
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting && e.intersectionRatio >= 0.6) {
+        if (timer.current || asking.current || stateRef.current === "paid" || stateRef.current === "gone") return;
+        asking.current = true;
+        socialQuietPlace().then((w) => socialApi.boostStart(b.id, w)).then(() => {
+          asking.current = false;
+          setState("watching");
+          const until = Date.now() + (b.seconds || 5) * 1000 + 400;
+          setLeft(b.seconds || 5);
+          tick = setInterval(() => setLeft(Math.max(0, Math.ceil((until - Date.now()) / 1000))), 250);
+          timer.current = setTimeout(() => { stop(); socialApi.boostClaim(b.id).then((r) => { if (r && r.paid) { setState("paid"); act.toast(`${hellooMoneyText(r.amount, r.currency)} added for watching`); } else setState("gone"); }).catch((err) => { setState(err && err.status === 425 ? "ready" : "gone"); }); }, (b.seconds || 5) * 1000 + 400);
+        }).catch(() => { asking.current = false; setState("gone"); });
+      } else if (timer.current) { stop(); setState("ready"); }
+    }, { threshold: [0, 0.6, 1] });
+    io.observe(el);
+    return () => { io.disconnect(); stop(); };
+  }, [b.id]);
+  if (state === "gone") return <span ref={ref} style={{ display: "none" }} />;
+  const price = hellooMoneyText(b.price, b.currency);
+  const share = state === "watching" ? 1 - left / (b.seconds || 5) : state === "paid" ? 1 : 0;
+  return <span ref={ref} data-testid="social-boost-earn" data-state={state} style={{ position: "absolute", left: 12, top: 12, display: "inline-flex", alignItems: "center", gap: 7, padding: "6px 11px 6px 7px", borderRadius: 999, background: "rgba(15,23,42,0.72)", color: "#fff", fontSize: 12.5, fontWeight: 800, fontFamily: T.fontBody, pointerEvents: "none", zIndex: 2 }}>
+    <span style={{ width: 20, height: 20, borderRadius: "50%", background: `conic-gradient(#22C55E 0 ${Math.round(share * 100)}%, rgba(255,255,255,0.25) ${Math.round(share * 100)}% 100%)`, display: "flex", alignItems: "center", justifyContent: "center" }}><span style={{ width: 13, height: 13, borderRadius: "50%", background: "rgba(15,23,42,0.95)", display: "flex", alignItems: "center", justifyContent: "center" }}>{state === "paid" ? <HlCheck size={9} color="#22C55E" strokeWidth={3.5} /> : null}</span></span>
+    {state === "paid" ? `${price} added` : state === "watching" ? `${price} in ${left}s` : `${price} for watching`}
+  </span>;
+}
+
+// Boosting a post of yours (15 Dec): who should see it (near you, towns or
+// cities, states, or the whole country), then how much, with the PIN. The
+// price per person is fixed and the same for everyone; the money goes from
+// your balance to each person who watches it to the end, and GLOOBAL keeps
+// nothing. With a boost already made, this shows how it is going.
+function SocialBoost({ post, onClose, onToast }) {
+  useHellooBackLayer(true, onClose);
+  const [terms, setTerms] = useStateH40(null);
+  const [boost, setBoost] = useStateH40(undefined);
+  const [step, setStep] = useStateH40("place"); // place | pay
+  const [kind, setKind] = useStateH40("near");
+  const [km, setKm] = useStateH40(10);
+  const [where, setWhere] = useStateH40(null);
+  const [whereErr, setWhereErr] = useStateH40("");
+  const [cities, setCities] = useStateH40([]);
+  const [states, setStates] = useStateH40([]);
+  const [q, setQ] = useStateH40("");
+  const [found, setFound] = useStateH40([]);
+  const [people, setPeople] = useStateH40(null);
+  const [budget, setBudget] = useStateH40(0);
+  const [other, setOther] = useStateH40("");
+  const [days, setDays] = useStateH40(7);
+  const [pin, setPin] = useStateH40("");
+  const [busy, setBusy] = useStateH40(false);
+  const [err, setErr] = useStateH40("");
+  useEffectH40(() => { socialApi.boostOf(post.id).then((r) => { setTerms(r.terms || null); setBoost(r.boost && r.boost.status !== "ended" ? r.boost : null); if (r.terms) setBudget((r.terms.packs || [])[1] || r.terms.min); }).catch(() => { setBoost(null); setErr("Couldn't open boosting right now."); }); }, [post.id]);
+  const money = (n) => hellooMoneyText(n, terms && terms.currency).replace(/\.00(?=\D|$)/g, "");
+  const findMe = () => { setWhereErr(""); socialPlaceNow = { at: 0, where: null }; if (!navigator.geolocation) { setWhereErr("This phone can't share where it is."); return; } navigator.geolocation.getCurrentPosition((p) => setWhere({ lat: p.coords.latitude, lng: p.coords.longitude }), () => setWhereErr("Allow location for Helloo, or pick a town, state or the whole country."), { enableHighAccuracy: false, timeout: 12000, maximumAge: 300000 }); };
+  useEffectH40(() => { if (kind === "near" && !where && boost === null) findMe(); }, [kind, boost]);
+  const place = { kind, km, where, cities, states };
+  const placeReady = kind === "near" ? Boolean(where) : kind === "city" ? cities.length > 0 : kind === "state" ? states.length > 0 : true;
+  useEffectH40(() => {
+    setPeople(null);
+    if (!placeReady || boost !== null) return undefined;
+    const t = setTimeout(() => socialApi.boostAudience(place).then((r) => setPeople(r.people)).catch(() => setPeople(null)), 250);
+    return () => clearTimeout(t);
+  }, [kind, km, where && where.lat, cities.length, states.length, boost]);
+  useEffectH40(() => {
+    if (kind !== "city" && kind !== "state") return undefined;
+    if (kind === "city" && q.trim().length < 2) { setFound([]); return undefined; }
+    const t = setTimeout(() => socialApi.boostPlaces(kind, q.trim()).then((r) => setFound(r.places || [])).catch(() => setFound([])), 200);
+    return () => clearTimeout(t);
+  }, [kind, q]);
+  const picked = kind === "city" ? cities : states;
+  const setPicked = kind === "city" ? setCities : setStates;
+  const spend = other ? Number(other) || 0 : budget;
+  const reach = terms && terms.price ? Math.floor(spend / terms.price + 1e-9) : 0;
+  const okSpend = terms && spend >= terms.min && spend <= terms.max && spend / days + 1e-9 >= terms.price;
+  const label = kind === "near" ? `within ${km} km of you` : kind === "country" ? `everyone in ${socialCountryName(terms && terms.country)}` : `in ${picked.map((p) => p.name).join(", ")}`;
+  const make = () => {
+    if (!okSpend || pin.length < 4 || busy) return;
+    setBusy(true); setErr("");
+    const body = { post: post.id, kind, budget: spend, days, pin };
+    if (kind === "near") Object.assign(body, { km, lat: where.lat, lng: where.lng });
+    if (kind === "city") body.cities = cities.map((c) => c.id);
+    if (kind === "state") body.states = states.map((c) => c.id);
+    socialApi.boost(body).then((r) => { setPin(""); setBusy(false); setBoost(r.boost); onToast("Boost is on · people in reach start seeing it"); }).catch((e) => { setPin(""); setBusy(false); setErr((e && e.message) || "Couldn't start the boost."); });
+  };
+  const change = (action) => { setBusy(true); socialApi.boostChange(boost.id, action).then((r) => { setBusy(false); if (r.boost.status === "ended") { onToast("Boost ended · nothing more will be spent"); setBoost(r.boost); } else setBoost(r.boost); }).catch((e) => { setBusy(false); onToast((e && e.message) || "Couldn't change it."); }); };
+  const chip = (on, text, onClick, testid) => <button key={text} type="button" onClick={onClick} data-testid={testid} aria-pressed={on} className="v2-tap" style={{ height: 38, padding: "0 14px", borderRadius: 999, border: "none", background: on ? T.accent : (HT.cardBg || T.surface), boxShadow: on ? "none" : `inset 0 0 0 1.5px ${T.line}`, color: on ? (HT.onAccent || "#fff") : T.ink, fontSize: 13.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>{text}</button>;
+  const lbl = (t) => <div style={{ fontSize: 11.5, fontWeight: 800, color: T.inkSoft, letterSpacing: 0.5, textTransform: "uppercase", margin: "6px 2px 0" }}>{t}</div>;
+  const card = { background: HT.cardBg || T.surface, borderRadius: 18, boxShadow: HT.cardShadow ?? T.shadowCard };
+  const title = boost ? "Your boost" : step === "pay" ? "Pay the people who see it" : "Who should see it?";
+  const head = <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "calc(12px + env(safe-area-inset-top, 0px)) 12px 8px" }}>
+    <button type="button" onClick={() => (step === "pay" && !boost ? setStep("place") : onClose())} aria-label="Back" className="v2-tap" style={{ width: 40, height: 40, borderRadius: "50%", border: "none", background: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><HlBack size={22} color={T.ink} /></button>
+    <span style={{ flex: 1, minWidth: 0, fontSize: 19, fontWeight: 900, fontFamily: T.fontDisplay, color: T.ink }}>{title}</span>
+    {boost ? <span data-testid="social-boost-status" style={{ fontSize: 12, fontWeight: 800, padding: "5px 10px", borderRadius: 999, background: boost.status === "active" ? HT.freeSoft : boost.status === "paused" ? "#FEF3C7" : T.surfaceAlt, color: boost.status === "active" ? HT.free : boost.status === "paused" ? "#B45309" : T.inkSoft }}>{boost.status === "active" ? "● Running" : boost.status === "paused" ? "Paused" : "Ended"}</span> : boost === null && terms && terms.available ? <span style={{ fontSize: 12, fontWeight: 800, color: T.inkSoft, paddingRight: 6 }}>{step === "pay" ? "2 of 2" : "1 of 2"}</span> : null}
+  </div>;
+  let body;
+  if (boost === undefined) body = <div style={{ padding: 40, textAlign: "center", color: T.inkSoft, fontSize: 14 }}>{err || "Opening…"}</div>;
+  else if (boost) {
+    const daysLeft = boost.endsAt ? Math.max(0, Math.ceil((new Date(boost.endsAt) - Date.now()) / 864e5)) : 0;
+    const top = Math.max(1, ...(boost.towns || []).map((t) => t.people));
+    body = <div data-testid="social-boost-stats" style={{ padding: "4px 16px 16px", display: "flex", flexDirection: "column", gap: 12, flex: 1, overflowY: "auto" }}>
+      <div style={Object.assign({ padding: 14, display: "flex", flexDirection: "column", gap: 10 }, card)}>
+        <div style={{ display: "flex" }}>{[[socialCount(boost.people), "watched"], [socialCount(boost.follows), "new followers"], [boost.status === "ended" ? "—" : `${daysLeft} ${daysLeft === 1 ? "day" : "days"}`, "left"]].map(([n, l]) => <div key={l} style={{ flex: 1, textAlign: "center" }}><div style={{ fontSize: 21, fontWeight: 900, fontFamily: T.fontDisplay, color: T.ink }}>{n}</div><div style={{ fontSize: 11.5, fontWeight: 700, color: T.inkSoft }}>{l}</div></div>)}</div>
+        <div style={{ height: 8, borderRadius: 4, background: T.line, overflow: "hidden" }}><div style={{ height: "100%", width: `${Math.min(100, (boost.spent / Math.max(0.01, boost.budget)) * 100)}%`, background: T.gradButton }} /></div>
+        <div style={{ fontSize: 12.5, color: T.inkSoft, fontWeight: 600 }}>{money(boost.spent)} paid to {socialCount(boost.people)} {boost.people === 1 ? "person" : "people"} · {money(boost.left)} left of {money(boost.budget)} · {boost.label}</div>
+      </div>
+      {(boost.towns || []).length ? <>{lbl("Where they were")}<div style={Object.assign({ padding: "4px 0" }, card)}>{boost.towns.map((t) => <div key={t.town} data-testid="social-boost-town" style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", fontSize: 13.5, fontWeight: 700, color: T.ink }}><span style={{ width: 96, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.town}</span><span style={{ flex: 1, height: 6, borderRadius: 3, background: T.line, overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${(t.people / top) * 100}%`, background: T.accent }} /></span><span>{socialCount(t.people)}</span></div>)}</div><div style={{ fontSize: 12, color: T.inkFaint, margin: "0 4px", lineHeight: 1.45 }}>Places are counted, never people: no one's location is shown to you.</div></> : <div style={{ fontSize: 13, color: T.inkSoft, lineHeight: 1.5, margin: "0 4px" }}>Nobody has watched it yet. Each person who watches it to the end is paid {money(boost.price)} from your balance.</div>}
+      <div style={{ flex: 1 }} />
+      {boost.status !== "ended" ? <div style={{ display: "flex", gap: 10 }}>
+        <button type="button" disabled={busy} onClick={() => change(boost.status === "paused" ? "resume" : "pause")} data-testid="social-boost-pause" className="v2-tap" style={Object.assign({ flex: 1, height: 48, border: "none", fontSize: 15, fontWeight: 800, color: T.accent, cursor: "pointer", fontFamily: T.fontBody }, card)}>{boost.status === "paused" ? "Start again" : "Pause"}</button>
+        <button type="button" disabled={busy} onClick={() => change("end")} data-testid="social-boost-end" className="v2-tap" style={Object.assign({ flex: 1, height: 48, border: "none", fontSize: 15, fontWeight: 800, color: T.negative, cursor: "pointer", fontFamily: T.fontBody }, card)}>End boost</button>
+      </div> : <HellooPrimary onClick={() => { setBoost(null); setStep("place"); }}>Boost it again</HellooPrimary>}
+    </div>;
+  } else if (!terms || !terms.available) body = <div style={{ padding: 30, textAlign: "center", color: T.inkSoft, fontSize: 14, lineHeight: 1.5 }}>{err || "Boosting isn't open in your country yet."}</div>;
+  else if (step === "place") {
+    body = <><div data-testid="social-boost-place" style={{ padding: "4px 16px", display: "flex", flexDirection: "column", gap: 12, flex: 1, overflowY: "auto" }}>
+      <div role="tablist" aria-label="Who should see it" style={{ display: "flex", gap: 3, padding: 3, borderRadius: 999, background: T.surfaceAlt }}>{[["near", "Near me"], ["city", "City"], ["state", "State"], ["country", "Country"]].map(([k, t]) => <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => { setKind(k); setQ(""); setFound([]); }} data-testid={`social-boost-kind-${k}`} className="v2-tap" style={{ flex: 1, height: 36, borderRadius: 999, border: "none", background: kind === k ? (HT.cardBg || T.surface) : "transparent", boxShadow: kind === k ? T.shadowCard : "none", color: kind === k ? T.accent : T.inkSoft, fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>{t}</button>)}</div>
+      {kind === "near" ? <>
+        <div style={{ height: 170, borderRadius: 18, position: "relative", overflow: "hidden", background: "repeating-linear-gradient(35deg,rgba(148,163,184,0.18) 0 2px,transparent 2px 34px),repeating-linear-gradient(-55deg,rgba(148,163,184,0.14) 0 3px,transparent 3px 46px)," + T.surfaceAlt }}>
+          <span style={{ position: "absolute", left: "50%", top: "50%", width: 40 + km * 2.4, height: 40 + km * 2.4, transform: "translate(-50%,-50%)", borderRadius: "50%", background: "rgba(37,99,235,0.14)", border: "2px solid rgba(37,99,235,0.55)", transition: "width 0.2s, height 0.2s" }} />
+          <span style={{ position: "absolute", left: "50%", top: "50%", width: 14, height: 14, transform: "translate(-50%,-50%)", borderRadius: "50%", background: "#2563EB", border: "3px solid #fff", boxShadow: "0 1px 4px rgba(0,0,0,0.3)" }} />
+          <span style={{ position: "absolute", left: 10, bottom: 10, display: "inline-flex", alignItems: "center", gap: 5, padding: "5px 10px", borderRadius: 999, background: HT.cardBg || T.surface, fontSize: 12, fontWeight: 800, color: T.ink }}><HlPin size={13} color={T.accent} />{where ? "Around where you are" : whereErr ? "Location is off" : "Finding where you are…"}</span>
+        </div>
+        {whereErr ? <div style={{ fontSize: 12.5, color: T.negative, fontWeight: 700, lineHeight: 1.4 }}>{whereErr} <button type="button" onClick={findMe} style={{ border: "none", background: "none", color: T.accent, fontWeight: 800, cursor: "pointer", padding: 0, fontFamily: T.fontBody }}>Try again</button></div> : null}
+        {lbl("How far")}<div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{(terms.km || [2, 5, 10, 25, 50]).map((k) => chip(km === k, `${k} km`, () => setKm(k), `social-boost-km-${k}`))}</div>
+      </> : kind === "country" ? <div style={Object.assign({ padding: 16, display: "flex", alignItems: "center", gap: 12 }, card)}><span style={{ fontSize: 30 }}>{socialCountryFlag(terms.country)}</span><span><b style={{ fontSize: 15, color: T.ink }}>Everyone in {socialCountryName(terms.country)}</b><span style={{ display: "block", fontSize: 12.5, color: T.inkSoft, marginTop: 2 }}>No location needed</span></span></div> : <>
+        <label style={{ height: 46, borderRadius: 14, background: HT.cardBg || T.surface, display: "flex", alignItems: "center", gap: 9, padding: "0 14px", boxShadow: `inset 0 0 0 1.5px ${T.accent}` }}><HlSearch size={17} color={T.inkSoft} /><input value={q} onChange={(e) => setQ(e.target.value.slice(0, 40))} placeholder={kind === "city" ? "Search a town or city" : "Search a state"} data-testid="social-boost-search" style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontSize: 15, fontWeight: 700, color: T.ink, fontFamily: T.fontBody }} /></label>
+        {found.length ? <div style={card}>{found.slice(0, 6).map((f, i) => { const on = picked.some((x) => x.id === f.id); return <button key={f.id} type="button" onClick={() => setPicked((list) => (on ? list.filter((x) => x.id !== f.id) : list.length >= 10 ? list : [...list, f]))} data-testid="social-boost-found" className="v2-tap" style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", border: "none", borderTop: i ? `1px solid ${T.line}` : "none", background: "none", cursor: "pointer", fontFamily: T.fontBody, textAlign: "left" }}><span style={{ width: 22, height: 22, borderRadius: "50%", flexShrink: 0, background: on ? T.accent : "transparent", boxShadow: on ? "none" : `inset 0 0 0 2px ${T.line}`, display: "flex", alignItems: "center", justifyContent: "center" }}>{on ? <HlCheck size={13} color="#fff" strokeWidth={3} /> : null}</span><span style={{ flex: 1, minWidth: 0, fontSize: 14.5, fontWeight: 700, color: T.ink }}>{f.name}{f.state ? <span style={{ fontWeight: 600, color: T.inkSoft, fontSize: 12.5 }}> · {f.state}</span> : null}</span></button>; })}</div> : kind === "city" && q.trim().length >= 2 ? <div style={{ fontSize: 12.5, color: T.inkSoft, margin: "0 4px" }}>No town by that name.</div> : null}
+        {picked.length ? <>{lbl("Picked")}<div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{picked.map((p) => chip(true, `${p.name} ✕`, () => setPicked((list) => list.filter((x) => x.id !== p.id)), "social-boost-picked"))}</div></> : null}
+      </>}
+      {placeReady ? <div data-testid="social-boost-reach" style={Object.assign({ padding: 14, display: "flex", alignItems: "center", gap: 12 }, card)}><span style={{ width: 42, height: 42, borderRadius: "50%", background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><HlUsers size={20} color={T.accent} /></span><span><span style={{ fontSize: 23, fontWeight: 900, fontFamily: T.fontDisplay, color: T.ink }}>{people === null ? "…" : socialCount(people)}</span> <span style={{ fontWeight: 800, color: T.ink }}>{people === 1 ? "person" : "people"}</span><span style={{ display: "block", fontSize: 12.5, color: T.inkSoft, fontWeight: 600 }}>on GLOOBAL {label}{kind !== "country" ? " lately" : ""}</span></span></div> : null}
+    </div><div style={{ padding: "10px 16px calc(16px + env(safe-area-inset-bottom, 0px))" }}><span data-testid="social-boost-next" style={{ display: "flex" }}><HellooPrimary disabled={!placeReady} onClick={() => setStep("pay")}>Next</HellooPrimary></span></div></>;
+  } else {
+    body = <><div data-testid="social-boost-pay" style={{ padding: "4px 16px", display: "flex", flexDirection: "column", gap: 12, flex: 1, overflowY: "auto" }}>
+      <div style={Object.assign({ padding: 14, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }, card)}><span><b style={{ fontSize: 14, color: T.ink }}>Each person gets</b><span style={{ display: "block", fontSize: 12, color: T.inkSoft, fontWeight: 600 }}>for watching it to the end · the same for everyone</span></span><span data-testid="social-boost-price" style={{ fontSize: 20, whiteSpace: "nowrap", flexShrink: 0, fontWeight: 900, fontFamily: T.fontDisplay, color: T.ink }}>{money(terms.price)}</span></div>
+      {lbl("Spend up to")}<div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{(terms.packs || []).map((n) => chip(!other && budget === n, money(n), () => { setOther(""); setBudget(n); }, `social-boost-pack-${n}`))}<input value={other} onChange={(e) => setOther(e.target.value.replace(/[^\d.]/g, "").slice(0, 8))} inputMode="decimal" placeholder="Other" aria-label="Other amount" data-testid="social-boost-other" style={{ width: 96, height: 38, borderRadius: 999, border: "none", boxShadow: `inset 0 0 0 1.5px ${other ? T.accent : T.line}`, background: HT.cardBg || T.surface, padding: "0 14px", fontSize: 13.5, fontWeight: 800, color: T.ink, outline: "none", fontFamily: T.fontBody }} /></div>
+      {lbl("For")}<div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{(terms.days || [1, 3, 7, 14]).map((d) => chip(days === d, `${d} ${d === 1 ? "day" : "days"}`, () => setDays(d), `social-boost-days-${d}`))}</div>
+      <div data-testid="social-boost-summary" style={Object.assign({ padding: 14 }, card)}><div style={{ fontSize: 15, fontWeight: 800, color: okSpend ? T.ink : T.negative }}>{okSpend ? `Up to ${socialCount(reach)} people · ${days} ${days === 1 ? "day" : "days"}` : spend < terms.min ? `The smallest boost is ${money(terms.min)}` : "Spend more, or pick fewer days"}</div><div style={{ fontSize: 12.5, color: T.inkSoft, fontWeight: 600, marginTop: 2 }}>{label} · {money(terms.price)} each · stops at {money(spend)}</div></div>
+      <div style={{ display: "flex", gap: 9, padding: "12px 14px", borderRadius: 14, background: HT.freeSoft, color: HT.free, fontSize: 12.5, fontWeight: 700, lineHeight: 1.45 }}><HlShield size={16} color={HT.free} style={{ flexShrink: 0, marginTop: 1 }} /><span>The money stays in your balance. Each person who watches it is paid straight from it. GLOOBAL keeps nothing. Pause or end any time.</span></div>
+      <input type="password" inputMode="numeric" autoComplete="off" maxLength={8} value={pin} onChange={(e) => { setPin(e.target.value.replace(/\D/g, "")); setErr(""); }} placeholder="Your GLOOBAL PIN" aria-label="Your GLOOBAL PIN" data-testid="social-boost-pin" style={{ height: 50, borderRadius: 14, border: "none", boxShadow: `inset 0 0 0 1.5px ${T.line}`, background: HT.cardBg || T.surface, fontSize: 18, letterSpacing: 6, fontWeight: 800, textAlign: "center", color: T.ink, outline: "none", fontFamily: T.fontBody }} />
+      {err ? <div role="alert" style={{ fontSize: 13, fontWeight: 700, color: T.negative }}>{err}</div> : null}
+    </div><div style={{ padding: "10px 16px calc(16px + env(safe-area-inset-bottom, 0px))" }}><span data-testid="social-boost-go" style={{ display: "flex" }}><HellooPrimary disabled={!okSpend || pin.length < 4 || busy} onClick={make}>{busy ? "Starting…" : "Approve with PIN"}</HellooPrimary></span></div></>;
+  }
+  return <div data-testid="social-boost" style={{ position: "absolute", inset: 0, zIndex: 75, background: HT.screenBg || T.bg, display: "flex", flexDirection: "column", fontFamily: T.fontBody }}><style>{"[data-testid=helloo-bottom-bar]{display:none !important}"}</style>{head}{body}</div>;
+}
+function socialCountryName(iso) { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(String(iso || "IN")) || iso; } catch (e) { return iso || "your country"; } }
+function socialCountryFlag(iso) { const c = String(iso || "").toUpperCase(); return /^[A-Z]{2}$/.test(c) ? String.fromCodePoint(...[...c].map((ch) => 127397 + ch.charCodeAt(0))) : ""; }
+
 function SocialPostCard({ post, photos, act, muted, onMuted }) {
   const [at, setAt] = useStateH40(0);
   const [burst, setBurst] = useStateH40(false);
@@ -86150,7 +86348,7 @@ function SocialPostCard({ post, photos, act, muted, onMuted }) {
   return <div data-testid="social-post" style={{ paddingBottom: 18 }}>
     {post.repostedBy ? <button data-testid="social-reposted-by" onClick={() => act.profile(post.repostedBy)} className="v2-tap" style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: "none", padding: "2px 16px 6px", cursor: "pointer", color: T.inkSoft, fontSize: 12.5, fontWeight: 800, fontFamily: T.fontBody, maxWidth: "100%" }}><SxRepost size={15} color={T.inkSoft} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{post.repostedBy.handle || post.repostedBy.name} reposted</span></button> : null}
     <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "4px 16px 10px" }}>
-      <button onClick={() => act.profile(a)} className="v2-tap" style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0, border: "none", background: "none", padding: 0, cursor: "pointer", textAlign: "left", fontFamily: T.fontBody }}><SocialFace card={a} photos={photos} size={38} /><span style={{ flex: 1, minWidth: 0 }}><SocialName card={a} /><span style={{ display: "block", fontSize: 11.5, color: T.inkFaint, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{post.suggested ? "Suggested · " : ""}{hellooWhen(post.at)}</span></span></button>
+      <button onClick={() => act.profile(a)} className="v2-tap" style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0, border: "none", background: "none", padding: 0, cursor: "pointer", textAlign: "left", fontFamily: T.fontBody }}><SocialFace card={a} photos={photos} size={38} /><span style={{ flex: 1, minWidth: 0 }}><SocialName card={a} /><span style={{ display: "block", fontSize: 11.5, color: T.inkFaint, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{post.boost && !post.mine ? <span data-testid="social-boosted" style={{ display: "inline-flex", alignItems: "center", gap: 4, marginRight: 6, padding: "1px 7px", borderRadius: 999, background: "#FFEDD5", color: "#C2410C", fontWeight: 800 }}><SxBoost size={11} color="#C2410C" />Boosted{post.boost.label ? ` · ${post.boost.label}` : ""}</span> : null}{post.suggested && !post.boost ? "Suggested · " : ""}{hellooWhen(post.at)}</span></span></button>
       {!post.mine && !act.isFollowing(a) ? <SocialFollowButton card={a} act={act} kind="link" /> : null}
       <button onClick={() => act.more(post)} aria-label="More" className="v2-tap" style={{ border: "none", background: "none", padding: 4, cursor: "pointer" }}><SxMore size={20} color={T.inkSoft} /></button>
     </div>
@@ -86162,6 +86360,7 @@ function SocialPostCard({ post, photos, act, muted, onMuted }) {
     <div data-testid="social-post-media" onClick={onTap} style={{ position: "relative", width: "calc(100% - 24px)", margin: "0 12px", aspectRatio: video ? "4 / 5" : "1 / 1", background: T.surfaceAlt, overflow: "hidden", borderRadius: HELLOO_MEDIA_RADIUS, isolation: "isolate" }}>
       {video && post.pay && post.pay.mode && post.pay.mode !== "free" && !post.mine ? <button type="button" data-testid="social-priced-tile" onClick={(e) => { e.stopPropagation(); act.open(post); }} className="v2-tap" style={{ position: "absolute", inset: 0, border: "none", padding: 0, cursor: "pointer", background: "radial-gradient(120% 80% at 50% 0%, #1f2a44 0%, #05070d 75%)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, color: "#fff", fontFamily: T.fontBody }}><span style={{ width: 64, height: 64, borderRadius: "50%", background: "rgba(255,255,255,0.12)", display: "flex", alignItems: "center", justifyContent: "center" }}><SxPlay size={28} color="#fff" fill="#fff" style={{ marginLeft: 3 }} /></span><SocialPriceChip pay={post.pay} dark /><span style={{ fontSize: 12.5, color: "rgba(255,255,255,0.7)" }}>{post.duration ? `${socialLong(post.duration)} · ` : ""}{post.pay.mode === "second" ? "pay only for what you watch" : socialAccessText(post.pay.accessHours)}</span></button>
         : video ? <SocialVideo src={socialMediaSrc(media[0])} fill muted={muted} onMuted={onMuted} /> : <div onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))} style={{ display: "flex", width: "100%", height: "100%", overflowX: media.length > 1 ? "auto" : "hidden", scrollSnapType: "x mandatory", scrollbarWidth: "none" }}>{media.map((m) => <img key={m.id} src={socialMediaSrc(m)} alt="" loading="lazy" style={{ flex: "0 0 100%", width: "100%", height: "100%", objectFit: "cover", scrollSnapAlign: "start", display: "block" }} />)}</div>}
+      {post.boost && !post.mine ? <SocialBoostEarn post={post} act={act} /> : null}
       {media.length > 1 ? <span style={{ position: "absolute", right: 14, top: 14, fontSize: 11.5, fontWeight: 800, color: "#fff", background: "rgba(0,0,0,0.35)", borderRadius: 999, padding: "4px 9px" }}>{at + 1} / {media.length}</span> : null}
       {tag ? <span style={{ position: "absolute", left: 14, right: video ? 56 : 14, bottom: 14 }}><SocialTagCard tag={tag} onShopItem={act.shopItem} /></span> : null}
       {burst ? <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}><SxHeart size={96} color="#fff" fill="#fff" style={{ filter: "drop-shadow(0 8px 24px rgba(0,0,0,0.35))" }} /></span> : null}
@@ -86362,6 +86561,8 @@ function HellooSocialHome({ me, faces, photos, chats = [], onSendPost, openPost 
   const [open, setOpen] = useStateH40(null);
   const [talk, setTalk] = useStateH40(null);
   const [more, setMore] = useStateH40(null);
+  // Boosting one of your posts: its screen (make one, or see how it is going).
+  const [boosting, setBoosting] = useStateH40(null);
   const [compose, setCompose] = useStateH40("");
   // The phone's Back closes what is open on top, newest first, before it
   // leaves Social (the Create sheet and other sheets say so themselves).
@@ -86393,7 +86594,7 @@ function HellooSocialHome({ me, faces, photos, chats = [], onSendPost, openPost 
 
   const loadFeed = useCallbackH40(() => {
     setFeedErr("");
-    socialApi.feed().then((r) => { setFeed(r.posts || []); setMilestones(r.milestones || []); seen((r.posts || []).map((p) => p.author).concat((r.milestones || []).map((m) => m.shop))); }).catch((err) => setFeedErr((err && err.message) || "Couldn't load posts."));
+    socialQuietPlace().then((w) => socialApi.feed(w ? `?lat=${w.lat.toFixed(3)}&lng=${w.lng.toFixed(3)}` : "")).then((r) => { setFeed(r.posts || []); setMilestones(r.milestones || []); seen((r.posts || []).map((p) => p.author).concat((r.milestones || []).map((m) => m.shop))); }).catch((err) => setFeedErr((err && err.message) || "Couldn't load posts."));
   }, []);
   const loadExplore = useCallbackH40((topics, t) => {
     socialApi.explore(topics, t).then((r) => { setEx(r); seen((r.grid || []).map((p) => p.author)); }).catch(() => setEx({ error: true, grid: [], tags: [] }));
@@ -86518,8 +86719,9 @@ function HellooSocialHome({ me, faces, photos, chats = [], onSendPost, openPost 
     {open ? <SocialViewer post={open} photos={photos} act={act} muted={muted} onMuted={setMuted} onBack={() => setOpen(null)} /> : null}
     {talk ? <SocialComments post={talk} photos={photos} onCards={seen} onCount={(n) => patch(talk.id, (p) => Object.assign({}, p, { comments: n }))} onClose={() => setTalk(null)} onToast={onToast} onMention={(c) => { setTalk(null); setOpen(null); act.profile(c); }} /> : null}
     {connectFor ? <SocialFullVideoPick current={connectFor.fullVideo || ""} onClose={() => setConnectFor(null)} onPick={(v) => { const reel = connectFor; setConnectFor(null); socialApi.fullVideo(reel.id, v ? v.id : null).then((r) => { patch(reel.id, (p) => Object.assign({}, p, { fullVideo: r.fullVideo })); onToast(r.fullVideo ? "Full video connected · swipe across to it" : "Full video taken off"); }).catch((e) => onToast((e && e.message) || "Couldn't do that.")); }} /> : null}
+    {boosting ? <SocialBoost post={boosting} onClose={() => setBoosting(null)} onToast={onToast} /> : null}
     {more ? <HellooSheet label="Post" onClose={() => setMore(null)}><HellooCard>{(more.mine
-      ? [...(more.format === "reel" ? [[SxVideo, more.fullVideo ? "Change the full video" : "Connect the full video", () => { const r = more; setMore(null); setConnectFor(r); }]] : []), [HlTrash, "Delete post", () => { const id = more.id; setMore(null); socialApi.remove(id).then(() => { drop(id); onToast("Post deleted"); }).catch((err) => onToast((err && err.message) || "Couldn't delete it.")); }, true]]
+      ? [[SxBoost, "Boost post", () => { const r = more; setMore(null); setBoosting(r); }], ...(more.format === "reel" ? [[SxVideo, more.fullVideo ? "Change the full video" : "Connect the full video", () => { const r = more; setMore(null); setConnectFor(r); }]] : []), [HlTrash, "Delete post", () => { const id = more.id; setMore(null); socialApi.remove(id).then(() => { drop(id); onToast("Post deleted"); }).catch((err) => onToast((err && err.message) || "Couldn't delete it.")); }, true]]
       : [[HlUser, "View profile", () => { const a = more.author; setMore(null); openProfile(a); }], [HlChat, "Message", () => { const a = more.author; setMore(null); onOpenChat(a); }], [HlFlag, "Report", () => { const id = more.id; setMore(null); socialApi.report(id, "").then(() => onToast("Reported · thank you")).catch(() => onToast("Couldn't report right now.")); }, true]]
     ).map(([Icon, title, fn, danger], i) => <HellooRow key={title} Icon={Icon} title={title} first={i === 0} onPress={fn} danger={danger} color={danger ? T.negative : T.accent} />)}</HellooCard></HellooSheet> : null}
     {story !== null && stories[story] ? <SocialStatusViewer people={stories} start={story} photos={photos} muted={muted} onMuted={setMuted} onToast={onToast} onMessage={onOpenChat} onClose={() => setStory(null)} onProfile={(c) => { setStory(null); openProfile(c); }} onDelete={(id) => { setStory(null); socialApi.remove(id).then(() => { loadStories(); onToast("Status removed"); }).catch(() => onToast("Couldn't remove it.")); }} /> : null}

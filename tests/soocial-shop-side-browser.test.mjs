@@ -289,3 +289,88 @@ test("status: reply and like someone's, see who watched yours, highlight it", as
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+// ── Boosting a post (15 Dec 2026, the founder: "add a boost post on Soocial
+// with a location filter", a fixed price, money to the people who see it).
+const ME_CARD = { accountId: "acc-a", gloobalId: A.symbolId, name: A.fullName, side: "self", verified: true };
+const TERMS = { available: true, currency: "INR", price: 0.5, min: 50, max: 100000, packs: [100, 250, 500, 1000], days: [1, 3, 7, 14], km: [2, 5, 10, 25, 50], country: "IN", places: true };
+async function soocialAgain(page) {
+  await page.reload();
+  await page.getByTestId("helloo-bottom-bar").waitFor({ timeout: 20000 });
+  await page.waitForTimeout(600);
+  await page.locator('[data-testid=helloo-bottom-bar] button[aria-label="GLOOBAL Soocial"]').click({ timeout: 8000 });
+  await page.getByTestId("social-home").waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+}
+test("boost: pick who (a state, by name), a pack and days, approve with the PIN; then how it is going", async () => {
+  const { context, page, errors, sent } = await open({ side: "self" });
+  const fulfil = (route, o) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(Object.assign({ success: true }, o)) });
+  let made = null;
+  await context.route(/\/api\/social\/(feed|boost)/, async (route) => {
+    const r = route.request(); const u = new URL(r.url()); const p = u.pathname;
+    if (p === "/api/social/feed") return fulfil(route, { posts: [post("mine1", ME_CARD, "Our new shop in Alwar is open", { mine: true })], end: true });
+    if (p === "/api/social/boost/terms") return fulfil(route, TERMS);
+    if (p.startsWith("/api/social/boost/post/")) return fulfil(route, { boost: made, terms: TERMS });
+    if (p === "/api/social/boost/places") return fulfil(route, { places: u.searchParams.get("kind") === "state" ? [{ id: "IN.24", name: "Rajasthan" }, { id: "IN.10", name: "Haryana" }] : [{ id: "IN-3987", name: "Alwar", state: "Rajasthan" }] });
+    if (p === "/api/social/boost/audience") { sent.push({ path: p, query: u.search }); return fulfil(route, { people: u.searchParams.get("kind") === "state" ? 184000 : 4200 }); }
+    if (p === "/api/social/boost" && r.method() === "POST") {
+      const b = JSON.parse(r.postData() || "{}"); sent.push({ path: p, body: b });
+      made = { id: "bst1", post: "mine1", status: "active", currency: "INR", price: 0.5, budget: b.budget, spent: 171, left: b.budget - 171, people: 342, follows: 58, days: b.days, endsAt: new Date(Date.now() + 4 * 864e5).toISOString(), label: "in Rajasthan", kind: "state", towns: [{ town: "Jaipur", people: 246 }, { town: "Alwar", people: 61 }, { town: "Ajmer", people: 35 }] };
+      return fulfil(route, { boost: made });
+    }
+    if (p === "/api/social/boost/bst1" && r.method() === "POST") { const b = JSON.parse(r.postData() || "{}"); sent.push({ path: p, body: b }); made = Object.assign({}, made, { status: b.action === "pause" ? "paused" : b.action === "end" ? "ended" : "active" }); return fulfil(route, { boost: made }); }
+    return route.fallback();
+  });
+  await soocialAgain(page);
+  await page.getByTestId("social-post").first().getByRole("button", { name: "More" }).click();
+  await shot(page, "boost-1-menu");
+  await page.getByText("Boost post", { exact: true }).click();
+  await page.getByTestId("social-boost-place").waitFor({ timeout: 8000 });
+  await page.getByTestId("social-boost-kind-state").click();
+  await page.getByTestId("social-boost-search").fill("raj");
+  await page.getByTestId("social-boost-found").first().click();
+  await page.waitForFunction(() => /1,84,000|184,000|184K|184k/.test(document.querySelector("[data-testid=social-boost-reach]")?.innerText || ""), null, { timeout: 5000 });
+  assert.ok(sent.some((x) => x.path === "/api/social/boost/audience" && /kind=state/.test(x.query) && /states=IN\.24/.test(x.query)));
+  await shot(page, "boost-2-state");
+  await page.getByTestId("social-boost-next").locator("button").click();
+  await page.getByTestId("social-boost-pay").waitFor();
+  assert.match(await page.getByTestId("social-boost-price").innerText(), /0\.50/);
+  await page.getByTestId("social-boost-pack-250").click();
+  await page.getByTestId("social-boost-days-7").click();
+  assert.match(await page.getByTestId("social-boost-summary").innerText(), /Up to 500 people · 7 days/);
+  await page.getByTestId("social-boost-other").fill("20");
+  assert.match(await page.getByTestId("social-boost-summary").innerText(), /smallest boost/i, "under ₹50 says so");
+  assert.equal(await page.getByTestId("social-boost-go").locator("button").isDisabled(), true);
+  await page.getByTestId("social-boost-other").fill("");
+  await page.getByTestId("social-boost-pack-250").click();
+  await page.getByTestId("social-boost-pin").fill("135791");
+  await shot(page, "boost-3-pay");
+  await page.getByTestId("social-boost-go").locator("button").click();
+  await page.getByTestId("social-boost-stats").waitFor({ timeout: 5000 });
+  const body = sent.find((x) => x.path === "/api/social/boost").body;
+  assert.deepEqual([body.post, body.kind, body.states, body.budget, body.days, body.pin], ["mine1", "state", ["IN.24"], 250, 7, "135791"]);
+  assert.equal(await page.getByTestId("social-boost-town").count(), 3);
+  await shot(page, "boost-4-stats");
+  await page.getByTestId("social-boost-pause").click();
+  await page.waitForFunction(() => /Paused/.test(document.querySelector("[data-testid=social-boost-status]")?.innerText || ""));
+  assert.ok(sent.some((x) => x.path === "/api/social/boost/bst1" && x.body.action === "pause"));
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+test("boost: someone it is meant for sees it marked, and is paid for watching it to the end", async () => {
+  const { context, page, errors } = await open({ side: "self" });
+  const fulfil = (route, o) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(Object.assign({ success: true }, o)) });
+  const calls = [];
+  await context.route(/\/api\/social\/feed/, (route) => fulfil(route, { posts: [post("bp1", RAVI, "Ravi's tea stall, 2 km from you", { boost: { id: "bst9", price: 0.5, currency: "INR", seconds: 1, label: "near you" } })], end: true }));
+  await context.route("**/api/ads/**", (route) => { const p = new URL(route.request().url()).pathname; calls.push(p); return fulfil(route, p.endsWith("/start") ? { seconds: 1, price: 0.5, currency: "INR" } : { paid: true, amount: 0.5, currency: "INR" }); });
+  await soocialAgain(page);
+  await page.getByTestId("social-boosted").waitFor({ timeout: 8000 });
+  assert.match(await page.getByTestId("social-boosted").innerText(), /Boosted · near you/);
+  await shot(page, "boost-5-viewer");
+  await page.waitForFunction(() => document.querySelector("[data-testid=social-boost-earn]")?.dataset.state === "paid", null, { timeout: 8000 });
+  assert.deepEqual(calls, ["/api/ads/bst9/start", "/api/ads/bst9/claim"]);
+  assert.match(await page.getByTestId("social-boost-earn").innerText(), /added/);
+  await shot(page, "boost-6-paid");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
