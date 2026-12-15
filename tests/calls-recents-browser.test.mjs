@@ -237,15 +237,26 @@ test("dial: scrolling the people who match puts the pad away; Dial brings it bac
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, 120);
   await page.getByTestId("helloo-dial-pad").waitFor({ state: "detached", timeout: 3000 });
-  await page.getByTestId("helloo-dial-pad-back").waitFor();
+  assert.equal(await page.getByTestId("helloo-dial-pad-back").count(), 0, "one dial button: the app's own");
   const grown = await list.boundingBox();
   assert.ok(grown.height > box.height + 60, `the list takes the pad's room (${box.height} → ${grown.height})`);
   await page.waitForTimeout(300);
   await shot(page, "dial-list-scrolled");
-  await page.getByTestId("helloo-dial-pad-back").click();
+  const fab = page.getByTestId("helloo-new-chat");
+  assert.equal(await fab.getAttribute("aria-label"), "Show the dial");
+  await fab.click();
   await page.getByTestId("helloo-dial-pad").waitFor({ timeout: 3000 });
-  // A pick fills the ID; the pad stays as it was.
-  await page.getByTestId("helloo-dial-near-row").first().click();
+  assert.equal(await page.getByTestId("helloo-dial-near-row").count(), 6, "what you typed is kept");
+  // The header: Mobile or GLOOBAL ID, and contacts at the top right.
+  const [head, mob, id, con] = await Promise.all(["helloo-dial-head", "helloo-dial-mode-mobile", "helloo-dial-mode-id", "helloo-dial-contacts"].map((t) => page.getByTestId(t).boundingBox()));
+  assert.ok(con.x + con.width > 330 && Math.abs(con.y - head.y) < 12, "contacts at the top right");
+  assert.match(await page.getByTestId("helloo-dial-mode-switch").innerText(), /Mobile[\s\S]*GLOOBAL ID/);
+  await shot(page, "dial-header");
+  await page.getByTestId("helloo-dial-mode-mobile").click();
+  await page.getByTestId("helloo-dial-numbers").waitFor({ timeout: 3000 });
+  await shot(page, "dial-header-mobile");
+  await page.getByTestId("helloo-dial-contacts").click();
+  await page.getByTestId("helloo-dial-screen").waitFor({ state: "detached", timeout: 5000 });
   assert.deepEqual(errors, []);
   await context.close();
 });
