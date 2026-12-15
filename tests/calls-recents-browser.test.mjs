@@ -55,7 +55,7 @@ const PRIVATE_CALLS = [
   { id: "q2", chatId: "p1", person: sunil, direction: "out", video: true, status: "ended", seconds: 600, at: new Date(now - 2.5 * H).toISOString() },
   { id: "q3", chatId: "p1", person: sunil, direction: "in", video: false, status: "missed", seconds: 0, at: new Date(now - 0.5 * H).toISOString() },
 ];
-async function openCalls({ privateCalls = false } = {}) {
+async function openCalls({ privateCalls = false, contacts = [] } = {}) {
   browser = browser || await chromium.launch();
   const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 780 }, serviceWorkers: "block", locale: "en-GB" });
   await installApi(context);
@@ -68,7 +68,7 @@ async function openCalls({ privateCalls = false } = {}) {
     if (p === "/api/helloo/calls") return j({ calls: privateCalls ? CALLS.concat(PRIVATE_CALLS) : CALLS });
     if (p === "/api/helloo/calls/active") return j({ call: null });
     if (p === "/api/helloo/photos") return j({ photos: {} });
-    return j({ asks: [], prices: {}, blocked: [], invites: [], contacts: [], shops: [], messages: [], more: false });
+    return j({ asks: [], prices: {}, blocked: [], invites: [], contacts, shops: [], messages: [], more: false });
   });
   await context.route("**/api/ads/**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, currency: "INR", price: 2, topics: [], allTopics: ["food"], priceMin: 1, priceMax: 50, today: { count: 0, cap: 20, earned: 0 }, month: { earned: 0 }, rows: [], ad: null, why: "none", hashtags: [] }) }));
   await context.route("**/api/social/**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, posts: [], stories: [], people: [], tags: [], items: [] }) }));
@@ -213,6 +213,39 @@ test("the round button follows the side: the dial on Calls, + on Messages, searc
   await box.waitFor({ timeout: 10000 });
   await page.waitForTimeout(300);
   assert.equal(await box.evaluate((el) => document.activeElement === el), true, "the search box is ready to type in");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+// 15 Dec (the founder): "when I type any symbols the list comes, but when I
+// scroll it we should hide the dial pad". Scrolling the matches puts the pad
+// away and the list takes its room; "Dial" or a tap on the box brings it back.
+test("dial: scrolling the people who match puts the pad away; Dial brings it back", async () => {
+  const people = ["Asha", "Bhavna", "Chetan", "Deepa", "Farhan", "Gita"].map((n, i) => ({ id: `c${i}`, accountId: `acc-p${i}`, gloobalId: "+" + "○×●■=−"[i] + "○○○○○○○○○○", name: `${n} Sharma`, countryIso: "IN", side: "self", saved: true }));
+  const { context, page, errors } = await openCalls({ contacts: people });
+  await page.getByTestId("helloo-new-chat").click();
+  await page.getByTestId("helloo-dial-screen").waitFor({ timeout: 10000 });
+  const mode = page.getByTestId("helloo-dial-mode-id");
+  if (await mode.count()) await mode.click();
+  await page.getByRole("button", { name: "Symbol +" }).first().click();
+  await page.getByTestId("helloo-dial-near-row").first().waitFor({ timeout: 5000 });
+  assert.equal(await page.getByTestId("helloo-dial-near-row").count(), 6);
+  assert.equal(await page.getByTestId("helloo-dial-pad").count(), 1, "the pad is there while typing");
+  await shot(page, "dial-list-pad");
+  const list = page.getByTestId("helloo-dial-list");
+  const box = await list.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 120);
+  await page.getByTestId("helloo-dial-pad").waitFor({ state: "detached", timeout: 3000 });
+  await page.getByTestId("helloo-dial-pad-back").waitFor();
+  const grown = await list.boundingBox();
+  assert.ok(grown.height > box.height + 60, `the list takes the pad's room (${box.height} → ${grown.height})`);
+  await page.waitForTimeout(300);
+  await shot(page, "dial-list-scrolled");
+  await page.getByTestId("helloo-dial-pad-back").click();
+  await page.getByTestId("helloo-dial-pad").waitFor({ timeout: 3000 });
+  // A pick fills the ID; the pad stays as it was.
+  await page.getByTestId("helloo-dial-near-row").first().click();
   assert.deepEqual(errors, []);
   await context.close();
 });
