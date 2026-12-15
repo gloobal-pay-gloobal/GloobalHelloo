@@ -1018,6 +1018,31 @@ function SocialStatusRow({ people, photos, onAdd, onOpen }) {
 // "Highlight" (keep it on your profile under a name). Typing, or a sheet
 // open, holds the status where it is.
 var SOCIAL_STATUS_MS = 5000;
+// (15 Dec) Opening your own status again: a heart floats up for each like
+// since you last looked, like Instagram. When you last looked is kept per
+// status on this phone only.
+var SOCIAL_HEARTS_KEY = "helloo.status.hearts.v1";
+function socialHeartsSeen(id) { try { const all = JSON.parse(localStorage.getItem(SOCIAL_HEARTS_KEY) || "{}"); return all[id] || 0; } catch (e) { return 0; } }
+function socialHeartsMark(id) {
+  try {
+    const all = JSON.parse(localStorage.getItem(SOCIAL_HEARTS_KEY) || "{}");
+    all[id] = Date.now();
+    // Statuses last a day; keep a week of them at most.
+    for (const k of Object.keys(all)) if (Date.now() - all[k] > 7 * 864e5) delete all[k];
+    localStorage.setItem(SOCIAL_HEARTS_KEY, JSON.stringify(all));
+  } catch (e) { /* private mode: hearts every time, which is harmless */ }
+}
+function socialNewLikes(viewers, since) { return (viewers || []).filter((v) => v.liked && (!since || (v.likedAt && new Date(v.likedAt).getTime() > since))).length; }
+function SocialFloatingHearts({ n, run }) {
+  if (!n) return null;
+  // A few likes still make a little burst; the chip says the real number.
+  const shown = Math.min(Math.max(n * 2, 6), 16);
+  return <div key={run} data-testid="social-status-hearts" data-count={n} aria-label={`${n} new ${n === 1 ? "like" : "likes"}`} role="status" style={{ position: "absolute", left: 18, bottom: "calc(70px + env(safe-area-inset-bottom, 0px))", width: 120, height: 340, pointerEvents: "none", zIndex: 3 }}>
+    <style>{"@keyframes socialHeartUp{0%{transform:translate(0,0) scale(0.4);opacity:0}12%{transform:translate(0,-20px) scale(1.15);opacity:1}100%{transform:translate(var(--dx),-320px) scale(0.85);opacity:0}}@keyframes socialHeartChip{0%{opacity:0;transform:scale(0.6)}10%{opacity:1;transform:scale(1)}80%{opacity:1}100%{opacity:0}}"}</style>
+    {Array.from({ length: shown }, (_, i) => { const dx = ((i * 37) % 70) - 30; const size = 26 + ((i * 13) % 14); return <span key={i} style={{ position: "absolute", left: 20 + ((i * 17) % 30), bottom: 0, "--dx": `${dx}px`, opacity: 0, animation: `socialHeartUp ${2.2 + (i % 3) * 0.35}s ease-out ${i * 0.22}s forwards` }}><SxHeart size={size} color="#F43F5E" fill="#F43F5E" style={{ filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.35))" }} /></span>; })}
+    <span style={{ position: "absolute", left: 0, bottom: -2, display: "inline-flex", alignItems: "center", gap: 5, padding: "5px 10px", borderRadius: 999, background: "rgba(244,63,94,0.92)", color: "#fff", fontSize: 13, fontWeight: 800, fontFamily: T.fontBody, opacity: 0, animation: "socialHeartChip 3.2s ease forwards" }}><SxHeart size={13} color="#fff" fill="#fff" />+{n}</span>
+  </div>;
+}
 function SocialStatusViewer({ people, start, photos, muted, onMuted, onClose, onProfile, onDelete, onToast, onMessage, extra = null }) {
   useHellooBackLayer(true, onClose);
   const [at, setAt] = useStateH40({ g: start, i: 0 });
@@ -1053,8 +1078,12 @@ function SocialStatusViewer({ people, start, photos, muted, onMuted, onClose, on
   // Watching someone's status tells them, once.
   useEffectH40(() => { if (!it || !canReply || told.current[it.id] || g.author.highlightTitle) return; told.current[it.id] = true; socialApi.storySeen(it.id).catch(() => {}); }, [it && it.id]);
   // Yours: how many have seen it.
-  const loadSeen = (id) => socialApi.storyViewers(id).then((r) => setSeenBy((x) => Object.assign({}, x, { [id]: r }))).catch(() => {});
-  useEffectH40(() => { if (it && own && !seenBy[it.id]) loadSeen(it.id); }, [it && it.id]);
+  const [hearts, setHearts] = useStateH40({ n: 0, run: 0 });
+  const loadSeen = (id, first) => socialApi.storyViewers(id).then((r) => {
+    setSeenBy((x) => Object.assign({}, x, { [id]: r }));
+    if (first) { const n = socialNewLikes(r.viewers, socialHeartsSeen(id)); socialHeartsMark(id); if (n) setHearts((h) => ({ n, run: h.run + 1 })); }
+  }).catch(() => {});
+  useEffectH40(() => { setHearts((h) => ({ n: 0, run: h.run })); if (it && own && !seenBy[it.id]) loadSeen(it.id, true); }, [it && it.id]);
   if (!it) return null;
   const isLiked = liked[it.id] !== undefined ? liked[it.id] : Boolean(it.liked);
   const like = () => { const on = !isLiked; setLiked((x) => Object.assign({}, x, { [it.id]: on })); socialApi.like(it.id, on).catch(() => setLiked((x) => Object.assign({}, x, { [it.id]: !on }))); };
@@ -1092,6 +1121,7 @@ function SocialStatusViewer({ people, start, photos, muted, onMuted, onClose, on
       </label>
       {text.trim() ? null : <button type="button" onClick={like} aria-pressed={isLiked} aria-label={isLiked ? "Unlike" : "Like"} data-testid="social-status-like" className="v2-tap" style={{ width: 48, height: 48, borderRadius: "50%", border: "none", background: "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}><SxHeart size={28} color={isLiked ? "#F43F5E" : "#fff"} fill={isLiked ? "#F43F5E" : "none"} style={{ filter: "drop-shadow(0 1px 4px rgba(0,0,0,0.4))", transition: "transform 0.15s", transform: isLiked ? "scale(1.08)" : "none" }} /></button>}
     </div> : null}
+    {own ? <SocialFloatingHearts n={hearts.n} run={hearts.run} /> : null}
     {own ? <div data-testid="social-status-own-bar" style={{ position: "absolute", left: 12, right: 12, bottom: "calc(16px + env(safe-area-inset-bottom, 0px))", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
       <button type="button" onClick={() => { setSheet("viewers"); loadSeen(it.id); }} data-testid="social-status-seen" className="v2-tap" style={{ ...glass, minWidth: 0, height: 44, padding: "0 14px 0 10px", display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 14, fontWeight: 800, fontFamily: T.fontBody, whiteSpace: "nowrap", overflow: "hidden" }}>
         {seen && seen.viewers && seen.viewers.length ? <span style={{ display: "flex", flexShrink: 0 }}>{seen.viewers.slice(0, 2).map((v, i) => <span key={i} style={{ marginLeft: i ? -8 : 0, borderRadius: "50%", boxShadow: "0 0 0 2px rgba(0,0,0,0.6)", display: "flex" }}><SocialFace card={v.who} photos={photos} size={24} /></span>)}</span> : <HlEye size={18} color="#fff" />}

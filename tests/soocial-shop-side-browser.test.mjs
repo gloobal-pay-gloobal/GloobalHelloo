@@ -217,8 +217,8 @@ test("status: reply and like someone's, see who watched yours, highlight it", as
   const fulfil = (route, o) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(Object.assign({ success: true }, o)) });
   await context.route(/\/api\/social\/stories(\?|$)/, (route) => fulfil(route, { people: [{ author: ME, mine: true, items: [mineItem], last: NOW }, { author: RAVI, mine: false, items: [raviItem], last: NOW }] }));
   await context.route("**/api/social/stories/s-me/viewers**", (route) => fulfil(route, { count: 3, likes: 2, replies: 1, viewers: [
-    { who: RAVI, at: NOW, liked: true, replies: [{ text: "Looks so peaceful!", at: NOW }] },
-    { who: Object.assign({}, KAKA, { side: "self", handle: undefined, name: "Priya Shah" }), at: NOW, liked: true, replies: [] },
+    { who: RAVI, at: NOW, liked: true, likedAt: NOW, replies: [{ text: "Looks so peaceful!", at: NOW }] },
+    { who: Object.assign({}, KAKA, { side: "self", handle: undefined, name: "Priya Shah" }), at: NOW, liked: true, likedAt: NOW, replies: [] },
     { who: { accountId: "acc-n", gloobalId: "GLNEHAXXXXXX", name: "Neha Gupta", side: "self", verified: true }, at: NOW, liked: false, replies: [] }] }));
   await context.route(/\/api\/social\/highlights\/(?!h1|item)[^/?]+/, (route) => fulfil(route, { highlights: [{ id: "h1", title: "Travel", count: 4, cover: { id: "c", kind: "photo", url: pic("T", 200) } }] }));
   await context.route("**/api/social/highlights/h1**", (route) => { sent.push({ path: "/api/social/highlights/h1", body: JSON.parse(route.request().postData() || "{}") }); return fulfil(route, { highlight: { id: "h1", title: "Travel" } }); });
@@ -249,6 +249,11 @@ test("status: reply and like someone's, see who watched yours, highlight it", as
   await page.getByTestId("social-status-own-bar").waitFor({ timeout: 5000 });
   assert.equal(await page.getByTestId("social-status-reply-bar").count(), 0, "no reply box on your own");
   await page.waitForFunction(() => /Seen by 3/.test(document.querySelector("[data-testid=social-status-seen]").innerText), null, { timeout: 5000 });
+  // Opened for the first time since those likes: a heart floats up for each.
+  await page.getByTestId("social-status-hearts").waitFor({ timeout: 3000 });
+  assert.equal(await page.getByTestId("social-status-hearts").getAttribute("data-count"), "2");
+  await page.waitForTimeout(700);
+  await shot(page, "status-hearts");
   assert.ok(!sent.some((x) => x.path === "/api/social/stories/s-me/seen"), "your own view is not counted");
   await shot(page, "status-own");
   await page.getByTestId("social-status-seen").click();
@@ -275,6 +280,12 @@ test("status: reply and like someone's, see who watched yours, highlight it", as
   await page.getByTestId("social-add-highlight-to").first().click();
   await page.waitForTimeout(400);
   assert.ok(sent.some((x) => x.path === "/api/social/highlights/h1" && x.body.add === "s-me"));
+  // Opened again with no new likes: no hearts.
+  await page.getByTestId("social-status-close").click();
+  await page.getByTestId("social-status").first().click();
+  await page.getByTestId("social-status-own-bar").waitFor({ timeout: 5000 });
+  await page.waitForTimeout(800);
+  assert.equal(await page.getByTestId("social-status-hearts").count(), 0, "the same likes float up only once");
   assert.deepEqual(errors, []);
   await context.close();
 });
