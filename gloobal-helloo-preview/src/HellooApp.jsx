@@ -92,7 +92,7 @@ import {
   EarOff as DialSoundOffIcon
 } from "lucide-react";
 import { useEffect as useEffect102, useRef as useRef102, useState as useState102 } from "react";
-import { Lock as PinLock, Eye as PinEye, EyeOff as PinEyeOff, Delete as PinDelete, ChevronLeft as PinBack } from "lucide-react";
+import { Shuffle as PinShuffleIcon, Lock as PinLock, Eye as PinEye, EyeOff as PinEyeOff, Delete as PinDelete, ChevronLeft as PinBack } from "lucide-react";
 import { useState as useState89, useEffect as useEffect85, useRef as useRef48 } from "react";
 import React, { useState as useState7, useEffect as useEffect7, useRef as useRef5 } from "react";
 import { RefreshCw, Check as CheckSuggest } from "lucide-react";
@@ -15060,11 +15060,11 @@ function CountryPickerScreen({ topCountries, countries, search, onSearch, onSele
     }}
   ><FlagEmoji flag={c.flag} size={30} radius={9} dropShadow={`drop-shadow(0 1px 3px rgba(${T.accentDeepRgb},0.12))`} /><span style={{ flex: 1, fontSize: 14, color: T.ink, fontWeight: 600 }}>{c.name}</span><span style={{ fontSize: 13, color: T.inkFaint, fontWeight: 600 }}>{c.dialCode}</span></button>)}</div>}</div></div>;
 }
-function PinScreen({ value, length, onChange, onSubmit, onBack, revealed, onToggleReveal, busy }) {
+function PinScreen({ value, length, onChange, onSubmit, onBack, revealed, onToggleReveal, busy, error = "" }) {
   // The shared PIN screen (components/inputs/pinPanel.jsx).
   return <div
     style={{ position: "fixed", inset: 0, zIndex: 100, background: T.bg, display: "flex", flexDirection: "column", fontFamily: T.fontBody, padding: "calc(14px + env(safe-area-inset-top, 0px)) 18px calc(22px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box", overflowY: "auto" }}
-  ><GloobalPinPanel title="Choose your PIN" note="6 digits you'll use to sign in and to confirm payments. Don't share it." length={length} value={value} onChange={onChange} onSubmit={onSubmit} onBack={onBack} revealed={revealed} onToggleReveal={onToggleReveal} busy={busy} /></div>;
+  ><GloobalPinPanel title="Choose your PIN" note="6 digits you'll use to sign in and to confirm payments. Don't share it." length={length} value={value} onChange={onChange} onSubmit={onSubmit} onBack={onBack} revealed={revealed} onToggleReveal={onToggleReveal} busy={busy} error={error} /></div>;
 }
 // ── SAYING WHAT THE WAIT IS ─────────────────────────────────────────────
 //
@@ -16595,6 +16595,76 @@ function PhoneDialPad({ value, onChange, minLength = 0, maxLength, onSubmit, mas
 // six), shakes and clears on a wrong PIN, and shows "Checking…" while it
 // waits.
 
+// ── Shuffled keys (16 Dec, the founder) ─────────────────────────────────
+// Tricks that guess a PIN without seeing it — the phone's motion sensors as
+// you tap, the sound, heat left on the glass, a video of the hand, a screen
+// recording — all learn WHERE a finger pressed. With the digits in a new
+// order every time, where tells them nothing. The founder: keep it simple —
+// normal order by default, and a switch people turn on once they see why.
+// The switch is on the pad itself (the empty corner beside 0) and in
+// Security; the choice is remembered. When on, the ten digits are shuffled
+// (again after each wrong PIN), a pressed key does not light up or move (a
+// recording can't see which one), and the phone gives a short buzz instead.
+// Delete stays in its corner.
+var GLOOBAL_PIN_SHUFFLE_KEY = "gloobal.pin.shuffle.v1";
+function gloobalPinShuffleOn() {
+  try { return localStorage.getItem(GLOOBAL_PIN_SHUFFLE_KEY) === "on"; } catch (e) { return false; }
+}
+function gloobalPinShuffleSet(on) {
+  try { localStorage.setItem(GLOOBAL_PIN_SHUFFLE_KEY, on ? "on" : "off"); } catch (e) { /* not remembered; this time only */ }
+}
+// The account's choice (securitySettings.pinShuffle) wins once known, so a
+// new phone follows it; this phone remembers it for the sign-in screen,
+// before the account is known.
+function gloobalPinShuffleFromAccount(user) {
+  const v = user && user.securitySettings && user.securitySettings.pinShuffle;
+  if (typeof v === "boolean") gloobalPinShuffleSet(v);
+}
+// Six digits that are easy to guess: all the same (111111), a run up or down
+// (123456, 987654, 890123), or one short piece repeated (121212, 123123).
+function gloobalPinTooEasy(pin) {
+  const p = String(pin || "");
+  if (!/^\d{6}$/.test(p)) return false;
+  if (/^(\d)\1+$/.test(p)) return true;
+  const step = (d) => [...p].every((c, i) => i === 0 || (Number(c) - Number(p[i - 1]) + 10) % 10 === d);
+  if (step(1) || step(9)) return true;
+  if (p.slice(0, 2).repeat(3) === p || p.slice(0, 3).repeat(2) === p) return true;
+  return false;
+}
+function gloobalPinDigits(shuffle) {
+  const d = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+  if (!shuffle) return d;
+  const r = new Uint32Array(d.length);
+  try { crypto.getRandomValues(r); } catch (e) { for (let i = 0; i < r.length; i++) r[i] = Math.floor(Math.random() * 4294967296); }
+  for (let i = d.length - 1; i > 0; i--) { const j = r[i] % (i + 1); const t = d[i]; d[i] = d[j]; d[j] = t; }
+  // Never hand back the plain order by chance.
+  return d.join("") === "1234567890" ? gloobalPinDigits(true) : d;
+}
+function gloobalPinBuzz() {
+  try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) { /* no buzz on this phone */ }
+}
+
+// Security → "Shuffle PIN keys". Used in GLOOBAL's Security card and
+// Helloo's Privacy sheet.
+function GloobalPinShuffleRow({ style, symbolId = "", onUser, onSave }) {
+  const [on, setOn] = useState102(() => gloobalPinShuffleOn());
+  const flip = () => {
+    const next = !on; gloobalPinShuffleSet(next); setOn(next);
+    // Saved on the account too, so another phone follows. Best effort: this
+    // phone already has it.
+    if (onSave) { Promise.resolve(onSave(next)).catch(() => {}); return; }
+    if (symbolId && typeof GloobalApi !== "undefined" && GloobalApi.updateSecuritySettings) GloobalApi.updateSecuritySettings(symbolId, { pinShuffle: next }).then((u) => { if (u && onUser) onUser(u); }).catch(() => {});
+  };
+  return <div data-testid="security-pin-shuffle" style={Object.assign({ padding: "15px 18px", borderTop: `1px solid ${T.line}`, display: "flex", alignItems: "center", gap: 12 }, style || {})}>
+    <span style={{ width: 36, height: 36, borderRadius: 11, flexShrink: 0, background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center" }}><PinShuffleIcon size={17} color={T.accent} /></span>
+    <span style={{ flex: 1, minWidth: 0 }}>
+      <span style={{ display: "block", fontSize: 13.5, fontWeight: 700, color: T.ink }}>Shuffle PIN keys</span>
+      <span data-testid="security-pin-shuffle-line" style={{ display: "block", fontSize: 11.5, color: T.inkFaint, marginTop: 1, lineHeight: 1.4 }}>{on ? "On. The numbers move every time, so no one can work out your PIN from where you tap." : "Off. Turn on so the numbers move every time: no one can work out your PIN from where you tap, or from a recording."}</span>
+    </span>
+    <button type="button" role="switch" aria-checked={on} aria-label="Shuffle PIN keys" data-testid="security-pin-shuffle-switch" onClick={flip} style={{ flexShrink: 0, width: 46, height: 28, borderRadius: 14, border: "none", padding: 3, cursor: "pointer", background: on ? T.accent : T.line, display: "flex", justifyContent: on ? "flex-end" : "flex-start", transition: "background 0.15s ease" }}><span style={{ width: 22, height: 22, borderRadius: "50%", background: "#fff", boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }} /></button>
+  </div>;
+}
+
 function GloobalPinPanel({ title = "Enter your PIN", note = "", length = 6, value = "", onChange, onSubmit, busy = false, error = "", revealed = false, onToggleReveal, onBack, backLabel = "Back", top = null, footer = null, compact = false, testid }) {
   // Send once on the sixth digit; a deletion makes the next six a new answer.
   const sent = useRef102("");
@@ -16607,9 +16677,14 @@ function GloobalPinPanel({ title = "Enter your PIN", note = "", length = 6, valu
   }, [value, length, onSubmit]);
   // A wrong PIN: shake the dots.
   const [shake, setShake] = useState102(0);
-  useEffect102(() => { if (error) setShake((n) => n + 1); }, [error]);
+  // The digits' order: new on each open, and again after a wrong PIN.
+  const [shuffled, setShuffled] = useState102(() => gloobalPinShuffleOn());
+  const flipShuffle = () => { const next = !shuffled; gloobalPinShuffleSet(next); setShuffled(next); setDigits(gloobalPinDigits(next)); };
+  const [digits, setDigits] = useState102(() => gloobalPinDigits(shuffled));
+  useEffect102(() => { if (error) { setShake((n) => n + 1); if (shuffled) setDigits(gloobalPinDigits(true)); } }, [error]);
   const press = (k) => {
     if (busy || !onChange) return;
+    if (shuffled) gloobalPinBuzz();
     if (k === "del") onChange(value.slice(0, -1));
     else if (value.length < length) onChange(value + k);
   };
@@ -16627,9 +16702,9 @@ function GloobalPinPanel({ title = "Enter your PIN", note = "", length = 6, valu
   const tone = bad ? T.negative : T.accent;
   // Keys shrink on a short screen so the whole pad always fits under the card.
   const keySize = `min(${compact ? 62 : 72}px, 8.7vh)`;
-  const key = (k) => <button key={k} type="button" onClick={() => press(k)} disabled={busy} aria-label={k === "del" ? "Delete" : `Digit ${k}`} data-testid={k === "del" ? "pin-delete" : undefined} className="v2-tap gpin-key" style={{ justifySelf: "center", width: keySize, height: keySize, borderRadius: "50%", border: "none", background: k === "del" ? "transparent" : T.surface, boxShadow: k === "del" ? "none" : "0 1px 2px rgba(15,23,42,0.06), 0 6px 16px -10px rgba(15,23,42,0.25)", color: T.ink, fontSize: compact ? 24 : 27, fontWeight: 700, fontFamily: T.fontDisplay, display: "flex", alignItems: "center", justifyContent: "center", cursor: busy ? "default" : "pointer", padding: 0, opacity: busy && k !== "del" ? 0.55 : 1 }}>{k === "del" ? <PinDelete size={25} color={T.inkSoft} /> : k}</button>;
+  const key = (k) => <button key={k} type="button" onClick={(e) => { press(k); if (shuffled && e.currentTarget.blur) e.currentTarget.blur(); }} disabled={busy} aria-label={k === "del" ? "Delete" : `Digit ${k}`} data-testid={k === "del" ? "pin-delete" : `pin-key-${k}`} className={shuffled && k !== "del" ? "gpin-key gpin-still" : "v2-tap gpin-key"} style={{ WebkitTapHighlightColor: "transparent", outline: "none", justifySelf: "center", width: keySize, height: keySize, borderRadius: "50%", border: "none", background: k === "del" ? "transparent" : T.surface, boxShadow: k === "del" ? "none" : "0 1px 2px rgba(15,23,42,0.06), 0 6px 16px -10px rgba(15,23,42,0.25)", color: T.ink, fontSize: compact ? 24 : 27, fontWeight: 700, fontFamily: T.fontDisplay, display: "flex", alignItems: "center", justifyContent: "center", cursor: busy ? "default" : "pointer", padding: 0, opacity: busy && k !== "del" ? 0.55 : 1 }}>{k === "del" ? <PinDelete size={25} color={T.inkSoft} /> : k}</button>;
   return <div data-testid={testid || "gloobal-pin"} style={{ width: "100%", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", fontFamily: T.fontBody, boxSizing: "border-box" }}>
-    <style>{"@keyframes gpinShake{0%,100%{transform:translateX(0)}20%{transform:translateX(-9px)}40%{transform:translateX(8px)}60%{transform:translateX(-6px)}80%{transform:translateX(4px)}}@keyframes gpinPop{0%{transform:scale(.4)}70%{transform:scale(1.2)}100%{transform:scale(1)}}@keyframes gpinSpin{to{transform:rotate(360deg)}}@keyframes gpinCaret{0%,49%{opacity:1}50%,100%{opacity:0}}.gpin-key:active{transform:scale(.94)}@media (max-height:680px){.gpin-lock{width:44px!important;height:44px!important;margin-top:-22px!important}.gpin-card{padding-bottom:12px!important}}"}</style>
+    <style>{"@keyframes gpinShake{0%,100%{transform:translateX(0)}20%{transform:translateX(-9px)}40%{transform:translateX(8px)}60%{transform:translateX(-6px)}80%{transform:translateX(4px)}}@keyframes gpinPop{0%{transform:scale(.4)}70%{transform:scale(1.2)}100%{transform:scale(1)}}@keyframes gpinSpin{to{transform:rotate(360deg)}}@keyframes gpinCaret{0%,49%{opacity:1}50%,100%{opacity:0}}.gpin-key:active{transform:scale(.94)}.gpin-key.gpin-still,.gpin-key.gpin-still:active,.gpin-key.gpin-still:focus{transform:none!important;transition:none!important;outline:none}@media (max-height:680px){.gpin-lock{width:44px!important;height:44px!important;margin-top:-22px!important}.gpin-card{padding-bottom:12px!important}}"}</style>
     {onBack ? <div style={{ width: "100%", display: "flex", alignItems: "center", minHeight: 44, flexShrink: 0 }}>
       <button type="button" onClick={onBack} aria-label={backLabel} className="v2-tap" style={{ width: 44, height: 44, borderRadius: "50%", border: "none", background: T.surfaceAlt, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 }}><PinBack size={22} color={T.ink} /></button>
     </div> : null}
@@ -16638,7 +16713,7 @@ function GloobalPinPanel({ title = "Enter your PIN", note = "", length = 6, valu
         what the PIN is for, then six slots that fill as you type. */}
     <div data-testid="pin-card" className="gpin-card" style={{ position: "relative", width: "100%", maxWidth: 340, flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "center", padding: compact ? "0 16px 14px" : "0 18px 18px", borderRadius: 28, background: T.surface, border: `1px solid ${bad ? `${T.negative}55` : T.line}`, boxShadow: T.shadowFloat, boxSizing: "border-box", transition: "border-color 0.2s ease" }}>
       <span className="gpin-lock" style={{ width: 56, height: 56, marginTop: -28, borderRadius: "50%", background: bad ? T.negative : (T.gradButton || T.accent), border: `4px solid ${T.surface}`, boxShadow: `0 10px 22px -10px ${tone}`, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 0.2s ease" }}><PinLock size={22} color="#fff" strokeWidth={2.4} /></span>
-      {onToggleReveal ? <button type="button" onClick={onToggleReveal} aria-label={revealed ? "Hide PIN" : "Show PIN"} className="v2-tap" style={{ position: "absolute", top: 6, right: 6, width: 44, height: 44, borderRadius: "50%", border: "none", background: "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 }}>{revealed ? <PinEyeOff size={20} color={T.inkSoft} /> : <PinEye size={20} color={T.inkSoft} />}</button> : null}
+      {onToggleReveal && !shuffled ? <button type="button" onClick={onToggleReveal} aria-label={revealed ? "Hide PIN" : "Show PIN"} className="v2-tap" style={{ position: "absolute", top: 6, right: 6, width: 44, height: 44, borderRadius: "50%", border: "none", background: "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 }}>{revealed ? <PinEyeOff size={20} color={T.inkSoft} /> : <PinEye size={20} color={T.inkSoft} />}</button> : null}
       <div style={{ marginTop: 12, fontSize: compact ? 19 : 21, fontWeight: 900, fontFamily: T.fontDisplay, color: T.ink, textAlign: "center", letterSpacing: -0.3, lineHeight: 1.2 }}>{title}</div>
       {note ? <div style={{ marginTop: 5, fontSize: 13.5, fontWeight: 600, color: T.inkSoft, textAlign: "center", lineHeight: 1.45, maxWidth: 290 }}>{note}</div> : null}
       {top ? <div style={{ marginTop: 12, width: "100%", display: "flex", justifyContent: "center" }}>{top}</div> : null}
@@ -16647,7 +16722,7 @@ function GloobalPinPanel({ title = "Enter your PIN", note = "", length = 6, valu
         {Array.from({ length }).map((_, i) => {
           const ch = value[i]; const next = i === value.length && !busy;
           return <span key={i} style={{ flex: 1, minWidth: 0, height: 50, borderRadius: 15, boxSizing: "border-box", background: ch ? `${tone}14` : T.surfaceAlt, border: `2px solid ${next || (bad && !ch) ? tone : ch ? `${tone}40` : "transparent"}`, display: "flex", alignItems: "center", justifyContent: "center", transition: "border-color 0.15s ease, background 0.15s ease" }}>
-            {ch ? (revealed
+            {ch ? (revealed && !shuffled
               ? <span style={{ fontSize: 22, fontWeight: 800, color: tone, fontFamily: T.fontDisplay, animation: "gpinPop 0.18s ease" }}>{ch}</span>
               : <span style={{ width: 13, height: 13, borderRadius: "50%", background: tone, animation: "gpinPop 0.18s ease" }} />)
               : next ? <span style={{ width: 2, height: 20, borderRadius: 2, background: tone, animation: "gpinCaret 1s step-end infinite" }} /> : null}
@@ -16660,10 +16735,27 @@ function GloobalPinPanel({ title = "Enter your PIN", note = "", length = 6, valu
       {footer}
     </div>
     <div style={{ flex: compact ? "0 0 14px" : 1.2, minHeight: 14 }} />
-    <div data-testid="pin-keys" style={{ width: "100%", maxWidth: compact ? 280 : 310, display: "grid", gridTemplateColumns: "repeat(3, 1fr)", rowGap: `min(${compact ? 10 : 14}px, 1.7vh)`, flexShrink: 0 }}>
-      {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(key)}<span />{key("0")}{key("del")}
+    <div data-testid="pin-keys" data-shuffled={shuffled ? "yes" : "no"} style={{ width: "100%", maxWidth: compact ? 280 : 310, display: "grid", gridTemplateColumns: "repeat(3, 1fr)", rowGap: `min(${compact ? 10 : 14}px, 1.7vh)`, flexShrink: 0 }}>
+      {digits.slice(0, 9).map(key)}<button type="button" onClick={flipShuffle} role="switch" aria-checked={shuffled} aria-label={shuffled ? "Shuffle keys: on. Tap to keep them in order" : "Shuffle keys: off. Tap so the numbers move every time"} data-testid="pin-shuffle" className="v2-tap" style={{ justifySelf: "center", alignSelf: "center", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, width: keySize, height: keySize, borderRadius: "50%", border: "none", padding: 0, cursor: "pointer", background: shuffled ? T.accentSoft : "transparent", color: shuffled ? T.accent : T.inkSoft, fontFamily: T.fontBody }}><PinShuffleIcon size={20} color={shuffled ? T.accent : T.inkSoft} /><span style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: 0.2 }}>{shuffled ? "Shuffled" : "Shuffle"}</span></button>{key(digits[9])}{key("del")}
     </div>
   </div>;
+}
+
+// A PIN box inside a form (approving a boost, an ad, rent, autopay…). The
+// phone's own keyboard can't be shuffled, so the box opens GLOOBAL's PIN
+// screen instead, and closes itself once all six digits are in.
+function GloobalPinField({ value = "", onChange, title = "Enter your PIN", note = "", length = 6, testid = "gloobal-pin-field", disabled = false }) {
+  const [open, setOpen] = useState102(false);
+  const v = String(value || "");
+  return <>
+    <button type="button" data-testid={testid} disabled={disabled} onClick={() => setOpen(true)} className="v2-tap" aria-label={v.length ? `PIN: ${v.length} of ${length} digits. Tap to change` : "Tap to enter your PIN"} style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "0 14px", height: 50, borderRadius: 14, border: `1.5px solid ${v.length === length ? T.accent : T.line}`, background: T.surface, cursor: disabled ? "default" : "pointer", fontFamily: T.fontBody, boxSizing: "border-box" }}>
+      <PinLock size={17} color={v.length === length ? T.accent : T.inkSoft} />
+      {v.length ? <span style={{ display: "flex", gap: 8 }}>{Array.from({ length }).map((_, i) => <span key={i} style={{ width: 10, height: 10, borderRadius: "50%", background: i < v.length ? T.ink : T.line }} />)}</span> : <span style={{ fontSize: 14, fontWeight: 700, color: T.inkSoft }}>Tap to enter your PIN</span>}
+    </button>
+    {open ? <div role="dialog" aria-modal="true" aria-label={title} data-testid={`${testid}-sheet`} style={{ position: "fixed", inset: 0, zIndex: 640, background: T.bg, display: "flex", flexDirection: "column", padding: "calc(14px + env(safe-area-inset-top, 0px)) 18px calc(22px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box", overflowY: "auto" }}>
+      <GloobalPinPanel title={title} note={note} length={length} value={v} onChange={onChange} onSubmit={() => setTimeout(() => setOpen(false), 160)} onBack={() => setOpen(false)} />
+    </div> : null}
+  </>;
 }
 
 
@@ -33179,15 +33271,19 @@ function BankError({ children }) {
 }
 
 // Plain digits, no letters under them — the same pad the mobile number uses.
-function BankKeypad({ onDigit, onDelete }) {
-  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del"];
-  return <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, flexShrink: 0 }}>{keys.map((k, i) => k === "" ? <span key={i} /> : <button
+// With `pin`, the digits are shuffled and a pressed key doesn't light up,
+// like GLOOBAL's PIN screen (see gloobalPinShuffleOn in pinPanel.jsx).
+function BankKeypad({ onDigit, onDelete, pin = false }) {
+  const [order] = useStateBank(() => gloobalPinDigits(pin && gloobalPinShuffleOn()));
+  const still = pin && gloobalPinShuffleOn();
+  const keys = [...order.slice(0, 9), "", order[9], "del"];
+  return <div data-testid={pin ? "bank-pin-keys" : undefined} data-shuffled={still ? "yes" : "no"} style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, flexShrink: 0 }}>{keys.map((k, i) => k === "" ? <span key={i} /> : <button
     key={i}
     type="button"
     aria-label={k === "del" ? "Delete" : k}
-    onClick={() => (k === "del" ? onDelete() : onDigit(k))}
-    className="v2-tap"
-    style={{ height: 52, borderRadius: 14, border: "none", cursor: "pointer", fontFamily: T.fontDisplay, fontSize: 22, fontWeight: 700, color: T.ink, display: "flex", alignItems: "center", justifyContent: "center", background: k === "del" ? "transparent" : T.surface, boxShadow: k === "del" ? "none" : T.shadowCard }}
+    onClick={(e) => { if (still) gloobalPinBuzz(); if (k === "del") onDelete(); else onDigit(k); if (still && e.currentTarget.blur) e.currentTarget.blur(); }}
+    className={still && k !== "del" ? undefined : "v2-tap"}
+    style={{ height: 52, borderRadius: 14, border: "none", cursor: "pointer", fontFamily: T.fontDisplay, fontSize: 22, fontWeight: 700, color: T.ink, display: "flex", alignItems: "center", justifyContent: "center", background: k === "del" ? "transparent" : T.surface, boxShadow: k === "del" ? "none" : T.shadowCard, WebkitTapHighlightColor: "transparent", outline: "none" }}
   >{k === "del" ? <DeleteBk size={22} color={T.inkSoft} /> : k}</button>)}</div>;
 }
 // A physical keyboard types into the same pads on a laptop.
@@ -33578,7 +33674,7 @@ function BankOpenFlow({ symbolId, myName = "", mobileNumber = "", dialCountry, i
       <div style={{ display: "flex", gap: 14, marginTop: 22 }} aria-label={`${pin.length} digits entered`}>{Array.from({ length: 6 }, (_, i) => <span key={i} style={{ width: 15, height: 15, borderRadius: "50%", background: i < pin.length ? T.accent : "transparent", boxShadow: i < pin.length ? "none" : `inset 0 0 0 2px ${T.line}` }} />)}</div>
       <div style={{ marginTop: 16, width: "100%" }}><BankError>{error}</BankError></div>
     </div>;
-    foot = <><BankKeypad onDigit={typePin} onDelete={deletePin} /><div style={{ height: 12 }} /><BankCta testId="bank-open" disabled={pin.length < 4} onClick={() => openAccount(pin)}>Open my account</BankCta></>;
+    foot = <><BankKeypad pin onDigit={typePin} onDelete={deletePin} /><div style={{ height: 12 }} /><BankCta testId="bank-open" disabled={pin.length < 4} onClick={() => openAccount(pin)}>Open my account</BankCta></>;
   }
 
   if (screen === "opening") {
@@ -42462,7 +42558,12 @@ function GloobalJoinFlow({ initialCountry = null, initialDigits = "", mark, back
     if (!docType || name.trim().length < 2 || photo === G_LOGO_DATA_URI) return;
     to("pin");
   };
-  const createIt = () => run(async () => {
+  const createIt = () => {
+    // (16 Dec) Turn away the PINs anyone would try first.
+    if (pin.length === 6 && gloobalPinTooEasy(pin)) { setPin(""); setError("Too easy to guess (like 123456 or 111111). Pick 6 digits without a run or repeat."); return; }
+    return createItNow();
+  };
+  const createItNow = () => run(async () => {
     if (pin.length !== 6) return;
     try {
       const made = await gloobalCreateAccount({ fullName: name, mobileNumber, symbolId, countryIso: country && country.iso, referredBy: referral, pin, photo, live });
@@ -42485,7 +42586,7 @@ function GloobalJoinFlow({ initialCountry = null, initialDigits = "", mark, back
   } else if (step === "profile") {
     screen = <ProfileSetupScreen onBack={back} onSubmit={finishProfile} photo={photo} onChangePhoto={setPhoto} onLiveResult={setLive} docType={docType} onSelectDocType={setDocType} name={name} onChangeName={setName} />;
   } else if (step === "pin") {
-    screen = <PinScreen value={pin} length={6} onChange={(v) => { setError(""); setPin(v); }} onSubmit={createIt} onBack={back} revealed={pinShown} onToggleReveal={() => setPinShown((s) => !s)} busy={busy} />;
+    screen = <PinScreen value={pin} length={6} onChange={(v) => { if (v) setError(""); setPin(v); }} onSubmit={createIt} onBack={back} revealed={pinShown} onToggleReveal={() => setPinShown((s) => !s)} busy={busy} error={error} />;
   }
   return <div data-testid="gloobal-join" data-step={step} style={{ position: "absolute", inset: 0, zIndex: 40, background: background || T.bg }}>
     {screen}
@@ -47468,7 +47569,7 @@ function NameMarketScreen({ start, ccyCode = "INR", lens, shopSymbol, shops, onC
       <div role="radiogroup" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{[{ symbolId: "new", label: "A new shop" }, ...own.map((s) => ({ symbolId: s.symbolId, label: s.name || s.handle || "Unnamed shop", sub: s.handle ? "its name is replaced" : "" }))].map((o) => <button key={o.symbolId} type="button" role="radio" aria-checked={target === o.symbolId} onClick={() => setTarget(o.symbolId)} className="v2-tap" style={{ border: "none", borderRadius: 12, padding: "8px 11px", fontFamily: "inherit", fontSize: 12.5, fontWeight: 800, cursor: "pointer", background: T.surface, color: T.ink, boxShadow: target === o.symbolId ? `inset 0 0 0 2px ${T.accent}` : `inset 0 0 0 1.5px ${T.line}` }}>{o.label}{o.sub ? <span style={{ display: "block", fontSize: 10, color: T.inkFaint }}>{o.sub}</span> : null}</button>)}</div>
       <div style={{ textAlign: "center", fontSize: 13, fontWeight: 700, color: T.inkSoft }}>{`Enter your PIN to pay ${fig(thread.price)}`}</div>
       <div aria-label={`${pinValue.length} digits entered`} style={{ display: "flex", gap: 12, justifyContent: "center" }}>{Array.from({ length: 6 }, (_, i) => <i key={i} style={{ width: 13, height: 13, borderRadius: "50%", background: i < pinValue.length ? T.ink : T.line }} />)}</div>
-      <BankKeypad onDigit={(d) => setPinValue((p) => (p.length < 6 ? p + d : p))} onDelete={() => setPinValue((p) => p.slice(0, -1))} />
+      <BankKeypad pin onDigit={(d) => setPinValue((p) => (p.length < 6 ? p + d : p))} onDelete={() => setPinValue((p) => p.slice(0, -1))} />
     </>;
     footer = btn(busy ? "Paying…" : `Pay ${fig(thread.price)}`, pay, { testId: "name-pay-confirm", disabled: pinValue.length < 4 });
   } else if (view === "done" && thread) {
@@ -54621,7 +54722,7 @@ function RentPlacePage({ id, onBack, onPay, onToast, onChanged }) {
       {live ? cell(<button type="button" onClick={() => onPay(p)} style={{ border: "none", background: "none", padding: 0, textAlign: "left", cursor: "pointer", fontFamily: "inherit", width: "100%" }}><b style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>Pay now</b><span style={{ fontSize: 11.5, color: T.inkSoft, fontWeight: 600 }}>This month, today</span></button>) : cell(<button type="button" data-testid="rent-remind" onClick={remind} style={{ border: "none", background: "none", padding: 0, textAlign: "left", cursor: "pointer", fontFamily: "inherit", width: "100%" }}><b style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>Remind them</b><span style={{ fontSize: 11.5, color: T.inkSoft, fontWeight: 600 }}>Once a month</span></button>)}
       {live ? cell(<><div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><b style={{ fontSize: 14, fontWeight: 800, color: T.ink }}>Pays by itself</b><button type="button" role="switch" aria-checked={p.mode === "auto"} data-testid="rent-auto-switch" disabled={busy} onClick={() => setAuto(p.mode !== "auto")} style={{ width: 46, height: 26, borderRadius: 999, border: "none", position: "relative", cursor: "pointer", background: p.mode === "auto" ? T.accent : T.surfaceSunk, flexShrink: 0 }}><span style={{ position: "absolute", top: 3, left: p.mode === "auto" ? 23 : 3, width: 20, height: 20, borderRadius: "50%", background: "#fff", transition: "left 0.18s ease" }} /></button></div><span style={{ fontSize: 11.5, color: T.inkSoft, fontWeight: 600 }}>On the {rentOrdinal(p.dueDay)} · reminder {p.remindDaysBefore} days before</span></>, "rent-auto") : null}
     </div>
-    {pinFor ? <div style={{ background: T.surface, borderRadius: 16, padding: 12, boxShadow: `0 0 0 2px ${T.accent}` }}><div style={{ fontSize: 12.5, fontWeight: 700, color: T.ink, marginBottom: 8 }}>Your PIN, to let it pay by itself</div><div style={{ display: "flex", gap: 8 }}><input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} autoFocus placeholder="••••••" style={{ flex: 1, minWidth: 0, border: "none", borderRadius: 12, padding: "10px 12px", fontSize: 18, letterSpacing: 6, fontWeight: 800, background: T.surfaceAlt, color: T.ink, outline: "none", fontFamily: "inherit" }} /><button type="button" disabled={busy || !/^\d{4,6}$/.test(pin)} onClick={() => setAuto(true)} style={{ border: "none", borderRadius: 12, padding: "0 16px", background: T.accent, color: "#fff", fontWeight: 800, fontFamily: "inherit", cursor: "pointer", opacity: /^\d{4,6}$/.test(pin) ? 1 : 0.5 }}>Turn on</button></div></div> : null}
+    {pinFor ? <div style={{ background: T.surface, borderRadius: 16, padding: 12, boxShadow: `0 0 0 2px ${T.accent}` }}><div style={{ fontSize: 12.5, fontWeight: 700, color: T.ink, marginBottom: 8 }}>Your PIN, to let it pay by itself</div><div style={{ display: "flex", gap: 8 }}><span style={{ flex: 1, minWidth: 0 }}><GloobalPinField testid="rent-pin" value={pin} onChange={setPin} title="Approve with your PIN" /></span><button type="button" disabled={busy || !/^\d{4,6}$/.test(pin)} onClick={() => setAuto(true)} style={{ border: "none", borderRadius: 12, padding: "0 16px", background: T.accent, color: "#fff", fontWeight: 800, fontFamily: "inherit", cursor: "pointer", opacity: /^\d{4,6}$/.test(pin) ? 1 : 0.5 }}>Turn on</button></div></div> : null}
     <div style={{ display: "flex", alignItems: "center", gap: 12, background: T.surface, borderRadius: 16, padding: "12px 14px", boxShadow: T.shadowCard }}><ProfileAvatar name={p.counterparty.name} size={38} /><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>{p.counterparty.name}</b><span style={{ fontSize: 11.5, color: T.inkSoft, fontWeight: 600 }}>{live ? "Who you pay" : "Who pays you"} · {rentMaskId(p.counterparty.symbolId)}</span></span></div>
     <div style={{ background: T.surface, borderRadius: 18, padding: "2px 14px", boxShadow: T.shadowCard }}>{data.history.length ? data.history.slice(0, 12).map((h, i) => <div key={h.referenceId || i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: i === 0 ? "none" : `1px solid ${T.line}` }}><span style={{ width: 28, height: 28, borderRadius: "50%", background: hexToRgba(T.positive, 0.12), color: T.positive, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><RentCheck size={14} strokeWidth={3} /></span><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 13, fontWeight: 800, color: T.ink }}>{new Date(h.at).toLocaleString("en", { month: "long" })}</b><span style={{ fontSize: 11.5, color: T.inkSoft, fontWeight: 600 }}>{new Date(h.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} · {h.part ? "part payment" : h.auto ? "by itself" : live ? "paid by you" : "received"}{h.receiptCode ? ` · ${h.receiptCode}` : ""}</span></span><b style={{ fontSize: 13, color: T.ink }}>{rentFigure(h.amount, h.currency || p.currency)}</b></div>) : <div style={{ padding: "16px 0", textAlign: "center", fontSize: 12.5, color: T.inkFaint }}>{live ? "Nothing paid here yet." : "Nothing received here yet."}</div>}</div>
     {p.link ? <RentLinkPanel linkId={p.link.id} onToast={onToast} onChanged={() => { load(); onChanged && onChanged(); }} /> : null}
@@ -54918,7 +55019,7 @@ function AutopayAdd({ myId, kindStart = "", onCancel, onSaved, onOpenRent, onToa
       <span>On</span><b style={{ color: T.ink, textAlign: "right" }}>the {rentOrdinal(day)}</b>
       <span>From</span><b style={{ color: T.ink, textAlign: "right" }}>Your GLOOBAL balance</b>
     </div>
-    <input data-testid="autopay-pin" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="••••••" aria-label="Your PIN" style={{ width: "100%", boxSizing: "border-box", border: "none", borderRadius: 16, padding: "13px 14px", fontSize: 22, letterSpacing: 8, fontWeight: 800, textAlign: "center", background: T.surface, boxShadow: T.shadowCard, color: T.ink, outline: "none", fontFamily: "inherit" }} />
+    <GloobalPinField testid="autopay-pin" value={pin} onChange={setPin} title="Approve autopay" note="Enter your PIN" />
     <div style={{ display: "flex", gap: 9, alignItems: "flex-start", background: T.surfaceAlt, borderRadius: 14, padding: "10px 12px", fontSize: 11.5, color: T.inkSoft, fontWeight: 600, lineHeight: 1.45 }}><AutopaySafeIcon size={15} color={T.accent} style={{ flexShrink: 0, marginTop: 1 }} /><span>If your balance is short on the day, nothing is sent and you get a note with a tap to pay. You can switch it to ask you first, or remove it, at any time.</span></div>
   </>, cta("Turn on autopay", save, !/^\d{4,6}$/.test(pin), "autopay-save"));
 }
@@ -62732,6 +62833,10 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       setChangePinError("Your new PIN must be 4 to 6 digits.");
       return;
     }
+    if (gloobalPinTooEasy(changePinNext)) {
+      setChangePinError("Too easy to guess (like 123456 or 111111). Pick 6 digits without a run or repeat.");
+      return;
+    }
     if (changePinNext !== changePinConfirm) {
       setChangePinError("The two new PINs don't match.");
       return;
@@ -65838,7 +65943,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       onClick={() => choosePaymentCheck(key)}
       style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, textAlign: "left", padding: "10px 12px", marginTop: 6, borderRadius: 14, border: `1.5px solid ${on ? T.accent : T.line}`, background: on ? T.accentSoft : T.surface, cursor: "pointer", fontFamily: "inherit" }}
     ><span style={{ width: 18, height: 18, borderRadius: "50%", border: `2px solid ${on ? T.accent : T.inkFaint}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{on && <span style={{ width: 8, height: 8, borderRadius: "50%", background: T.accent }} />}</span><span><span style={{ display: "block", fontSize: 13, fontWeight: 800, color: T.ink }}>{title}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 1 }}>{sub}</span></span></button>;
-  })}<div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 10, lineHeight: 1.45 }}>₹1 lakh or more always needs your PIN and a face check. Money to an outside bank always needs your PIN.</div></div><GloobalPasskeyRow symbolId={currentSymbolId || myGloobalId} onRemoved={(r) => { if (paymentCheckNow === "device" && onUpdateSecuritySettings) onUpdateSecuritySettings({ paymentCheck: "pin" }); showToast2("Fingerprint / Face ID removed"); }} /><GloobalSignOutOthersRow symbolId={currentSymbolId || myGloobalId} /><button
+  })}<div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 10, lineHeight: 1.45 }}>₹1 lakh or more always needs your PIN and a face check. Money to an outside bank always needs your PIN.</div></div><GloobalPasskeyRow symbolId={currentSymbolId || myGloobalId} onRemoved={(r) => { if (paymentCheckNow === "device" && onUpdateSecuritySettings) onUpdateSecuritySettings({ paymentCheck: "pin" }); showToast2("Fingerprint / Face ID removed"); }} /><GloobalPinShuffleRow onSave={onUpdateSecuritySettings ? (v) => onUpdateSecuritySettings({ pinShuffle: v }) : undefined} symbolId={currentSymbolId || myGloobalId} /><GloobalSignOutOthersRow symbolId={currentSymbolId || myGloobalId} /><button
     onClick={() => setShowChangePin(true)}
     className="v2-row"
     style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "15px 18px", border: "none", borderTop: `1px solid ${T.line}`, background: "none", cursor: "pointer", textAlign: "left" }}
@@ -66489,19 +66594,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     ["Current PIN", changePinCurrent, setChangePinCurrent, "current-pin"],
     ["New PIN", changePinNext, setChangePinNext, "new-pin"],
     ["Confirm new PIN", changePinConfirm, setChangePinConfirm, "confirm-pin"]
-  ].map(([label, value, setValue, id], i) => <div key={id} style={{ padding: "14px 16px", borderTop: i === 0 ? "none" : `1px solid ${T.line}` }}><label htmlFor={id} style={{ display: "block", fontSize: 11, fontWeight: 800, color: T.inkFaint, textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 6 }}>{label}</label><input
-    id={id}
-    type="password"
-    inputMode="numeric"
-    autoComplete={id === "current-pin" ? "current-password" : "new-password"}
-    value={value}
-    maxLength={6}
-    onChange={(e) => {
-      setChangePinError(null);
-      setValue(e.target.value.replace(/\D/g, "").slice(0, 6));
-    }}
-    style={{ width: "100%", border: "none", outline: "none", background: "none", fontSize: 18, letterSpacing: 6, color: T.ink, fontFamily: "inherit" }}
-  /></div>)}</div>{changePinError && <div role="alert" style={{ fontSize: 12.5, color: T.negative || "#DC2626", padding: "0 4px", lineHeight: 1.5 }}>{changePinError}</div>}<div style={{ fontSize: 11.5, color: T.inkFaint, lineHeight: 1.5, padding: "0 4px" }}>
+  ].map(([label, value, setValue, id], i) => <div key={id} style={{ padding: "14px 16px", borderTop: i === 0 ? "none" : `1px solid ${T.line}` }}><label htmlFor={id} style={{ display: "block", fontSize: 11, fontWeight: 800, color: T.inkFaint, textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 6 }}>{label}</label><GloobalPinField testid={id} value={value} onChange={(v) => { setChangePinError(null); setValue(v); }} title={label} note={id === "new-pin" ? "6 digits. Not a run like 123456 or a repeat like 111111." : ""} /></div>)}</div>{changePinError && <div role="alert" style={{ fontSize: 12.5, color: T.negative || "#DC2626", padding: "0 4px", lineHeight: 1.5 }}>{changePinError}</div>}<div style={{ fontSize: 11.5, color: T.inkFaint, lineHeight: 1.5, padding: "0 4px" }}>
               Changing your PIN signs you out everywhere else. You'll stay signed in on this device.
             </div><button
     onClick={submitChangePin}
@@ -77948,6 +78041,8 @@ function GloobalId() {
   // What the backend returned for this account. The whole app keys off
   // registeredUser.symbolId once past registration.
   const [registeredUser, setRegisteredUser] = useState19(null);
+  // The account's "Shuffle PIN keys" choice follows the person to every phone.
+  useEffect15(() => { gloobalPinShuffleFromAccount(registeredUser); }, [registeredUser && registeredUser.securitySettings && registeredUser.securitySettings.pinShuffle]);
   // Reconcile this account's photo with the server once per signed-in
   // session: on reaching the dashboard (after a PIN login, a passkey login or
   // a finished registration — the only ways there, and all of them leave a
@@ -86359,7 +86454,7 @@ function SocialBoost({ post, onClose, onToast }) {
       {lbl("For")}<div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{(terms.days || [1, 3, 7, 14]).map((d) => chip(days === d, `${d} ${d === 1 ? "day" : "days"}`, () => setDays(d), `social-boost-days-${d}`))}</div>
       <div data-testid="social-boost-summary" style={Object.assign({ padding: 14 }, card)}><div style={{ fontSize: 15, fontWeight: 800, color: okSpend ? T.ink : T.negative }}>{okSpend ? `Up to ${socialCount(reach)} people · ${days} ${days === 1 ? "day" : "days"}` : spend < terms.min ? `The smallest boost is ${money(terms.min)}` : "Spend more, or pick fewer days"}</div><div style={{ fontSize: 12.5, color: T.inkSoft, fontWeight: 600, marginTop: 2 }}>{label} · {money(terms.price)} each · stops at {money(spend)}</div></div>
       <div style={{ display: "flex", gap: 9, padding: "12px 14px", borderRadius: 14, background: HT.freeSoft, color: HT.free, fontSize: 12.5, fontWeight: 700, lineHeight: 1.45 }}><HlShield size={16} color={HT.free} style={{ flexShrink: 0, marginTop: 1 }} /><span>The money stays in your balance. Each person who watches it is paid straight from it. GLOOBAL keeps nothing. Pause or end any time.</span></div>
-      <input type="password" inputMode="numeric" autoComplete="off" maxLength={8} value={pin} onChange={(e) => { setPin(e.target.value.replace(/\D/g, "")); setErr(""); }} placeholder="Your GLOOBAL PIN" aria-label="Your GLOOBAL PIN" data-testid="social-boost-pin" style={{ height: 50, borderRadius: 14, border: "none", boxShadow: `inset 0 0 0 1.5px ${T.line}`, background: HT.cardBg || T.surface, fontSize: 18, letterSpacing: 6, fontWeight: 800, textAlign: "center", color: T.ink, outline: "none", fontFamily: T.fontBody }} />
+      <GloobalPinField testid="social-boost-pin" value={pin} onChange={(v) => { setPin(v); setErr(""); }} title="Approve your boost" note="Enter your GLOOBAL PIN" />
       {err ? <div role="alert" style={{ fontSize: 13, fontWeight: 700, color: T.negative }}>{err}</div> : null}
     </div><div style={{ padding: "10px 16px calc(16px + env(safe-area-inset-bottom, 0px))" }}><span data-testid="social-boost-go" style={{ display: "flex" }}><HellooPrimary disabled={!okSpend || pin.length < 4 || busy} onClick={make}>{busy ? "Starting…" : "Approve with PIN"}</HellooPrimary></span></div></>;
   }
@@ -88100,7 +88195,7 @@ function AdsNew({ limits, money, onClose, onMade }) {
         {step(3, "The most you pay for one full view", <><AdsCrowd crowd={crowd} km={km} money={money} max={maxPerView} limits={limits} onPick={setMaxPerView} /><div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}><span style={{ fontSize: 12, color: T.inkSoft, lineHeight: 1.4 }}>Each person gets their own price, never more</span><span data-testid="ads-max" style={{ fontSize: 18, fontWeight: 800, color: T.accent, whiteSpace: "nowrap" }}>{money(maxPerView)}</span></div><AdsPrice value={maxPerView} min={limits.priceMin} max={limits.priceMax} onChange={setMaxPerView} testId="ads-max-slider" /></>)}
         {step(4, "Budget", <><input value={budget} onChange={(e) => setBudget(e.target.value.replace(/[^\d.]/g, "").slice(0, 9))} inputMode="decimal" data-testid="ads-budget" style={field} /><div style={{ fontSize: 12, color: okBudget ? T.inkSoft : T.negative, marginTop: 6, lineHeight: 1.45 }}>{okBudget ? `At least ${Math.floor(amount / maxPerView).toLocaleString("en-US")} full views, more if people skip. It stays in your balance until each one is watched; what isn't used is never taken.` : `From ${limits.budgetMin} to ${limits.budgetMax.toLocaleString("en-US")}.`}</div></>)}
         {step(5, "Over how many days", <><div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}><AdsChip on={!days} onClick={() => setDays(0)} testId="ads-days-0">Until it's used</AdsChip>{[1, 3, 7, 10, 15, 30].map((d) => <AdsChip key={d} on={days === d} onClick={() => setDays(d)} testId={`ads-days-${d}`}>{d} {d === 1 ? "day" : "days"}</AdsChip>)}</div><div data-testid="ads-days-line" style={{ fontSize: 12, color: okDays ? T.inkSoft : T.negative, marginTop: 8, lineHeight: 1.45 }}>{!days ? "It runs until the budget is used, however fast that is." : !okDays ? "That is less than one view a day. Pick fewer days or a bigger budget." : okBudget ? `About ${money(Math.round((amount / days) * 100) / 100)} a day for ${days} ${days === 1 ? "day" : "days"}, never more in one day. It ends on ${new Date(Date.now() + days * 864e5).toLocaleDateString(undefined, { day: "numeric", month: "short" })}; what isn't used is never taken.` : "Set the budget first."}</div></>)}
-        {step(6, "Approve with your GLOOBAL PIN", <><input type="password" inputMode="numeric" autoComplete="off" maxLength={8} value={pin} onChange={(e) => { setPin(e.target.value.replace(/\D/g, "")); setErr(""); }} placeholder="Your GLOOBAL PIN" data-testid="ads-pin" style={Object.assign({}, field, { fontSize: 18, letterSpacing: 6, fontWeight: 800, textAlign: "center" })} /><div style={{ fontSize: 12, color: T.inkSoft, marginTop: 6, lineHeight: 1.45 }}>Once, for this ad: it may pay each viewer up to {money(maxPerView)}, and {okBudget ? money(amount) : "the budget"} in all. Pause or end it any time.</div></>)}
+        {step(6, "Approve with your GLOOBAL PIN", <><GloobalPinField testid="ads-pin" value={pin} onChange={(v) => { setPin(v); setErr(""); }} title="Approve with your GLOOBAL PIN" /><div style={{ fontSize: 12, color: T.inkSoft, marginTop: 6, lineHeight: 1.45 }}>Once, for this ad: it may pay each viewer up to {money(maxPerView)}, and {okBudget ? money(amount) : "the budget"} in all. Pause or end it any time.</div></>)}
       </HellooCard>
       {err ? <div role="alert" style={{ fontSize: 13, color: T.negative, fontWeight: 700 }}>{err}</div> : null}
     </div>
@@ -90421,6 +90516,8 @@ function HellooRoot() {
   // the phone's fingerprint / Face ID, or the face check); Helloo follows
   // the same choice. The PIN is always behind it.
   const security = (user && user.securitySettings) || null;
+  // The account's "Shuffle PIN keys" choice, the same as in GLOOBAL.
+  useEffectH9(() => { gloobalPinShuffleFromAccount(user); }, [security && security.pinShuffle]);
   useEffectH9(() => {
     if (!user) return;
     if (typeof gloobalSetBiometricSymbolId === "function") gloobalSetBiometricSymbolId(user.symbolId);
@@ -91925,7 +92022,7 @@ function HellooRoot() {
       setNameEdit((now) => (now ? Object.assign({}, now, { busy: false, error: (err && err.message) || "Could not save that right now." }) : now));
     }
   };
-  const releaseSheet = release && <HellooSheet label={release.mode === "give" ? "Release once for them" : "Open the released chat"} onClose={() => { setSheet(null); setRelease(null); }}><div data-testid="helloo-release-sheet"><div style={{ fontSize: 16, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>{release.mode === "give" ? "Release once for them" : "A private chat, released for you"}</div><div style={{ fontSize: 12.5, color: T.inkSoft, marginTop: 6, lineHeight: 1.5 }}>{release.mode === "give" ? "For when they forgot what they saved this chat as. They see it once, within 10 minutes, after their own PIN — then they name it again and it is private again. Your name for it stays yours. Once a day at most." : "Enter your GLOOBAL PIN to open it, then give it a name. It becomes private again the moment you save."}</div><input data-testid="helloo-release-pin" type="password" inputMode="numeric" autoComplete="off" maxLength={8} value={release.pin} onChange={(e) => setRelease(Object.assign({}, release, { pin: e.target.value.replace(/\D/g, ""), error: "" }))} placeholder="Your GLOOBAL PIN" style={{ width: "100%", boxSizing: "border-box", marginTop: 14, height: 48, borderRadius: 14, border: `1px solid ${T.line}`, background: T.surface, color: T.ink, fontSize: 18, letterSpacing: 6, fontWeight: 800, fontFamily: T.fontBody, padding: "0 14px", outline: "none", textAlign: "center" }} />{release.error ? <div data-testid="helloo-release-error" style={{ marginTop: 10, fontSize: 12.5, fontWeight: 700, color: "#DC2626" }}>{release.error}</div> : null}<div style={{ marginTop: 14 }}><HellooPrimary onClick={runRelease} disabled={release.busy || release.pin.length < 4}>{release.busy ? "Checking…" : release.mode === "give" ? "Release once" : "Open"}</HellooPrimary></div></div></HellooSheet>;
+  const releaseSheet = release && <HellooSheet label={release.mode === "give" ? "Release once for them" : "Open the released chat"} onClose={() => { setSheet(null); setRelease(null); }}><div data-testid="helloo-release-sheet"><div style={{ fontSize: 16, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>{release.mode === "give" ? "Release once for them" : "A private chat, released for you"}</div><div style={{ fontSize: 12.5, color: T.inkSoft, marginTop: 6, lineHeight: 1.5 }}>{release.mode === "give" ? "For when they forgot what they saved this chat as. They see it once, within 10 minutes, after their own PIN — then they name it again and it is private again. Your name for it stays yours. Once a day at most." : "Enter your GLOOBAL PIN to open it, then give it a name. It becomes private again the moment you save."}</div><div style={{ marginTop: 14 }}><GloobalPinField testid="helloo-release-pin" value={release.pin} onChange={(v) => setRelease(Object.assign({}, release, { pin: v, error: "" }))} title="Your GLOOBAL PIN" /></div>{release.error ? <div data-testid="helloo-release-error" style={{ marginTop: 10, fontSize: 12.5, fontWeight: 700, color: "#DC2626" }}>{release.error}</div> : null}<div style={{ marginTop: 14 }}><HellooPrimary onClick={runRelease} disabled={release.busy || release.pin.length < 4}>{release.busy ? "Checking…" : release.mode === "give" ? "Release once" : "Open"}</HellooPrimary></div></div></HellooSheet>;
   const nameNeedsAgain = Boolean(nameEdit && nameEdit.isPrivate && (!nameEdit.wasPrivate || hellooNameKey(String(nameEdit.name || "").trim()) !== hellooNameKey(nameEdit.oldName)));
   const nameSheet = nameEdit && <HellooSheet label="Name this chat" onClose={() => { const forced = nameEdit && nameEdit.forced; setSheet(null); setNameEdit(null); if (forced) { setOpenId(null); setToast("Not saved · the chat is hidden again"); } }}><div style={{ fontSize: 16, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>Name this chat</div><div style={{ fontSize: 12.5, color: T.inkSoft, marginTop: 4, lineHeight: 1.45 }}>Your own name for it. Only you see it — letters, numbers or symbols.</div><input data-testid="helloo-saved-name" value={nameEdit.name} maxLength={40} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} placeholder="Papa, ()+, anything" onChange={(e) => setNameEdit(Object.assign({}, nameEdit, { name: e.target.value, error: "" }))} style={{ width: "100%", boxSizing: "border-box", marginTop: 12, height: 46, borderRadius: 14, border: `1px solid ${T.line}`, background: T.surface, color: T.ink, fontSize: 15, fontWeight: 700, fontFamily: T.fontBody, padding: "0 14px", outline: "none" }} /><button type="button" role="switch" aria-checked={nameEdit.isPrivate} data-testid="helloo-private-switch" onClick={() => setNameEdit(Object.assign({}, nameEdit, { isPrivate: !nameEdit.isPrivate, error: "" }))} style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, marginTop: 14, padding: 0, border: "none", background: "none", cursor: "pointer", textAlign: "left", fontFamily: T.fontBody }}><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>Private chat</span><span style={{ display: "block", fontSize: 12, color: T.inkSoft, marginTop: 2, lineHeight: 1.45 }}>Appears only when you type its whole name. No notification, no count, no sound — you see new messages when you open it.</span></span><span aria-hidden="true" style={{ width: 44, height: 26, borderRadius: 999, background: nameEdit.isPrivate ? T.accent : T.line, position: "relative", flexShrink: 0 }}><span style={{ position: "absolute", top: 3, left: nameEdit.isPrivate ? 21 : 3, width: 20, height: 20, borderRadius: "50%", background: "#fff", transition: "left .18s" }} /></span></button>{nameNeedsAgain ? <><input data-testid="helloo-saved-name-again" value={nameEdit.again || ""} maxLength={40} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} placeholder="Type the name again" onChange={(e) => setNameEdit(Object.assign({}, nameEdit, { again: e.target.value, error: "" }))} style={{ width: "100%", boxSizing: "border-box", marginTop: 12, height: 46, borderRadius: 14, border: `1px solid ${T.line}`, background: T.surface, color: T.ink, fontSize: 15, fontWeight: 700, fontFamily: T.fontBody, padding: "0 14px", outline: "none" }} /><div data-testid="helloo-private-warning" style={{ display: "flex", gap: 10, marginTop: 12, padding: "11px 12px", borderRadius: 14, background: "#FEF3C7", color: "#7C4A03", fontSize: 12.5, lineHeight: 1.45, fontWeight: 600 }}><HlLock size={16} color="#B45309" style={{ flexShrink: 0, marginTop: 1 }} /><span><b>There is no recovery.</b> If you forget this name, nobody can find this chat — not even you. If you both keep it private, they can release it once for you.</span></div></> : null}{nameEdit.error ? <div data-testid="helloo-name-error" style={{ marginTop: 10, fontSize: 12.5, fontWeight: 700, color: "#DC2626" }}>{nameEdit.error}</div> : null}<div style={{ marginTop: 16 }}><HellooPrimary onClick={saveNameEdit} disabled={nameEdit.busy}>{nameEdit.busy ? "Saving…" : "Save"}</HellooPrimary></div></HellooSheet>;
   const [call, setCall] = useStateH9(null); // { id, person, video, direction, state, reached, seconds, muted, cameraOff, speaker, iceServers, chatId, note }
@@ -92953,7 +93050,7 @@ function HellooRoot() {
     return shell(<HellooRequestsScreen me={me} requests={reqs} onAllow={(r) => answerAsk(r, "allow")} onDecline={(r) => answerAsk(r, "decline")} onPaid={(r, price) => answerAsk(r, "paid", price)} currency={(myReach && myReach.currency) || (me && me.currency)} onBack={() => setScreen(null)} />);
   }
   if (screen === "me") {
-    return shell(<><HellooMeScreen me={me} earned={myReach && myReach.month ? { text: hellooMoneyText((myReach.month.earned || 0) - (myReach.month.gaveBack || 0) + (myReach.month.watched || 0), myReach.currency), sub: [myReach.month.payers ? `${myReach.month.payers} paid to reach you` : "", myReach.month.watched ? `${hellooMoneyText(myReach.month.watched, myReach.currency)} for watching` : ""].filter(Boolean).join(" · ") || "Reach, ads and boosts · tap for Earned and Spent" } : null} onEarned={() => { earningsFromMe.current = true; openEarnings(""); }} onHelp={() => window.open(HELLOO_GLOOBAL_SITE, "_blank", "noopener")} stats={{ text: `${contacts.length} ${contacts.length === 1 ? "person" : "people"} from GLOOBAL · ${rows.length} ${rows.length === 1 ? "chat" : "chats"} · no fees` }} rows={meRows} onRow={onMeRow} onQr={() => setScreen("qr")} onCopy={async () => { try { await navigator.clipboard.writeText(me.gloobalId); setToast("GLOOBAL ID copied"); } catch (e) { setToast("Could not copy"); } }} onShare={shareHelloo} onOpenGloobal={() => window.open(HELLOO_GLOOBAL_SITE, "_blank", "noopener")} onSignOut={() => signOut("Signed out")} onBack={() => setScreen(null)} />{faceSheets}{sheet === "privacy" && <HellooSheet title="Privacy" onClose={() => setSheet(null)}><HellooPrivacyPanel picture={myReach && myReach.picture} me={me} disabled={!myReach} onPicture={setPicture} online={myReach ? !myReach.hideLastSeen : null} onOnline={(show) => setHideLastSeen(!show)} /></HellooSheet>}{sheet === "notifications" && <HellooSheet title="Notifications" onClose={() => setSheet(null)}><HellooNotificationsPanel push={push} onTurnOn={turnOnPush} showText={myReach ? myReach.pushText !== false : null} onShowText={setPushText} /></HellooSheet>}</>);
+    return shell(<><HellooMeScreen me={me} earned={myReach && myReach.month ? { text: hellooMoneyText((myReach.month.earned || 0) - (myReach.month.gaveBack || 0) + (myReach.month.watched || 0), myReach.currency), sub: [myReach.month.payers ? `${myReach.month.payers} paid to reach you` : "", myReach.month.watched ? `${hellooMoneyText(myReach.month.watched, myReach.currency)} for watching` : ""].filter(Boolean).join(" · ") || "Reach, ads and boosts · tap for Earned and Spent" } : null} onEarned={() => { earningsFromMe.current = true; openEarnings(""); }} onHelp={() => window.open(HELLOO_GLOOBAL_SITE, "_blank", "noopener")} stats={{ text: `${contacts.length} ${contacts.length === 1 ? "person" : "people"} from GLOOBAL · ${rows.length} ${rows.length === 1 ? "chat" : "chats"} · no fees` }} rows={meRows} onRow={onMeRow} onQr={() => setScreen("qr")} onCopy={async () => { try { await navigator.clipboard.writeText(me.gloobalId); setToast("GLOOBAL ID copied"); } catch (e) { setToast("Could not copy"); } }} onShare={shareHelloo} onOpenGloobal={() => window.open(HELLOO_GLOOBAL_SITE, "_blank", "noopener")} onSignOut={() => signOut("Signed out")} onBack={() => setScreen(null)} />{faceSheets}{sheet === "privacy" && <HellooSheet title="Privacy" onClose={() => setSheet(null)}><HellooPrivacyPanel picture={myReach && myReach.picture} me={me} disabled={!myReach} onPicture={setPicture} online={myReach ? !myReach.hideLastSeen : null} onOnline={(show) => setHideLastSeen(!show)} /><div style={{ marginTop: 14, borderRadius: 18, overflow: "hidden", background: HT.cardBg || T.surface, boxShadow: HT.cardShadow ?? T.shadowCard }}><GloobalPinShuffleRow style={{ borderTop: "none" }} symbolId={user && user.symbolId} /></div></HellooSheet>}{sheet === "notifications" && <HellooSheet title="Notifications" onClose={() => setSheet(null)}><HellooNotificationsPanel push={push} onTurnOn={turnOnPush} showText={myReach ? myReach.pushText !== false : null} onShowText={setPushText} /></HellooSheet>}</>);
   }
   if (screen === "bazaar") {
     return shell(<HellooBazaarScreen query={bazaarQ} onQuery={setBazaarQ} countryIso={user && user.countryIso} ownerKey={user && user.symbolId} onOpen={openBazaarShop} onToast={setToast} onBack={() => setScreen(null)} onEarn={() => { setScreen(null); setTab("earn"); }} onUsedChat={(person) => openChatWith(person.gloobalId, false, false, "self")} onUsedPay={(seller, amount, item) => { Promise.resolve(openChatWith(seller.gloobalId, false, false, "self")).then(() => { setPay({ amount: String(amount), note: String((item && item.title) || "").slice(0, 60), busy: false, error: "" }); setSheet("pay"); }).catch(() => {}); }} />);

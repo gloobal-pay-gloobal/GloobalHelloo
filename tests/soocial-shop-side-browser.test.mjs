@@ -347,7 +347,25 @@ test("boost: pick who (a state, by name), a pack and days, approve with the PIN;
   assert.equal(await page.getByTestId("social-boost-go").locator("button").isDisabled(), true);
   await page.getByTestId("social-boost-other").fill("");
   await page.getByTestId("social-boost-pack-250").click();
-  await page.getByTestId("social-boost-pin").fill("135791");
+  await page.getByTestId("social-boost-pin").click();
+  await page.getByTestId("social-boost-pin-sheet").waitFor();
+  // (16 Dec) Keys in order by default; the corner switch shuffles them and is remembered.
+  const order = () => page.locator("[data-testid=pin-keys] [data-testid^=pin-key-]").evaluateAll((els) => els.map((e) => e.textContent).join(""));
+  assert.equal(await page.getByTestId("pin-keys").getAttribute("data-shuffled"), "no");
+  assert.equal(await order(), "1234567890");
+  await shot(page, "pin-1-in-order");
+  await page.getByTestId("pin-shuffle").click();
+  assert.equal(await page.getByTestId("pin-keys").getAttribute("data-shuffled"), "yes");
+  const mixed = await order();
+  assert.notEqual(mixed, "1234567890");
+  assert.equal([...mixed].sort().join(""), "0123456789");
+  assert.equal(await page.evaluate(() => localStorage.getItem("gloobal.pin.shuffle.v1")), "on");
+  await page.locator(`[data-testid=pin-key-${mixed[4]}]`).click();
+  assert.equal(await page.locator(`[data-testid=pin-key-${mixed[4]}]`).evaluate((e) => getComputedStyle(e).transform), "none", "a pressed key doesn't move");
+  await shot(page, "pin-2-shuffled");
+  await page.getByTestId("pin-delete").click();
+  await page.keyboard.type("135791");
+  await page.getByTestId("social-boost-pin-sheet").waitFor({ state: "detached" });
   await shot(page, "boost-3-pay");
   await page.getByTestId("social-boost-go").locator("button").click();
   await page.getByTestId("social-boost-stats").waitFor({ timeout: 5000 });
@@ -415,6 +433,21 @@ test("Me → My money: money in and out, every item by day, In / Out, and a boos
   await context.route(/\/api\/social\/(posts\/mine1|boost)/, (route) => { const p = new URL(route.request().url()).pathname; return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(p.startsWith("/api/social/boost/post/") ? { success: true, boost: { id: "bst1", post: "mine1", status: "active", currency: "INR", price: 0.5, budget: 250, spent: 171, left: 79, people: 342, follows: 58, days: 7, endsAt: new Date(Date.now() + 3 * 864e5).toISOString(), label: "in Rajasthan", towns: [], buyers: 9, bought: 2340 }, terms: TERMS } : p === "/api/social/boost/terms" ? Object.assign({ success: true }, TERMS) : { success: true, post: post("mine1", ME_CARD, "Our new shop in Alwar is open", { mine: true }) }) }); });
   await page.getByTestId("helloo-money-row").click();
   await page.getByTestId("social-boost-stats").waitFor({ timeout: 8000 });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("Me → Privacy has Shuffle PIN keys, off until turned on", async () => {
+  const reach = { currency: "INR", people: { price: 2, closed: false }, business: { price: 2, closed: false }, calls: { price: 0 }, allowed: [], month: { earned: 0, gaveBack: 0, payers: 0, turnedAway: 0, watched: 0 } };
+  const { context, page, errors } = await open({ side: "self", me: { reach, earnings: { currency: "INR", total: 0, gaveBack: 0, rows: [] } } });
+  await page.getByText("Privacy", { exact: true }).first().click();
+  const sw = page.getByTestId("security-pin-shuffle-switch");
+  await sw.waitFor({ timeout: 8000 });
+  assert.equal(await sw.getAttribute("aria-checked"), "false");
+  await sw.click();
+  assert.equal(await sw.getAttribute("aria-checked"), "true");
+  assert.equal(await page.evaluate(() => localStorage.getItem("gloobal.pin.shuffle.v1")), "on");
+  await shot(page, "pin-3-privacy");
   assert.deepEqual(errors, []);
   await context.close();
 });
