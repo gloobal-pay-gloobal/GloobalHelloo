@@ -709,6 +709,7 @@ function SocialBoost({ post, onClose, onToast }) {
         <div style={{ height: 8, borderRadius: 4, background: T.line, overflow: "hidden" }}><div style={{ height: "100%", width: `${Math.min(100, (boost.spent / Math.max(0.01, boost.budget)) * 100)}%`, background: T.gradButton }} /></div>
         <div style={{ fontSize: 12.5, color: T.inkSoft, fontWeight: 600 }}>{money(boost.spent)} paid to {socialCount(boost.people)} {boost.people === 1 ? "person" : "people"} · {money(boost.left)} left of {money(boost.budget)} · {boost.label}</div>
       </div>
+      <div data-testid="social-boost-bought" style={Object.assign({ padding: "12px 14px", display: "flex", alignItems: "center", gap: 12 }, card)}><span style={{ width: 40, height: 40, borderRadius: 12, flexShrink: 0, background: boost.buyers ? HT.freeSoft : T.line, display: "flex", alignItems: "center", justifyContent: "center" }}><HlRupee size={18} color={boost.buyers ? HT.free : T.inkFaint} /></span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>{boost.buyers ? `${socialCount(boost.buyers)} ${boost.buyers === 1 ? "person" : "people"} paid you after` : "Nobody has paid you after yet"}</span><span style={{ display: "block", fontSize: 11.5, color: T.inkSoft, marginTop: 2, lineHeight: 1.4 }}>Payments on GLOOBAL from people who watched, within 7 days of watching</span></span>{boost.buyers ? <span style={{ fontSize: 16, fontWeight: 900, color: HT.free, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{money(boost.bought)}</span> : null}</div>
       {(boost.towns || []).length ? <>{lbl("Where they were")}<div style={Object.assign({ padding: "4px 0" }, card)}>{boost.towns.map((t) => <div key={t.town} data-testid="social-boost-town" style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", fontSize: 13.5, fontWeight: 700, color: T.ink }}><span style={{ width: 96, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.town}</span><span style={{ flex: 1, height: 6, borderRadius: 3, background: T.line, overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${(t.people / top) * 100}%`, background: T.accent }} /></span><span>{socialCount(t.people)}</span></div>)}</div><div style={{ fontSize: 12, color: T.inkFaint, margin: "0 4px", lineHeight: 1.45 }}>Places are counted, never people: no one's location is shown to you.</div></> : <div style={{ fontSize: 13, color: T.inkSoft, lineHeight: 1.5, margin: "0 4px" }}>Nobody has watched it yet. Each person who watches it to the end is paid {money(boost.price)} from your balance.</div>}
       <div style={{ flex: 1 }} />
       {boost.status !== "ended" ? <div style={{ display: "flex", gap: 10 }}>
@@ -782,6 +783,7 @@ function SocialPostCard({ post, photos, act, muted, onMuted }) {
       {post.boost && !post.mine ? <SocialBoostEarn post={post} act={act} /> : null}
       {media.length > 1 ? <span style={{ position: "absolute", right: 14, top: 14, fontSize: 11.5, fontWeight: 800, color: "#fff", background: "rgba(0,0,0,0.35)", borderRadius: 999, padding: "4px 9px" }}>{at + 1} / {media.length}</span> : null}
       {tag ? <span style={{ position: "absolute", left: 14, right: video ? 56 : 14, bottom: 14 }}><SocialTagCard tag={tag} onShopItem={act.shopItem} /></span> : null}
+      {!tag && a && a.side === "shop" && !post.mine && act.shop ? <button type="button" data-testid="social-post-shop" onClick={(e) => { e.stopPropagation(); act.shop(a); }} className="v2-tap" style={{ position: "absolute", left: 14, bottom: 14, display: "inline-flex", alignItems: "center", gap: 7, height: 38, padding: "0 15px 0 12px", border: "none", borderRadius: 999, background: "rgba(255,255,255,0.94)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", boxShadow: "0 10px 26px -14px rgba(0,0,0,0.5)", color: T.ink, fontSize: 13.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}><WxBag size={16} color={T.accent} />Shop</button> : null}
       {burst ? <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}><SxHeart size={96} color="#fff" fill="#fff" style={{ filter: "drop-shadow(0 8px 24px rgba(0,0,0,0.35))" }} /></span> : null}
     </div>
     {(() => {
@@ -975,7 +977,8 @@ function HellooSocialHome({ me, faces, photos, chats = [], onSendPost, openPost 
   const [unfollow, setUnfollow] = useStateH40(null);
   const [sharing, setSharing] = useStateH40(null);
   // Opened from a chat: fetch that one post and show it.
-  useEffectH40(() => { if (!openPost) return; let live = true; socialApi.one(openPost).then((r) => { if (live && r.post) setOpen(r.post); }).catch((e) => onToast((e && e.message) || "That post is gone.")).then(() => { if (onPostOpened) onPostOpened(); }); return () => { live = false; }; }, [openPost]);
+  // "boost:ID" (a boost's finished notice) opens that post's boost numbers.
+  useEffectH40(() => { if (!openPost) return; let live = true; const boostIt = openPost.startsWith("boost:"); socialApi.one(boostIt ? openPost.slice(6) : openPost).then((r) => { if (live && r.post) { if (boostIt) setBoosting(r.post); else setOpen(r.post); } }).catch((e) => onToast((e && e.message) || "That post is gone.")).then(() => { if (onPostOpened) onPostOpened(); }); return () => { live = false; }; }, [openPost]);
   const [profile, setProfile] = useStateH40(null);
   const [open, setOpen] = useStateH40(null);
   const [talk, setTalk] = useStateH40(null);
@@ -1083,6 +1086,8 @@ function HellooSocialHome({ me, faces, photos, chats = [], onSendPost, openPost 
     tip: (card) => onTip(card),
     toast: (t) => onToast(t),
     shopItem: (item) => onShopItem(item),
+    // (16 Dec) A shop's post: its price list, in a chat with the shop.
+    shop: (card) => onShop && onShop(card),
     tag: (t) => { setProfile(null); setOpen(null); setQ(""); setTag(t); setView("explore"); },
     // Share: to people in Helloo (a card that opens the post for a signed-in
     // person), or a sealed note outside it.
