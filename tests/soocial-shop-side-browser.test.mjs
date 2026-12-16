@@ -393,7 +393,7 @@ test("a shop's post in the feed has Shop, which opens its price list; never on m
   assert.deepEqual(errors, []);
   await context.close();
 });
-test("Me → My money: Earned has reach and watching; Spent has boosts with who paid after, and opens the boost", async () => {
+test("Me → My money: money in and out, every item by day, In / Out, and a boost opens its numbers", async () => {
   const reach = { currency: "INR", people: { price: 2, closed: false }, business: { price: 2, closed: false }, calls: { price: 0 }, allowed: [], month: { earned: 40, gaveBack: 0, payers: 2, turnedAway: 0, watched: 12.5 } };
   const earnings = { currency: "INR", month: "2026-12", total: 40, gaveBack: 0, rows: [{ person: { accountId: "acc-r", gloobalId: RAVI.gloobalId, name: "Ravi Kumar" }, amount: 40, messages: 4, gaveBack: 0 }],
     watched: { total: 12.5, ads: 2.5, boosts: 10, rows: [{ amount: 0.5, at: NOW, boost: true, title: "Our new shop in Alwar is open", post: "p1", from: { name: "Kaka Bakery", handle: "kaka.bakery" } }, { amount: 2.5, at: NOW, boost: false, title: "Diwali sale at Meena's", post: "", from: null }] },
@@ -401,17 +401,19 @@ test("Me → My money: Earned has reach and watching; Spent has boosts with who 
   const { context, page, errors } = await open({ side: "self", me: { reach, earnings } });
   assert.match(await page.getByTestId("helloo-me-earned").innerText(), /52\.5/);
   await page.getByTestId("helloo-me-earned").click();
-  await page.getByTestId("helloo-money-tabs").waitFor({ timeout: 8000 });
-  assert.match(await page.getByTestId("helloo-money-total").innerText(), /52\.5/);
-  assert.equal(await page.getByTestId("helloo-watched-row").count(), 2);
-  await shot(page, "money-1-earned");
-  await page.getByRole("tab", { name: "Spent" }).click();
-  assert.match(await page.getByTestId("helloo-money-total").innerText(), /171/);
-  const row = await page.getByTestId("helloo-spent-row").innerText();
-  assert.match(row, /342[\s\S]*58[\s\S]*9[\s\S]*2,340/);
-  await shot(page, "money-2-spent");
+  await page.getByTestId("helloo-money").waitFor({ timeout: 8000 });
+  assert.match(await page.getByTestId("helloo-money-in").innerText(), /\+52\.5/);
+  assert.match(await page.getByTestId("helloo-money-out").innerText(), /−171[\s\S]*brought back[\s\S]*\+2,340/);
+  assert.equal(await page.getByTestId("helloo-money-row").count(), 4, "Ravi, two watched, one boost");
+  assert.match(await page.locator("[data-testid=helloo-money-row][data-kind=out-boost]").innerText(), /342 watched · 9 paid you 2,340[\s\S]*−171/);
+  await shot(page, "money-1-all");
+  await page.getByTestId("helloo-money-only-in").locator("button").click();
+  assert.equal(await page.getByTestId("helloo-money-row").count(), 3);
+  await page.getByTestId("helloo-money-only-out").locator("button").click();
+  assert.equal(await page.getByTestId("helloo-money-row").count(), 1);
+  await shot(page, "money-2-out");
   await context.route(/\/api\/social\/(posts\/mine1|boost)/, (route) => { const p = new URL(route.request().url()).pathname; return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(p.startsWith("/api/social/boost/post/") ? { success: true, boost: { id: "bst1", post: "mine1", status: "active", currency: "INR", price: 0.5, budget: 250, spent: 171, left: 79, people: 342, follows: 58, days: 7, endsAt: new Date(Date.now() + 3 * 864e5).toISOString(), label: "in Rajasthan", towns: [], buyers: 9, bought: 2340 }, terms: TERMS } : p === "/api/social/boost/terms" ? Object.assign({ success: true }, TERMS) : { success: true, post: post("mine1", ME_CARD, "Our new shop in Alwar is open", { mine: true }) }) }); });
-  await page.getByTestId("helloo-spent-row").click();
+  await page.getByTestId("helloo-money-row").click();
   await page.getByTestId("social-boost-stats").waitFor({ timeout: 8000 });
   assert.deepEqual(errors, []);
   await context.close();

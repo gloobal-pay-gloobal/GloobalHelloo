@@ -30,6 +30,7 @@ const HELLOO_MODULES = [
   "screens/Reach.jsx",
   "screens/Broadcast.jsx",
   "screens/Money.jsx",
+  "screens/MoneyTimeline.jsx",
   "screens/Letters.jsx",
   "screens/Games.jsx",
   "screens/GamesBoards.jsx",
