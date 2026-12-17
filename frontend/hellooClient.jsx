@@ -84,6 +84,10 @@ var hellooApi = {
   sudokuMove: (body) => hellooHttp.post("/api/helloo/sudoku/move", body),
   emoji: (tz) => hellooHttp.get(`/api/helloo/emoji?tz=${encodeURIComponent(tz)}`),
   emojiAnswer: (tz, index, option) => hellooHttp.post("/api/helloo/emoji/answer", { tz, index, option }),
+  // The four daily puzzles (screens/Puzzles.jsx).
+  puzzles: (tz) => hellooHttp.get(`/api/helloo/puzzles?tz=${encodeURIComponent(tz)}`),
+  puzzle: (kind, tz) => hellooHttp.get(`/api/helloo/puzzle/${encodeURIComponent(kind)}?tz=${encodeURIComponent(tz)}`),
+  puzzleSolve: (kind, body) => hellooHttp.post(`/api/helloo/puzzle/${encodeURIComponent(kind)}/solve`, body),
   orderStatus: (messageId, status) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/order`, { status }),
   remove: (messageId, everyone) => hellooHttp.post(`/api/helloo/messages/${encodeURIComponent(messageId)}/delete`, { everyone: Boolean(everyone) }),
   presence: (accountId) => hellooHttp.get(`/api/helloo/people/${encodeURIComponent(accountId)}/presence`),

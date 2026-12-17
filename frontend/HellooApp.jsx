@@ -525,6 +525,7 @@ function HellooRoot() {
   const [wordOpen, setWordOpen] = useStateH9(false);
   const [sudokuOpen, setSudokuOpen] = useStateH9(false);
   const [emojiOpen, setEmojiOpen] = useStateH9(false);
+  const [puzzleOpen, setPuzzleOpen] = useStateH9(null);
   // Chess ratings open (and for which group), and your rating for the
   // rated-or-friendly choice.
   const [ranksOpen, setRanksOpen] = useStateH9(null);
@@ -1646,7 +1647,7 @@ function HellooRoot() {
   const shareDaily = (type, res) => {
     const chatId = openIdRef.current;
     if (!chatId || !res) return;
-    Promise.resolve(sendMessage(chatId, { kind: "game", game: type === "sudoku" ? { type, day: res.day, level: res.level, won: res.won, seconds: res.seconds, hints: res.hints, tries: res.mistakes } : { type, day: res.day, tries: res.score, rows: [res.results.map((ok) => (ok ? "g" : "x")).join("")] } })).catch(() => {});
+    Promise.resolve(sendMessage(chatId, { kind: "game", game: type === "puzzle" ? { type, day: res.day, level: res.kind, won: true, seconds: res.seconds } : type === "sudoku" ? { type, day: res.day, level: res.level, won: res.won, seconds: res.seconds, hints: res.hints, tries: res.mistakes } : { type, day: res.day, tries: res.score, rows: [res.results.map((ok) => (ok ? "g" : "x")).join("")] } })).catch(() => {});
   };
   // The Play sheet: a game for the chat, or one to play alone.
   const pickGame = (kind) => {
@@ -1655,6 +1656,7 @@ function HellooRoot() {
     else if (kind === "word") setWordOpen(true);
     else if (kind === "sudoku") setSudokuOpen(true);
     else if (kind === "emoji") setEmojiOpen(true);
+    else if (HELLOO_PUZZLES.some((x) => x.kind === kind)) setPuzzleOpen(kind);
     else if (kind === "chess") { const id = openIdRef.current; const ch = (threads[id] && threads[id].chat) || (chatRows || []).find((c) => c.id === id); askChess(Boolean(ch && ch.group)); }
     else startGame(kind);
   };
@@ -2542,6 +2544,7 @@ function HellooRoot() {
         if (type === "word") return { onPlay: () => setWordOpen(true) };
         if (type === "sudoku") return { onPlay: () => setSudokuOpen(true) };
         if (type === "emoji") return { onPlay: () => setEmojiOpen(true) };
+        if (type === "puzzle") return { onPlay: () => setPuzzleOpen((m.game && m.game.level) || "taara") };
         return { names: gameNames, onPlay: () => { setGameErr(""); setGameOpen(m.id); }, onAgain: type === "chess" ? () => askChess(false) : () => startGame(type || "ttt"), onAct: (body) => { setGameErr(""); moveGame(Object.assign({ chatId: openId }, m), body); }, onOpenGame: (id) => openCupGame(id), onCup: m.game && m.game.cup ? () => { setGameErr(""); setGameOpen(m.game.cup); } : undefined };
       }
       if (m.kind === "order" && m.id) return { onOpenReceipt: m.payment && m.payment.referenceId ? () => openGloobalReceipt(m.payment.referenceId) : undefined, statusBusy: orderBusy === m.id, onStatus: (status) => answerOrder(m.id, status), onRefund: () => { setPay({ amount: String((m.order && m.order.total) || ""), note: "Order sold out · money back", busy: false, error: "" }); setSheet("pay"); } };
@@ -2665,6 +2668,7 @@ function HellooRoot() {
       {wordOpen && <HellooWordScreen onClose={() => setWordOpen(false)} onShare={shareWord} />}
       {sudokuOpen && <HellooSudokuScreen onClose={() => setSudokuOpen(false)} onShare={(res) => shareDaily("sudoku", res)} />}
       {emojiOpen && <HellooEmojiScreen onClose={() => setEmojiOpen(false)} onShare={(res) => shareDaily("emoji", res)} />}
+      {puzzleOpen && <HellooPuzzleScreen kind={puzzleOpen} onClose={() => setPuzzleOpen(null)} onShare={(res) => shareDaily("puzzle", res)} />}
       {phalOpen && <HellooPhalKaat onClose={() => setPhalOpen(false)} onSend={(score) => { Promise.resolve(sendMessage(openId, { kind: "game", game: { type: "fruit", score } })).catch(() => {}); }} />}
       {sheet === "attach" && <HellooAttachSheet onClose={() => setSheet(null)} items={[[HlImage, "Gallery", "#7C3AED", () => galleryRef.current && galleryRef.current.click()], [HlCamera, "Camera", "#DB2777", () => cameraRef.current && cameraRef.current.click()], ...(person.gloobalId ? [[HlRupee, "Pay", "#0B7A57", () => { setPay({ amount: "", note: "", busy: false, error: "" }); setSheet("pay"); }]] : [])]} />}
       {sheet === "menu" && <HellooThreadMenu chat={{ person: Object.assign({}, person, { id: person.gloobalId }) }} items={menuItems.filter(Boolean)} onClose={() => setSheet(null)} />}

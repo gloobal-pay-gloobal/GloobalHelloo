@@ -24,6 +24,7 @@ const { chromium } = req("playwright");
 const Rules = req(path.join(GLOOBAL, "server", "lib", "hellooGames.js"));
 const Word = req(path.join(GLOOBAL, "server", "lib", "hellooWord.js"));
 const Daily = req(path.join(GLOOBAL, "server", "lib", "hellooDaily.js"));
+const Puzzles = req(path.join(GLOOBAL, "server", "lib", "hellooPuzzles.js"));
 // The daily-games store over a pretend table that answers like Mongo.
 function dailyTable() {
   const rows = [];
@@ -31,6 +32,8 @@ function dailyTable() {
   const match = (row, q) => Object.entries(q).every(([key, v]) => (key === "_id" ? row._id === v : String(row[key]) === String(v)));
   return {
     findOne: (q) => ({ lean: async () => { const row = rows.find((x) => match(x, q)); return row ? structuredClone(row) : null; } }),
+    find: (q) => ({ lean: async () => rows.filter((x) => match(x, q)).map((x) => structuredClone(x)) }),
+    findById: (id) => ({ lean: async () => { const row = rows.find((x) => x._id === id); return row ? structuredClone(row) : null; } }),
     findOneAndUpdate: (q, u, o) => ({ lean: async () => {
       let row = rows.find((x) => match(x, q));
       if (!row) { if (!o.upsert) return null; row = Object.assign({ _id: `d${++k}` }, q, u.$setOnInsert); rows.push(row); return structuredClone(row); }
@@ -90,7 +93,7 @@ async function open({ messages = [], viewport = { width: 360, height: 780 }, ins
   const sent = [], moves = [];
   let n = 0;
   // dice: what Ludo's server rolls next (taken from the front).
-  const server = { msgs, sent, moves, sockets, raw, forceStale: false, dice: [], seeds: {}, rating: null, boards: {}, word: Word.createHellooWord({ HellooWordDay: wordTable() }), daily: Daily.createHellooDaily({ HellooDailyPlay: dailyTable() }) };
+  const server = { msgs, sent, moves, sockets, raw, forceStale: false, dice: [], seeds: {}, rating: null, boards: {}, word: Word.createHellooWord({ HellooWordDay: wordTable() }), daily: Daily.createHellooDaily({ HellooDailyPlay: dailyTable() }), puzzles: Puzzles.createHellooPuzzles({ HellooDailyPlay: dailyTable() }) };
   // A cup's new round: its chess cards, posted into the group live.
   server.postCup = async (cupMsg, res) => {
     for (const c of (res && res.create) || []) {
@@ -121,7 +124,7 @@ async function open({ messages = [], viewport = { width: 360, height: 780 }, ins
       if (body.kind === "game") {
         const t = body.game && body.game.type;
         const word = t === "word" ? await server.word.resultFor("acc-a", body.game.day) : null;
-        const daily = t === "sudoku" || t === "emoji" ? await server.daily.resultFor("acc-a", t, body.game.day, body.game.level) : null;
+        const daily = t === "sudoku" || t === "emoji" ? await server.daily.resultFor("acc-a", t, body.game.day, body.game.level) : t === "puzzle" ? await server.puzzles.resultFor("acc-a", body.game.level, body.game.day) : null;
         try { game = Rules.gameFromBody(body, { fromId: "acc-a", toId: inGroup ? null : "acc-c", inGroup, word, daily }); } catch (e) { return j({ code: e.code, message: e.message }, e.status); }
       }
       const m = Object.assign({ id: `m${++n}`, chatId: posting[1], from: "acc-a", at: new Date().toISOString(), clientId: body.clientId, kind: body.kind }, body.kind === "text" ? { text: body.text } : {}, game ? { game } : {});
@@ -153,6 +156,15 @@ async function open({ messages = [], viewport = { width: 360, height: 780 }, ins
     }
     const mineRoute = p.match(/^\/api\/helloo\/messages\/([^/]+)\/game\/mine$/);
     if (mineRoute) return j({ mine: Rules.gameMine(raw[mineRoute[1]], "acc-a", same) });
+    if (p === "/api/helloo/puzzles" || p.startsWith("/api/helloo/puzzle/")) {
+      const q = new URL(r.url()).searchParams;
+      try {
+        if (p === "/api/helloo/puzzles") return j({ puzzles: await server.puzzles.today("acc-a", q.get("tz")) });
+        const solve = p.match(/^\/api\/helloo\/puzzle\/([^/]+)\/solve$/);
+        if (solve) return j({ puzzle: await server.puzzles.solve("acc-a", body.tz, solve[1], body.answer) });
+        return j({ puzzle: await server.puzzles.open("acc-a", q.get("tz"), p.split("/").pop()) });
+      } catch (e) { return j({ code: e.code, message: e.message }, e.status || 500); }
+    }
     if (p.startsWith("/api/helloo/sudoku") || p.startsWith("/api/helloo/emoji")) {
       const q = new URL(r.url()).searchParams;
       try {
@@ -1021,6 +1033,70 @@ test("Chess cup in a group: set it up, seven friends join, Swiss rounds, your ga
   await page.getByTestId("cup-sheet").waitFor();
   const wide = await page.evaluate(() => [...document.querySelectorAll("[data-testid=cup-sheet] *")].filter((e) => e.getBoundingClientRect().right > 321 && !(e.parentElement && getComputedStyle(e.parentElement).overflowX === "auto")).map((e) => `${e.tagName}.${e.dataset.testid || ""}:${(e.innerText || "").slice(0, 30)}:${Math.round(e.getBoundingClientRect().right)}`));
   assert.deepEqual(wide, [], "something in the cup sheet is wider than a 320 px phone");
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("Daily puzzles: Taara, Din Raat, Dhaaga and Sudoku 6 open from Play, break no rule, solve, and send the time", async () => {
+  const { context, page, server, errors } = await open();
+  const tz = await page.evaluate(() => -new Date().getTimezoneOffset());
+  const day = Word.dayFor(tz);
+  const start = async (kind) => { await page.getByTestId("helloo-game-handle").tap(); if (kind === "taara") await shot(page, "39-play-sheet"); await page.getByTestId(`game-${kind}`).click(); await waitState(page, "puzzle-screen", "playing"); };
+  const finish = async (kind, name) => {
+    await waitState(page, "puzzle-screen", "solved");
+    assert.match(await page.getByTestId("puzzle-solved").innerText(), /Solved in/);
+    await shot(page, `40-${kind}-solved`);
+    await page.getByTestId("puzzle-share").click();
+    await page.getByTestId("puzzle-close").click();
+    await page.getByTestId("game-card-puzzle").last().waitFor();
+    assert.match(await page.getByTestId("game-card-puzzle").last().innerText(), new RegExp(`${name}[\\s\\S]*You solved it`));
+    assert.equal(server.sent.at(-1).game.level, kind);
+    if (kind === "sudoku6") await shot(page, "44-puzzle-cards");
+  };
+
+  // Taara: two stars in one row show red; the right stars solve it.
+  await start("taara");
+  const t = Puzzles.puzzleFor("taara", day);
+  await shot(page, "40-taara");
+  const cols = [...t.solution].map(Number);
+  const wrong = (cols[0] + 4) % 8;
+  for (let k = 0; k < 2; k++) await page.getByTestId(`pz-${wrong}`).click();
+  for (let k = 0; k < 2; k++) await page.getByTestId(`pz-${cols[0]}`).click();
+  assert.equal(await page.getByTestId(`pz-${cols[0]}`).locator("path").getAttribute("fill"), "#DC2626", "two stars in a row are red");
+  await page.getByTestId(`pz-${wrong}`).click();
+  for (let r = 1; r < 8; r++) for (let k = 0; k < 2; k++) await page.getByTestId(`pz-${r * 8 + cols[r]}`).click();
+  await finish("taara", "Taara");
+
+  // Din Raat: tap once for a sun, twice for a moon.
+  await start("dinraat");
+  const d = Puzzles.puzzleFor("dinraat", day);
+  await shot(page, "41-dinraat");
+  for (let i = 0; i < 36; i++) { if (d.puzzle.givens[i] !== "0") continue; for (let k = 0; k < Number(d.solution[i]); k++) await page.getByTestId(`pz-${i}`).click(); }
+  await finish("dinraat", "Din Raat");
+
+  // Dhaaga: drag the thread through every square from 1.
+  await start("dhaaga");
+  const h = Puzzles.puzzleFor("dhaaga", day);
+  await shot(page, "42-dhaaga");
+  const path = h.solution.split(",").map(Number);
+  const box = await page.getByTestId("puzzle-board").boundingBox();
+  const at = (i) => [box.x + ((i % 6) + 0.5) * (box.width / 6), box.y + (Math.floor(i / 6) + 0.5) * (box.height / 6)];
+  await page.mouse.move(...at(path[0])); await page.mouse.down();
+  for (const i of path.slice(1, 20)) await page.mouse.move(...at(i), { steps: 3 });
+  await page.mouse.up();
+  await shot(page, "42-dhaaga-half");
+  // Picking up the thread again where it stopped, and finishing it.
+  await page.mouse.move(...at(path[19])); await page.mouse.down();
+  for (const i of path.slice(20)) await page.mouse.move(...at(i), { steps: 3 });
+  await page.mouse.up();
+  await finish("dhaaga", "Dhaaga");
+
+  // Sudoku 6: pick a square, then a number.
+  await start("sudoku6");
+  const s6 = Puzzles.puzzleFor("sudoku6", day);
+  await shot(page, "43-sudoku6");
+  for (let i = 0; i < 36; i++) { if (s6.puzzle.givens[i] !== "0") continue; await page.getByTestId(`pz-${i}`).click(); await page.getByTestId(`pz-num-${s6.solution[i]}`).click(); }
+  await finish("sudoku6", "Sudoku 6");
   assert.deepEqual(errors, []);
   await context.close();
 });
