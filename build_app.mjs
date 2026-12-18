@@ -36,6 +36,7 @@ const HELLOO_MODULES = [
   "screens/GamesBoards.jsx",
   "screens/GamesParty.jsx",
   "screens/Puzzles.jsx",
+  "screens/AppsInbox.jsx",
   "screens/GamesCompete.jsx",
   "screens/Time.jsx",
   "screens/Social.jsx",

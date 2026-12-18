@@ -43,6 +43,9 @@ function hellooDeepLink() {
     const shelf = url.searchParams.get("collection");
     if (shelf && /^[a-f0-9]{24}$/i.test(shelf)) return { collection: shelf };
     if (url.searchParams.get("requests")) return { requests: true };
+    // An app's message (?apps=<its client ID>), or the Apps list (?apps=1).
+    const apps = url.searchParams.get("apps");
+    if (apps) return { apps: /^gt_[0-9a-f]{20}$/.test(apps) ? apps : "1" };
     if (url.searchParams.get("calls") || url.searchParams.get("call")) return { calls: true };
     const parsed = typeof parseGloobalPayPayload === "function" ? parseGloobalPayPayload(`${HELLOO_GLOOBAL_SITE}${url.pathname}`) : null;
     if (parsed && parsed.gloobalId) return { gloobalId: parsed.gloobalId };
@@ -675,7 +678,10 @@ function HellooRoot() {
     if (!accountId) return Promise.resolve(null);
     return hellooApi.reachCard(accountId).then((r) => { setReachCards((all) => Object.assign({}, all, { [accountId]: { rule: r.rule, askPending: r.askPending } })); return r; }).catch(() => null);
   }, []);
-  useEffectH9(() => { if (signedIn) { refreshMyReach(); refreshAsks(); } }, [signedIn, refreshMyReach, refreshAsks]);
+  // Apps that message this person, only with their yes (screens/AppsInbox.jsx).
+  const [appsInbox, setAppsInbox] = useStateH9(null);
+  const refreshApps = useCallbackH9(() => (typeof hellooAppsApi !== "undefined" ? hellooAppsApi.inbox().then(setAppsInbox).catch(() => {}) : Promise.resolve()), []);
+  useEffectH9(() => { if (signedIn) { refreshMyReach(); refreshAsks(); refreshApps(); } }, [signedIn, refreshMyReach, refreshAsks, refreshApps]);
   const allowedIds = new Set(((myReach && myReach.allowed) || []).map((p) => p.accountId));
 
   // ── Threads ──────────────────────────────────────────────────────────
@@ -783,6 +789,7 @@ function HellooRoot() {
     openedOnLatest.current = true;
     hellooClearDeepLink();
     if (link.requests) { setScreen("requests"); return; }
+    if (link.apps) { refreshApps(); setScreen(link.apps === "1" ? "apps" : `app:${link.apps}`); return; }
     if (link.calls) { setTab("calls"); return; }
     if (link.collection) { setTab("social"); setSocialOpenShelf(link.collection); return; }
     if (link.post) { setTab("social"); setSocialOpenPost(link.boost ? `boost:${link.post}` : link.post); return; }
@@ -881,6 +888,7 @@ function HellooRoot() {
       } else if (frame.type === "message") refreshFaces();
       return;
     }
+    if (frame.type === "app_message") { refreshApps(); return; }
     if (frame.type === "message" && (faces || []).length > 1) refreshFaces();
     if (frame.type === "ready") {
       // Back after a drop: pick up whatever arrived meanwhile.
@@ -2409,6 +2417,7 @@ function HellooRoot() {
     if (screen === "contact") return closeProfile();
     if (openId) { closeThread(); return undefined; }
     if (screen === "earnings") return setScreen(earningsFromMe.current ? "me" : "reach");
+    if (typeof screen === "string" && screen.startsWith("app:")) { refreshApps(); return setScreen("apps"); }
     if (screen) return setScreen(null);
     if (signedIn && tab !== "chats") return setTab("chats");
     if (stage === "pin") return setStage("id");
@@ -2853,6 +2862,8 @@ function HellooRoot() {
     const moneyData = earnings ? { mt, reachNet: earnings.total - earnings.gaveBack, reachRows: earnings.rows.map((r) => ({ person: hellooPersonFrom(r.person, photos), amount: r.amount, messages: r.messages, gaveBack: r.gaveBack || 0, last: r.last })), watched: earnings.watched || { total: 0, rows: [] }, spent: earnings.spent || { total: 0, bought: 0, rows: [] } } : null;
     return shell(<HellooMyMoneyScreen me={me} data={moneyData} loading={!earnings} month={monthLabel(earningsMonth)} onPrevMonth={() => stepMonth(-1)} onNextMonth={() => stepMonth(1)} hasNext={Boolean(earningsMonth)} onOpenPerson={(r) => r.person && r.person.accountId && openChatWith(r.person.accountId)} onOpenBoost={(r) => { setScreen(null); setTab("social"); setSocialOpenPost(`boost:${r.post}`); }} onBack={() => setScreen(earningsFromMe.current ? "me" : "reach")} />);
   }
+  if (screen === "apps") return shell(<HellooAppsScreen inbox={appsInbox} onOpenApp={(id) => setScreen(`app:${id}`)} onBack={() => setScreen(null)} />);
+  if (typeof screen === "string" && screen.startsWith("app:")) return shell(<HellooAppThreadScreen clientId={screen.slice(4)} onBack={() => { refreshApps(); setScreen("apps"); }} onToast={setToast} onChanged={refreshApps} />);
   if (screen === "requests") {
     const reqs = asks.map((a) => ({ id: a.id, person: Object.assign(hellooPersonFrom(a.person, photos), { business: Boolean(a.person.handle) }), kind: a.kind, text: a.text, when: hellooWhen(a.at) }));
     return shell(<HellooRequestsScreen me={me} requests={reqs} onAllow={(r) => answerAsk(r, "allow")} onDecline={(r) => answerAsk(r, "decline")} onPaid={(r, price) => answerAsk(r, "paid", price)} currency={(myReach && myReach.currency) || (me && me.currency)} onBack={() => setScreen(null)} />);
@@ -2892,7 +2903,7 @@ function HellooRoot() {
 
   // ── Tabs ─────────────────────────────────────────────────────────────
   return shell(<div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}><div data-testid="helloo-tab-swipe" onTouchStart={tabSwipe.props.onTouchStart} onTouchMove={tabSwipe.props.onTouchMove} onTouchEnd={tabSwipe.props.onTouchEnd} onTouchCancel={tabSwipe.props.onTouchCancel} style={{ flex: 1, minHeight: 0, position: "relative", transform: tabSwipe.dx ? `translateX(${tabSwipe.dx}px)` : "none", transition: tabSwipe.dx ? "none" : "transform 0.2s ease" }}>
-    {tab === "chats" && <HellooChatsScreen unreadChats={rows.filter((c) => c.unread > 0 && !c.private)} onBazaar={() => setScreen("bazaar")} paidCards={paidCards} me={me} chats={shownRows} query={query} onSearch={setQuery} filter={filter} onFilter={setFilter} onOpen={(c) => openChat(c.id)} onHold={(c) => setHeldChat(c)} onStart={() => setSheet("start")} onScan={() => setScreen("scan")} onMore={() => setSheet("more")} onMe={openMeOrFaces} onContacts={() => { setContactQuery(""); refreshContacts(); setScreen("contacts"); }} onAdd={() => setSheet("add")} banner={<>{groupInvites.length ? <div data-testid="helloo-group-invites">{groupInvites.map((inv) => <HellooGroupInviteCard key={inv.chatId} invite={inv} busy={inviteBusy === inv.chatId} onJoin={() => joinGroup(inv)} onDecline={() => declineGroup(inv)} />)}</div> : null}{faceBanner}{banner}</>} empty={empty} requests={asks.map((a) => ({ id: a.id, person: hellooPersonFrom(a.person, photos), text: a.text }))} onRequests={() => { refreshAsks(); setScreen("requests"); }} />}
+    {tab === "chats" && <HellooChatsScreen unreadChats={rows.filter((c) => c.unread > 0 && !c.private)} onBazaar={() => setScreen("bazaar")} paidCards={paidCards} me={me} chats={shownRows} query={query} onSearch={setQuery} filter={filter} onFilter={setFilter} onOpen={(c) => openChat(c.id)} onHold={(c) => setHeldChat(c)} onStart={() => setSheet("start")} onScan={() => setScreen("scan")} onMore={() => setSheet("more")} onMe={openMeOrFaces} onContacts={() => { setContactQuery(""); refreshContacts(); setScreen("contacts"); }} onAdd={() => setSheet("add")} banner={<><HellooAppsRow inbox={appsInbox} onOpen={() => { refreshApps(); setScreen("apps"); }} />{groupInvites.length ? <div data-testid="helloo-group-invites">{groupInvites.map((inv) => <HellooGroupInviteCard key={inv.chatId} invite={inv} busy={inviteBusy === inv.chatId} onJoin={() => joinGroup(inv)} onDecline={() => declineGroup(inv)} />)}</div> : null}{faceBanner}{banner}</>} empty={empty} requests={asks.map((a) => ({ id: a.id, person: hellooPersonFrom(a.person, photos), text: a.text }))} onRequests={() => { refreshAsks(); setScreen("requests"); }} />}
     {heldChat && <HellooChatActions chat={heldChat} onClose={() => setHeldChat(null)} items={[
       hellooIsBusiness(heldChat.person)
         ? [HlHomeIcon, "Show on home", false, (on) => setPrefs(heldChat.id, { offHome: !on }), !((chatRows || []).find((c) => c.id === heldChat.id) || heldChat).offHome, "Its paid messages"]
