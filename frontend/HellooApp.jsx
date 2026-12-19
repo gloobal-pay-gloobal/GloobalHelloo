@@ -46,6 +46,9 @@ function hellooDeepLink() {
     // An app's message (?apps=<its client ID>), or the Apps list (?apps=1).
     const apps = url.searchParams.get("apps");
     if (apps) return { apps: /^gt_[0-9a-f]{20}$/.test(apps) ? apps : "1" };
+    // GLOOBAL School's Question Centre (?school=1), or a friend's challenge (?school=<code>).
+    const school = url.searchParams.get("school");
+    if (school) return { school: /^[A-Za-z0-9]{6}$/.test(school) ? school.toUpperCase() : "1" };
     if (url.searchParams.get("calls") || url.searchParams.get("call")) return { calls: true };
     const parsed = typeof parseGloobalPayPayload === "function" ? parseGloobalPayPayload(`${HELLOO_GLOOBAL_SITE}${url.pathname}`) : null;
     if (parsed && parsed.gloobalId) return { gloobalId: parsed.gloobalId };
@@ -680,6 +683,7 @@ function HellooRoot() {
   }, []);
   // Apps that message this person, only with their yes (screens/AppsInbox.jsx).
   const [appsInbox, setAppsInbox] = useStateH9(null);
+  const [schoolCode, setSchoolCode] = useStateH9("");
   const refreshApps = useCallbackH9(() => (typeof hellooAppsApi !== "undefined" ? hellooAppsApi.inbox().then(setAppsInbox).catch(() => {}) : Promise.resolve()), []);
   useEffectH9(() => { if (signedIn) { refreshMyReach(); refreshAsks(); refreshApps(); } }, [signedIn, refreshMyReach, refreshAsks, refreshApps]);
   const allowedIds = new Set(((myReach && myReach.allowed) || []).map((p) => p.accountId));
@@ -790,6 +794,7 @@ function HellooRoot() {
     hellooClearDeepLink();
     if (link.requests) { setScreen("requests"); return; }
     if (link.apps) { refreshApps(); setScreen(link.apps === "1" ? "apps" : `app:${link.apps}`); return; }
+    if (link.school) { setSchoolCode(link.school === "1" ? "" : link.school); setScreen("school"); return; }
     if (link.calls) { setTab("calls"); return; }
     if (link.collection) { setTab("social"); setSocialOpenShelf(link.collection); return; }
     if (link.post) { setTab("social"); setSocialOpenPost(link.boost ? `boost:${link.post}` : link.post); return; }
@@ -2794,7 +2799,7 @@ function HellooRoot() {
     [HlBell, "Notifications", push === "on" ? "On" : push === "blocked" ? "Blocked" : push === "unsupported" ? "Not on this browser" : "Off", "#EA580C"],
     [HlPalette, "Colours", "", "#9333EA"],
     [HlBan, "Blocked people", blocked ? String(blocked.length) : "", "#DC2626"]
-  ]).concat(!standalone && (installEvent || isIos) ? [[HlDownload, "Install Helloo", "Home screen app", "#2563EB"]] : []);
+  ]).concat(activeFace && activeFace.kind === "shop" ? [] : [[HlSchoolCap, "GLOOBAL School", "Question Centre for your children", "#16A34A"]]).concat(!standalone && (installEvent || isIos) ? [[HlDownload, "Install Helloo", "Home screen app", "#2563EB"]] : []);
   const onMeRow = (title) => {
     if (title === "Using Helloo as") { refreshFaces(); setSheet("face-card"); return; }
     if (title === "Shop calls") { setSheet("shop-calls"); return; }
@@ -2810,6 +2815,7 @@ function HellooRoot() {
     }
     if (title === "Who can reach me") { earningsFromMe.current = false; refreshMyReach(); setScreen("reach"); return; }
     if (title === "Privacy") { refreshMyReach(); setSheet("privacy"); return; }
+    if (title === "GLOOBAL School") { setSchoolCode(""); setScreen("school"); return; }
     if (title === "Colours") setScreen("theme");
     else if (title === "Blocked people") { refreshBlocked(); setScreen("blocked"); }
     else if (title === "Notifications") setSheet("notifications");
@@ -2862,6 +2868,7 @@ function HellooRoot() {
     const moneyData = earnings ? { mt, reachNet: earnings.total - earnings.gaveBack, reachRows: earnings.rows.map((r) => ({ person: hellooPersonFrom(r.person, photos), amount: r.amount, messages: r.messages, gaveBack: r.gaveBack || 0, last: r.last })), watched: earnings.watched || { total: 0, rows: [] }, spent: earnings.spent || { total: 0, bought: 0, rows: [] } } : null;
     return shell(<HellooMyMoneyScreen me={me} data={moneyData} loading={!earnings} month={monthLabel(earningsMonth)} onPrevMonth={() => stepMonth(-1)} onNextMonth={() => stepMonth(1)} hasNext={Boolean(earningsMonth)} onOpenPerson={(r) => r.person && r.person.accountId && openChatWith(r.person.accountId)} onOpenBoost={(r) => { setScreen(null); setTab("social"); setSocialOpenPost(`boost:${r.post}`); }} onBack={() => setScreen(earningsFromMe.current ? "me" : "reach")} />);
   }
+  if (screen === "school") return shell(<HellooSchoolScreen startCode={schoolCode} onToast={setToast} onBack={() => { setSchoolCode(""); setScreen(null); }} />);
   if (screen === "apps") return shell(<HellooAppsScreen inbox={appsInbox} onOpenApp={(id) => setScreen(`app:${id}`)} onBack={() => setScreen(null)} />);
   if (typeof screen === "string" && screen.startsWith("app:")) return shell(<HellooAppThreadScreen clientId={screen.slice(4)} onBack={() => { refreshApps(); setScreen("apps"); }} onToast={setToast} onChanged={refreshApps} />);
   if (screen === "requests") {
@@ -2919,6 +2926,7 @@ function HellooRoot() {
     {faceSheets}
     {sheet === "more" && <HellooSheet label="More" onClose={() => setSheet(null)}><HellooCard>{[
       unread > 0 && [HlCheckCheck, "Mark all as read", () => { rows.filter((c) => c.unread).forEach((c) => markRead(c.id)); setSheet(null); }],
+      [HlSchoolCap, "GLOOBAL School · Question Centre", () => { setSheet(null); setSchoolCode(""); setScreen("school"); }],
       [HlUser, "Me · profile & settings", () => { setSheet(null); setScreen("me"); }],
       [HlBan, "Blocked people", () => { setSheet(null); refreshBlocked(); setScreen("blocked"); }],
       [HlPalette, "Colours", () => { setSheet(null); setScreen("theme"); }]
