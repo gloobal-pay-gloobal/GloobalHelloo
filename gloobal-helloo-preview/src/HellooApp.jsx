@@ -587,6 +587,8 @@ import { useState as useStateH56, useEffect as useEffectH56, useRef as useRefH56
 import { AppWindow as HlAppWin, BadgePercent as HlOffer, Flag as HlAppFlag, ExternalLink as HlLinkOut, Check as HlCheckA } from "lucide-react";
 import { useState as useStateH57, useEffect as useEffectH57, useRef as useRefH57 } from "react";
 import { GraduationCap as HlSchoolCap, Flame as HlSchoolFlame, Trophy as HlSchoolTrophy, Swords as HlSchoolSwords, BookOpen as HlSchoolBook, CalendarDays as HlSchoolDay, Medal as HlSchoolMedal, Plus as HlSchoolPlus, Check as HlSchoolCheck, X as HlSchoolX, Share2 as HlSchoolShare, Timer as HlSchoolTimer, Settings as HlSchoolCog } from "lucide-react";
+import { useState as useStateH58, useEffect as useEffectH58 } from "react";
+import { Scissors as HlClipCut, Film as HlClipFilm } from "lucide-react";
 import { useState as useStateH54, useEffect as useEffectH54 } from "react";
 import { useState as useStateH10 } from "react";
 import { useState as useStateH40, useEffect as useEffectH40, useRef as useRefH40, useCallback as useCallbackH40 } from "react";
@@ -86904,6 +86906,90 @@ function HellooSchoolScreen({ onBack, startCode = "", onToast }) {
 }
 
 
+// ───── helloo: screens/FilmClips.jsx ─────
+// src/screens/FilmClips.jsx
+//
+// Clips of paid films (GLOOBAL's server/lib/filmClips.js). A maker of a paid
+// video decides whether other people may post clips of it. When they may,
+// every clip carries a "Watch the full film" link, and a share of each sale
+// through a clip goes to its poster — paid automatically, which the maker
+// agrees to with their PIN. Off until the maker turns it on; copies of a
+// paid film are never allowed.
+
+var hellooClipsApi = {
+  of: (id) => gloobalApiClient.get(`/api/social/posts/${encodeURIComponent(id)}/clips`),
+  set: (id, body) => gloobalApiClient.put(`/api/social/posts/${encodeURIComponent(id)}/clips`, body),
+};
+
+// On a clip: the film it comes from, and its price.
+function HellooFullFilmButton({ post, onOpen, testid = "social-viewer-fullfilm" }) {
+  const c = post && post.clipOf;
+  if (!c) return null;
+  const neat = (n, cur) => hellooMoneyText(n, cur).replace(/\.00(?=\D|$)/g, "");
+  const price = c.pay && c.pay.mode === "once" ? neat(c.pay.price, c.pay.currency) : c.pay ? `${neat(c.pay.perMinute, c.pay.currency)}/min` : "";
+  return <button type="button" data-testid={testid} onClick={() => onOpen(post)} aria-label={`Watch the full film: ${c.title}`} className="v2-tap" style={{ display: "flex", alignItems: "center", gap: 9, maxWidth: "100%", padding: "8px 12px 8px 9px", marginBottom: 10, borderRadius: 12, border: "none", background: "rgba(255,255,255,0.24)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", color: "#fff", cursor: "pointer", fontFamily: T.fontBody, textAlign: "left", textShadow: "0 1px 3px rgba(0,0,0,0.4)" }}>
+    <HlClipFilm size={18} color="#fff" style={{ flexShrink: 0 }} />
+    <span style={{ minWidth: 0 }}><span style={{ display: "block", fontSize: 13, fontWeight: 800 }}>Watch the full film</span><span style={{ display: "block", fontSize: 12, fontWeight: 600, opacity: 0.92, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.title}{price ? ` · ${price}` : ""}</span></span>
+  </button>;
+}
+
+function HellooClipNumber({ label, value, onChange, min, max, unit, testid }) {
+  return <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderTop: `1px solid ${T.line}` }}>
+    <span style={{ flex: 1, fontSize: 14, color: T.ink, fontWeight: 600 }}>{label}</span>
+    <button type="button" aria-label={`Less: ${label}`} onClick={() => onChange(Math.max(min, value - (max > 50 ? 5 : 1)))} style={{ width: 32, height: 32, borderRadius: 10, border: `1.5px solid ${T.line}`, background: "none", color: T.ink, fontSize: 18, fontWeight: 800, cursor: "pointer" }}>−</button>
+    <span data-testid={testid} style={{ minWidth: 56, textAlign: "center", fontSize: 14.5, fontWeight: 800, color: T.ink }}>{value}{unit}</span>
+    <button type="button" aria-label={`More: ${label}`} onClick={() => onChange(Math.min(max, value + (max > 50 ? 5 : 1)))} style={{ width: 32, height: 32, borderRadius: 10, border: `1.5px solid ${T.line}`, background: "none", color: T.ink, fontSize: 18, fontWeight: 800, cursor: "pointer" }}>+</button>
+  </div>;
+}
+
+// The maker's rules for clips of their paid film.
+function HellooFilmClipsSheet({ post, onClose, onToast }) {
+  useHellooBackLayer(true, onClose);
+  const [view, setView] = useStateH58(null);
+  const [r, setR] = useStateH58(null);
+  const [pin, setPin] = useStateH58("");
+  const [busy, setBusy] = useStateH58(false);
+  const [err, setErr] = useStateH58("");
+  useEffectH58(() => { hellooClipsApi.of(post.id).then((v) => { setView(v); setR(Object.assign({}, v.rules)); }).catch((e) => setErr((e && e.message) || "Couldn't open this.")); }, [post.id]);
+  const set = (k) => (v) => setR((x) => Object.assign({}, x, { [k]: v }));
+  const needsPin = r && r.allowed && r.share > 0 && !(view && view.rules.agreed && view.rules.share === r.share);
+  const save = () => {
+    setBusy(true); setErr("");
+    hellooClipsApi.set(post.id, { allowed: r.allowed, maxSeconds: r.maxSeconds, blockLastMinutes: r.blockLastMinutes, maxCoverage: r.maxCoverage, perPage: r.perPage, share: r.share, pin }).then((out) => {
+      setBusy(false); setPin("");
+      onToast(out.rules.allowed ? "Clips are on · each one links to your film" : "Clips are off · copies stay blocked");
+      onClose();
+    }).catch((e) => { setBusy(false); setPin(""); setErr((e && e.message) || "Couldn't save that."); });
+  };
+  return <div data-testid="film-clips" style={{ position: "absolute", inset: 0, zIndex: 76, background: HT.screenBg || T.bg, display: "flex", flexDirection: "column", fontFamily: T.fontBody }}>
+    <style>{"[data-testid=helloo-bottom-bar]{display:none !important}"}</style>
+    <HellooTop left={<NavBackButton onClick={onClose} />} title="Clips by others" subtitle={String(post.caption || "").split("\n")[0].slice(0, 40) || "Your film"} />
+    <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "4px 16px 20px" }}>
+      {!r ? <div style={{ padding: 10, color: T.inkSoft, fontSize: 13 }}>{err || "Opening…"}</div> : <>
+        <HellooCard style={{ marginBottom: 12 }}><div style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 14px" }}>
+          <HlClipCut size={20} color={T.accent} />
+          <span style={{ flex: 1, fontSize: 14, color: T.ink, lineHeight: 1.45 }}><b>Let people post clips</b><br /><span style={{ fontSize: 12.5, color: T.inkSoft }}>Each clip gets a "Watch the full film" link. Full copies are always blocked.</span></span>
+          <HellooAppSwitch on={r.allowed} onFlip={() => set("allowed")(!r.allowed)} label="Let people post clips" testid="film-clips-allowed" />
+        </div></HellooCard>
+        {r.allowed ? <HellooCard style={{ marginBottom: 12 }}>
+          <div style={{ padding: "11px 14px 4px", fontSize: 12.5, fontWeight: 800, color: T.inkSoft }}>Your rules</div>
+          <HellooClipNumber label="Longest clip" value={r.maxSeconds} onChange={set("maxSeconds")} min={5} max={120} unit=" s" testid="film-clips-seconds" />
+          <HellooClipNumber label="Keep the ending (no clips from the last…)" value={r.blockLastMinutes} onChange={set("blockLastMinutes")} min={0} max={60} unit=" min" testid="film-clips-ending" />
+          <HellooClipNumber label="Most of the film in clips" value={r.maxCoverage} onChange={set("maxCoverage")} min={5} max={50} unit="%" testid="film-clips-coverage" />
+          <HellooClipNumber label="Clips per page" value={r.perPage} onChange={set("perPage")} min={1} max={20} unit="" testid="film-clips-perpage" />
+          <HellooClipNumber label="Share to the clip's poster" value={r.share} onChange={set("share")} min={0} max={30} unit="%" testid="film-clips-share" />
+        </HellooCard> : null}
+        {r.allowed && r.share > 0 ? <div style={{ padding: "11px 14px", borderRadius: 14, background: HT.freeSoft, color: HT.free, fontSize: 12.5, fontWeight: 700, lineHeight: 1.45, marginBottom: 12 }}>When someone buys the film through a clip, {r.share}% of what they pay goes from you to the person who posted the clip, automatically. GLOOBAL keeps nothing.</div> : null}
+        {view && view.clips ? <div data-testid="film-clips-stats" style={{ fontSize: 13, color: T.inkSoft, margin: "0 4px 12px" }}>{view.clips} {view.clips === 1 ? "clip" : "clips"} by {view.posters} {view.posters === 1 ? "person" : "people"} · {view.covered}% of the film · {view.salesThroughClips} {view.salesThroughClips === 1 ? "sale" : "sales"} through clips · {hellooMoneyText(view.sharedOut, view.currency)} shared</div> : null}
+        {needsPin ? <GloobalPinField testid="film-clips-pin" value={pin} onChange={(v) => { setPin(v); setErr(""); }} title="Agree to the clip share" note="Enter your GLOOBAL PIN" /> : null}
+        {err ? <div role="alert" style={{ fontSize: 13, fontWeight: 700, color: T.negative, margin: "8px 2px" }}>{err}</div> : null}
+      </>}
+    </div>
+    <div style={{ padding: "10px 16px calc(16px + env(safe-area-inset-bottom, 0px))" }}><span data-testid="film-clips-save" style={{ display: "flex" }}><HellooPrimary disabled={!r || busy || (needsPin && pin.length < 4)} onClick={save}>{busy ? "Saving…" : needsPin ? "Agree with PIN" : "Save"}</HellooPrimary></span></div>
+  </div>;
+}
+
+
 // ───── helloo: screens/GamesCompete.jsx ─────
 // src/screens/GamesCompete.jsx
 //
@@ -87936,6 +88022,7 @@ function SocialPostCard({ post, photos, act, muted, onMuted }) {
       {tag ? <span style={{ position: "absolute", left: 14, right: video ? 56 : 14, bottom: 14 }}><SocialTagCard tag={tag} onShopItem={act.shopItem} /></span> : null}
       {!tag && a && a.side === "shop" && !post.mine && act.shop ? <button type="button" data-testid="social-post-shop" onClick={(e) => { e.stopPropagation(); act.shop(a); }} className="v2-tap" style={{ position: "absolute", left: 14, bottom: 14, display: "inline-flex", alignItems: "center", gap: 7, height: 38, padding: "0 15px 0 12px", border: "none", borderRadius: 999, background: "rgba(255,255,255,0.94)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", boxShadow: "0 10px 26px -14px rgba(0,0,0,0.5)", color: T.ink, fontSize: 13.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}><WxBag size={16} color={T.accent} />Shop</button> : null}
       {burst ? <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}><SxHeart size={96} color="#fff" fill="#fff" style={{ filter: "drop-shadow(0 8px 24px rgba(0,0,0,0.35))" }} /></span> : null}
+      {post.clipOf && act.fullFilm ? <span style={{ position: "absolute", left: 10, bottom: 0, right: 10, zIndex: 2 }} onClick={(e) => e.stopPropagation()}><HellooFullFilmButton post={post} onOpen={act.fullFilm} testid="social-post-fullfilm" /></span> : null}
     </div>
     {(() => {
       // One row, one size: every action is a 24px line icon in a 34px-high
@@ -88136,6 +88223,7 @@ function HellooSocialHome({ me, faces, photos, chats = [], onSendPost, openPost 
   const [more, setMore] = useStateH40(null);
   // Boosting one of your posts: its screen (make one, or see how it is going).
   const [boosting, setBoosting] = useStateH40(null);
+  const [clipsFor, setClipsFor] = useStateH40(null);
   const [compose, setCompose] = useStateH40("");
   // The phone's Back closes what is open on top, newest first, before it
   // leaves Social (the Create sheet and other sheets say so themselves).
@@ -88254,7 +88342,10 @@ function HellooSocialHome({ me, faces, photos, chats = [], onSendPost, openPost 
     collect: (post) => setCollectFor(post),
     mine: () => setMine(true),
     // From a reel to its full video.
-    fullVideo: (reel) => { if (!reel.fullVideo) return; socialApi.one(reel.fullVideo).then((r) => { if (r && r.post) setOpen(r.post); }).catch(() => onToast("That video isn't up any more.")); }
+    fullVideo: (reel) => { if (!reel.fullVideo) return; socialApi.one(reel.fullVideo).then((r) => { if (r && r.post) setOpen(r.post); }).catch(() => onToast("That video isn't up any more.")); },
+    // From a clip of someone's paid film to the film (FilmClips.jsx): bought
+    // from here, the clip's poster gets the film's clip share.
+    fullFilm: (clip) => { if (!clip.clipOf) return; socialApi.one(clip.clipOf.film).then((r) => { if (r && r.post) setOpen(Object.assign({}, r.post, { viaClip: clip.id })); }).catch(() => onToast("That film isn't up any more.")); }
   };
   const posted = (post) => {
     setCompose(""); setView("feed");
@@ -88295,8 +88386,9 @@ function HellooSocialHome({ me, faces, photos, chats = [], onSendPost, openPost 
     {talk ? <SocialComments post={talk} photos={photos} onCards={seen} onCount={(n) => patch(talk.id, (p) => Object.assign({}, p, { comments: n }))} onClose={() => setTalk(null)} onToast={onToast} onMention={(c) => { setTalk(null); setOpen(null); act.profile(c); }} /> : null}
     {connectFor ? <SocialFullVideoPick current={connectFor.fullVideo || ""} onClose={() => setConnectFor(null)} onPick={(v) => { const reel = connectFor; setConnectFor(null); socialApi.fullVideo(reel.id, v ? v.id : null).then((r) => { patch(reel.id, (p) => Object.assign({}, p, { fullVideo: r.fullVideo })); onToast(r.fullVideo ? "Full video connected · swipe across to it" : "Full video taken off"); }).catch((e) => onToast((e && e.message) || "Couldn't do that.")); }} /> : null}
     {boosting ? <SocialBoost post={boosting} onClose={() => setBoosting(null)} onToast={onToast} /> : null}
+    {clipsFor ? <HellooFilmClipsSheet post={clipsFor} onClose={() => setClipsFor(null)} onToast={onToast} /> : null}
     {more ? <HellooSheet label="Post" onClose={() => setMore(null)}><HellooCard>{(more.mine
-      ? [[SxBoost, "Boost post", () => { const r = more; setMore(null); setBoosting(r); }], ...(more.format === "reel" ? [[SxVideo, more.fullVideo ? "Change the full video" : "Connect the full video", () => { const r = more; setMore(null); setConnectFor(r); }]] : []), [HlTrash, "Delete post", () => { const id = more.id; setMore(null); socialApi.remove(id).then(() => { drop(id); onToast("Post deleted"); }).catch((err) => onToast((err && err.message) || "Couldn't delete it.")); }, true]]
+      ? [[SxBoost, "Boost post", () => { const r = more; setMore(null); setBoosting(r); }], ...(more.format === "video" && more.pay && more.pay.mode !== "free" ? [[SxVideo, "Clips by others", () => { const r = more; setMore(null); setClipsFor(r); }]] : []), ...(more.format === "reel" ? [[SxVideo, more.fullVideo ? "Change the full video" : "Connect the full video", () => { const r = more; setMore(null); setConnectFor(r); }]] : []), [HlTrash, "Delete post", () => { const id = more.id; setMore(null); socialApi.remove(id).then(() => { drop(id); onToast("Post deleted"); }).catch((err) => onToast((err && err.message) || "Couldn't delete it.")); }, true]]
       : [[HlUser, "View profile", () => { const a = more.author; setMore(null); openProfile(a); }], [HlChat, "Message", () => { const a = more.author; setMore(null); onOpenChat(a); }], [HlFlag, "Report", () => { const id = more.id; setMore(null); socialApi.report(id, "").then(() => onToast("Reported · thank you")).catch(() => onToast("Couldn't report right now.")); }, true]]
     ).map(([Icon, title, fn, danger], i) => <HellooRow key={title} Icon={Icon} title={title} first={i === 0} onPress={fn} danger={danger} color={danger ? T.negative : T.accent} />)}</HellooCard></HellooSheet> : null}
     {story !== null && stories[story] ? <SocialStatusViewer people={stories} start={story} photos={photos} muted={muted} onMuted={setMuted} onToast={onToast} onMessage={onOpenChat} onClose={() => setStory(null)} onProfile={(c) => { setStory(null); openProfile(c); }} onDelete={(id) => { setStory(null); socialApi.remove(id).then(() => { loadStories(); onToast("Status removed"); }).catch(() => onToast("Couldn't remove it.")); }} /> : null}
@@ -88811,7 +88903,7 @@ function useSocialWatch(post, act, active) {
     if (!pinValue) { setPin(true); return; }
     setPin(false);
     setState((st) => Object.assign({}, st, { busy: true, err: "" }));
-    socialApi.watchStart(post.id, { pin: pinValue, saw: q.mode === "once" ? { price: q.price } : { perMinute: q.perMinute } }).then((r) => {
+    socialApi.watchStart(post.id, Object.assign({ pin: pinValue, saw: q.mode === "once" ? { price: q.price } : { perMinute: q.perMinute } }, post.viaClip ? { viaClip: post.viaClip } : {})).then((r) => {
       const a = r.access || {};
       played.current = 0; setOut(false);
       if (a.watchId) watchRef.current = { id: a.watchId };
@@ -88877,7 +88969,7 @@ function SocialViewer({ post, photos, act, muted, onMuted, onBack, embedded = fa
       {side(SxViews, socialCount(post.views || 0), null, null, `${post.views || 0} ${(post.views || 0) === 1 ? "person" : "people"} saw this`, "social-viewer-views")}
       {side(SxLines, "", () => act.more(post), null, "More", "social-viewer-more")}
     </div>
-    <div style={{ position: "absolute", left: 16, right: 72, bottom: `calc(${tag ? 100 : 30}px + env(safe-area-inset-bottom, 0px))`, color: "#fff" }}>{chip}{post.fullVideo ? <button type="button" data-testid="social-viewer-fullvideo" onClick={() => act.fullVideo(post)} aria-label="Watch the full video" className="v2-tap" style={{ display: "inline-flex", alignItems: "center", gap: 7, height: 32, padding: "0 12px 0 10px", marginBottom: 10, borderRadius: 10, border: "none", background: "rgba(255,255,255,0.22)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", color: "#fff", fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody, textShadow: "0 1px 3px rgba(0,0,0,0.4)" }}><SxVideo size={16} color="#fff" />Full video<HlChevron size={15} color="#fff" /></button> : null}<div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}><button onClick={() => { onBack(); act.profile(post.author); }} className="v2-tap" style={{ display: "flex", alignItems: "center", gap: 8, border: "none", background: "none", padding: 0, cursor: "pointer", minWidth: 0, flexShrink: 1 }}><SocialFace card={post.author} photos={photos} size={34} /><SocialName card={post.author} size={14.5} color="#fff" /></button>{!post.mine && !act.isFollowing(post.author) ? <span style={{ display: "inline-flex", flexShrink: 0 }}><SocialFollowButton card={post.author} act={act} kind="glass" testid="social-viewer-follow" /></span> : null}</div>{socialCaptionShown(post.caption) ? <div style={{ fontSize: 14, marginTop: 9, lineHeight: 1.4, maxHeight: 80, overflowY: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><SocialCaption text={post.caption} onTag={(t) => { onBack(); act.tag(t); }} mentions={post.mentions} onMention={(c) => { onBack(); act.profile(c); }} color="#fff" /></div> : null}</div>
+    <div style={{ position: "absolute", left: 16, right: 72, bottom: `calc(${tag ? 100 : 30}px + env(safe-area-inset-bottom, 0px))`, color: "#fff" }}>{chip}{post.clipOf && act.fullFilm ? <HellooFullFilmButton post={post} onOpen={act.fullFilm} /> : null}{post.fullVideo ? <button type="button" data-testid="social-viewer-fullvideo" onClick={() => act.fullVideo(post)} aria-label="Watch the full video" className="v2-tap" style={{ display: "inline-flex", alignItems: "center", gap: 7, height: 32, padding: "0 12px 0 10px", marginBottom: 10, borderRadius: 10, border: "none", background: "rgba(255,255,255,0.22)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", color: "#fff", fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody, textShadow: "0 1px 3px rgba(0,0,0,0.4)" }}><SxVideo size={16} color="#fff" />Full video<HlChevron size={15} color="#fff" /></button> : null}<div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}><button onClick={() => { onBack(); act.profile(post.author); }} className="v2-tap" style={{ display: "flex", alignItems: "center", gap: 8, border: "none", background: "none", padding: 0, cursor: "pointer", minWidth: 0, flexShrink: 1 }}><SocialFace card={post.author} photos={photos} size={34} /><SocialName card={post.author} size={14.5} color="#fff" /></button>{!post.mine && !act.isFollowing(post.author) ? <span style={{ display: "inline-flex", flexShrink: 0 }}><SocialFollowButton card={post.author} act={act} kind="glass" testid="social-viewer-follow" /></span> : null}</div>{socialCaptionShown(post.caption) ? <div style={{ fontSize: 14, marginTop: 9, lineHeight: 1.4, maxHeight: 80, overflowY: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><SocialCaption text={post.caption} onTag={(t) => { onBack(); act.tag(t); }} mentions={post.mentions} onMention={(c) => { onBack(); act.profile(c); }} color="#fff" /></div> : null}</div>
     {tag ? <div style={{ position: "absolute", left: 12, right: 12, bottom: "calc(22px + env(safe-area-inset-bottom, 0px))" }}><SocialTagCard tag={tag} onShopItem={act.shopItem} /></div> : null}
     {/* A priced video: its price at the top; while it plays, what it has cost
         so far. Before it may play: what it costs and what your balance covers. */}
