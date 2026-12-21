@@ -3232,7 +3232,7 @@ function resolveLocationLabel(observation) {
 // address uses it: placing a shop on the right side of a road needs metres,
 // and the person is standing there waiting for it, whereas a payment's
 // provenance needs only the city and must not hold up a payment.
-function captureBrowserGeo({ timeoutMs = 4000, highAccuracy = false } = {}) {
+function captureBrowserGeo({ timeoutMs = 4000, highAccuracy = false, maximumAge = 0 } = {}) {
   return new Promise((resolve) => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       resolve(new LocationObservation({ status: LOCATION_STATUS.UNAVAILABLE }));
@@ -3253,10 +3253,44 @@ function captureBrowserGeo({ timeoutMs = 4000, highAccuracy = false } = {}) {
         observedAt: /* @__PURE__ */ new Date()
       })),
       (err) => done(new LocationObservation({ status: err && err.code === 1 ? LOCATION_STATUS.DENIED : err && err.code === 3 ? LOCATION_STATUS.TIMEOUT : LOCATION_STATUS.UNAVAILABLE })),
-      { timeout: timeoutMs, maximumAge: 0, enableHighAccuracy: Boolean(highAccuracy) }
+      { timeout: timeoutMs, maximumAge: Math.max(0, Number(maximumAge) || 0), enableHighAccuracy: Boolean(highAccuracy) }
     );
     setTimeout(() => done(new LocationObservation({ status: LOCATION_STATUS.TIMEOUT })), timeoutMs + 250);
   });
+}
+
+// "Payment and Bazaar still report location as unavailable even when
+// location is enabled" (reviewer, 21 Dec 2026). Every caller asked ONE way,
+// once, and refused any saved fix (maximumAge 0):
+//   - payments asked for a network fix only. On Android with "Google
+//     Location Accuracy" off, or a laptop whose system location is off,
+//     that fails (code 2) or never answers, though GPS would work;
+//   - the Bazaar map asked for GPS only, which indoors often never answers,
+//     though a network fix would.
+// This asks the quick way first (network, or a fix the phone already has
+// from the last minute), and if that does not answer, the other way, before
+// calling location unavailable. A "no" from the person (code 1) is final:
+// asking again would only fail again.
+var GLOOBAL_GEO_SAVED_FIX_MS = 60000;
+var GLOOBAL_GEO_QUICK_TRY_MS = 6000;
+async function captureBrowserGeoSure({ timeoutMs = 8000, preferHighAccuracy = false } = {}) {
+  // preferHighAccuracy: screens that place a pin on a map ask for GPS
+  // first and fall back to the network fix; everything else the reverse.
+  const first = await captureBrowserGeo({
+    timeoutMs: preferHighAccuracy ? timeoutMs : Math.min(GLOOBAL_GEO_QUICK_TRY_MS, timeoutMs),
+    highAccuracy: preferHighAccuracy,
+    maximumAge: GLOOBAL_GEO_SAVED_FIX_MS
+  });
+  if (first.status === LOCATION_STATUS.AVAILABLE || first.status === LOCATION_STATUS.DENIED) return first;
+  const second = await captureBrowserGeo({
+    timeoutMs: preferHighAccuracy ? Math.min(GLOOBAL_GEO_QUICK_TRY_MS, timeoutMs) : timeoutMs,
+    highAccuracy: !preferHighAccuracy,
+    maximumAge: GLOOBAL_GEO_SAVED_FIX_MS
+  });
+  if (second.status === LOCATION_STATUS.AVAILABLE || second.status === LOCATION_STATUS.DENIED) return second;
+  // Neither answered. "Unavailable" (the phone has no fix to give, usually
+  // its location switched off) says more than "timed out", so it wins.
+  return first.status === LOCATION_STATUS.UNAVAILABLE ? first : second;
 }
 
 
@@ -17888,7 +17922,7 @@ function createPaymentLocationGate() {
       if (reusable) return { ok: true, observation: reusable, reason: null };
     }
 
-    const observation = await captureBrowserGeo({
+    const observation = await captureBrowserGeoSure({
       timeoutMs: retry ? PAYMENT_LOCATION_RETRY_TIMEOUT_MS : PAYMENT_LOCATION_TIMEOUT_MS
     }).catch(
       // captureBrowserGeo documents that it never rejects. This is a belt
@@ -54235,7 +54269,7 @@ function RentListingEditor({ listing, onBack, onSaved }) {
   };
   const locate = async () => {
     setErr("");
-    const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true });
+    const seen = await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true });
     if (seen && seen.status === LOCATION_STATUS.AVAILABLE) setPin({ lat: seen.latitude, lng: seen.longitude });
     else setErr("Location is off. Turn it on, or tap the map where the place is.");
   };
@@ -54361,7 +54395,7 @@ function RentFilterSheet({ filters, count, onChange, onClose, onToast }) {
     if (f.km === km && f.here) { set({ km: 0 }); return; }
     if (f.here) { set({ km }); return; }
     setBusy(true);
-    const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true });
+    const seen = await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true });
     setBusy(false);
     if (seen && seen.status === LOCATION_STATUS.AVAILABLE) set({ km, here: { lat: seen.latitude, lng: seen.longitude } });
     else if (onToast) onToast("Location is off, so Near me can't work.");
@@ -55249,7 +55283,7 @@ function GloobalPinScreen({ start, typed, countryIso, onCancel, onConfirm, onToa
     if (at) return undefined;
     let live = true;
     (async () => {
-      const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true });
+      const seen = await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true });
       if (!live) return;
       if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { setAt({ lat: seen.latitude, lng: seen.longitude, zoom: GLOOBAL_MAP_PIN_ZOOM }); return; }
       const places = typed ? await GloobalApi.geoSearch(typed) : [];
@@ -55303,7 +55337,7 @@ function GloobalPinMap({ at, onCancel, onConfirm, onToast }) {
   const here = async () => {
     if (locBusy) return;
     setLocBusy(true);
-    const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true });
+    const seen = await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true });
     setLocBusy(false);
     if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { setLocTrouble(null); if (map) map.flyTo({ center: [seen.longitude, seen.latitude], zoom: GLOOBAL_MAP_PIN_ZOOM }); return; }
     setLocTrouble(await gloobalLocationTrouble(seen));
@@ -56817,7 +56851,7 @@ function UsedMarket({ here, onHere, onClose, onPay, onChat }) {
     if (!k) { setKm(0); return; }
     if (here) { setKm(k); return; }
     setLocating(true);
-    const seen = typeof captureBrowserGeo === "function" ? await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true }).catch(() => null) : null;
+    const seen = typeof captureBrowserGeoSure === "function" ? await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true }).catch(() => null) : null;
     setLocating(false);
     if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { onHere({ lat: seen.latitude, lng: seen.longitude }); setKm(k); return; }
     say(seen && seen.status === LOCATION_STATUS.DENIED ? "Location is blocked. Allow it in your browser settings to see what is near you." : "Couldn't find your location. Try again near a window or outside.");
@@ -56962,7 +56996,7 @@ function UsedSell({ here, onHere, onBack, onDone, say }) {
   };
   const locate = async () => {
     setBusy("place");
-    const seen = typeof captureBrowserGeo === "function" ? await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true }).catch(() => null) : null;
+    const seen = typeof captureBrowserGeoSure === "function" ? await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true }).catch(() => null) : null;
     setBusy("");
     if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { onHere({ lat: seen.latitude, lng: seen.longitude }); return; }
     say(seen && seen.status === LOCATION_STATUS.DENIED ? "Location is blocked. Allow it in your browser settings." : "Couldn't find your location. Try again near a window or outside.");
@@ -57287,7 +57321,7 @@ function NeedAsk({ here, onHere, onBack, onDone, say, initialTitle = "" }) {
     setBusy(true);
     let place = here;
     if (!place && typeof captureBrowserGeo === "function") {
-      const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true }).catch(() => null);
+      const seen = await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true }).catch(() => null);
       if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { place = { lat: seen.latitude, lng: seen.longitude }; onHere(place); }
     }
     // No place, no ask: it could not be shown to anybody near.
@@ -57347,7 +57381,7 @@ function NeedsMarket({ here, onHere, onClose, onChat, startAsk = "" }) {
   const findPlace = async () => {
     if (here || locating) return;
     setLocating(true); setPlaceState("");
-    const seen = typeof captureBrowserGeo === "function" ? await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true }).catch(() => null) : null;
+    const seen = typeof captureBrowserGeoSure === "function" ? await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true }).catch(() => null) : null;
     setLocating(false);
     if (seen && seen.status === LOCATION_STATUS.AVAILABLE) { onHere({ lat: seen.latitude, lng: seen.longitude }); return; }
     setPlaceState(seen && seen.status === LOCATION_STATUS.DENIED ? "blocked" : "lost");
@@ -58005,7 +58039,7 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
         if (typeof navigator === "undefined" || !navigator.permissions || !navigator.permissions.query) return;
         const p = await navigator.permissions.query({ name: "geolocation" });
         if (!p || p.state !== "granted") return;
-        const seen = await captureBrowserGeo({ timeoutMs: 8000, highAccuracy: false });
+        const seen = await captureBrowserGeoSure({ timeoutMs: 8000 });
         if (live && seen && seen.status === LOCATION_STATUS.AVAILABLE) setQuietHere({ lat: seen.latitude, lng: seen.longitude });
       } catch (e) { /* no location is not an error: the order is most paid */ }
     })();
@@ -58139,7 +58173,7 @@ function BazaarSection({ query = "", countryIso = "", excludeSymbolId = "", owne
   const afterLocate = useRef35(null);
   const locate = async () => {
     setLocating(true);
-    const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true });
+    const seen = await captureBrowserGeoSure({ timeoutMs: 12000 });
     setLocating(false);
     if (seen && seen.status === LOCATION_STATUS.AVAILABLE) {
       setHere({ lat: seen.latitude, lng: seen.longitude });
@@ -70551,7 +70585,7 @@ function ProjectSiteCard({ site, busy, onSave }) {
   const locate = async () => {
     setErr(""); setLocating(true);
     try {
-      const seen = await captureBrowserGeo({ timeoutMs: 12000, highAccuracy: true });
+      const seen = await captureBrowserGeoSure({ timeoutMs: 12000, preferHighAccuracy: true });
       if (seen && seen.status === LOCATION_STATUS.AVAILABLE) setPin({ lat: Math.round(seen.latitude * 1e6) / 1e6, lng: Math.round(seen.longitude * 1e6) / 1e6 });
       else setErr("Location is off. Turn it on at the site, or paste a map link.");
     } finally { setLocating(false); }
