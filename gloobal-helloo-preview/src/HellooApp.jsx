@@ -92410,7 +92410,10 @@ function HellooRoot() {
     hellooApi.saveReach({ hideLastSeen: hide }).then(() => setToast(hide ? "Nobody sees when you're online now" : "People you chat with see when you're online")).catch((err) => { setMyReach((r) => (r ? Object.assign({}, r, { hideLastSeen: !hide }) : r)); setToast(err.message); });
   };
   const agreedRef = useRefH9(new Set());
-  const pinCacheRef = useRefH9({ pin: null, at: 0 });
+  // No PIN is remembered between payments. It used to be, for five minutes
+  // (paid messages and paid calls), so a second payment went through with no
+  // PIN pad at all: the founder saw it as "sometimes it skips the PIN"
+  // (21 Dec 2026). An account set to PIN is asked for it every time.
   const reachSaveTimer = useRefH9(null);
   const refreshMyReach = useCallbackH9(() => hellooApi.reach().then((r) => { if (r && r.people && r.business) setMyReach(r); }).catch(() => {}), []);
   const refreshMyReachRef = useRefH9(refreshMyReach);
@@ -92809,8 +92812,7 @@ function HellooRoot() {
     return chat ? hellooPersonFrom(chat.person, photos) : null;
   };
   const payAndSend = async (gate, pinGiven) => {
-    const fresh = pinCacheRef.current.pin && Date.now() - pinCacheRef.current.at < 5 * 60e3;
-    const pinValue = pinGiven || (fresh ? pinCacheRef.current.pin : null);
+    const pinValue = pinGiven || null;
     if (!pinValue) { setReachPin(gate); return; }
     setReachPin(null);
     setPriceGate((g) => (g ? Object.assign({}, g, { busy: true }) : g));
@@ -92826,13 +92828,11 @@ function HellooRoot() {
         payMethod: "helloo-reach",
         idempotencyKey: `helloo-reach-${hellooClientId()}`
       });
-      pinCacheRef.current = { pin: pinValue, at: Date.now() };
       agreedRef.current.add(gate.person.accountId);
       setPriceGate(null);
       const reachRef = result && result.transaction && result.transaction.referenceId;
       await sendMessage(gate.chatId, Object.assign({}, gate.body, { reachRef }));
     } catch (err) {
-      pinCacheRef.current = { pin: null, at: 0 };
       setPriceGate((g) => (g ? Object.assign({}, g, { busy: false }) : g));
       setToast(gloobalApiIsUnreachable(err) ? "The GLOOBAL server is waking up. Try again." : err.message);
     }
@@ -93791,7 +93791,6 @@ function HellooRoot() {
       // balance and how long it lets you talk, then call.
       if (code === "call_needs_allow") { setCallGate({ kind: "ask", person, video, rule, text: "" }); return; }
       if (["call_payment_required", "call_wallet_empty", "call_other_money", "pin_wrong"].includes(code) && rule && rule.perMinute) {
-        if (code === "pin_wrong") pinCacheRef.current = { pin: null, at: 0 };
         setCallGate({ kind: "pay", person, video, rule, busy: false });
         if (paid) setToast(err.message);
         return;
@@ -93807,15 +93806,13 @@ function HellooRoot() {
     setPendingCallback(null);
     if (c) startCall(hellooCallFrom(c, photos).person, pendingCallback.video);
   }, [pendingCallback, callLog]);
-  // Say yes to the rate with your PIN (once in five minutes), then ring.
+  // Say yes to the rate with your PIN (every call), then ring.
   // Nothing is paid now: the seconds are paid as the call runs.
   const callPaid = (pinGiven) => {
     const g = callGate;
     if (!g || g.kind !== "pay" || g.busy) return;
-    const fresh = pinCacheRef.current.pin && Date.now() - pinCacheRef.current.at < 5 * 60e3;
-    const pinValue = pinGiven || (fresh ? pinCacheRef.current.pin : null);
+    const pinValue = pinGiven || null;
     if (!pinValue) { setCallGate(Object.assign({}, g, { pin: true })); return; }
-    pinCacheRef.current = { pin: pinValue, at: Date.now() };
     setCallGate(Object.assign({}, g, { pin: false, busy: true }));
     startCall(g.person, g.video, { perMinute: g.rule.perMinute, pin: pinValue });
   };
