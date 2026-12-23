@@ -562,6 +562,7 @@ function useHellooLive(enabled, onEvent, sendRef) {
         if (frame.type === "ready") {
           retry = 0;
           setStatus("live");
+          tellSeen();
           if (handler.current) handler.current({ type: "ready" });
           return;
         }
@@ -587,9 +588,20 @@ function useHellooLive(enabled, onEvent, sendRef) {
       retry += 1;
       timer = setTimeout(connect, wait);
     };
+    // (23 Dec 2026, the founder: "I have not seen any kind of Helloo
+    // notification".) The server sent a notification only when this account
+    // had no socket open — but a phone keeps the socket for minutes after
+    // Helloo goes to the background or the screen locks, so it never sent
+    // one. The socket now says whether Helloo is on screen; the server
+    // notifies whenever nobody is looking, socket or not.
+    const tellSeen = () => {
+      try { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: document.visibilityState === "visible" ? "here" : "away" })); } catch (e) { /* closing */ }
+    };
     const wake = () => {
+      tellSeen();
       if (document.visibilityState === "visible" && !ws) { retry = 0; clearTimeout(timer); connect(); }
     };
+    window.addEventListener("pagehide", tellSeen);
     connect();
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("online", wake);
@@ -598,6 +610,7 @@ function useHellooLive(enabled, onEvent, sendRef) {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
+      window.removeEventListener("pagehide", tellSeen);
       if (ws) try { ws.close(); } catch (e) { /* closing */ }
     };
   }, [enabled]);

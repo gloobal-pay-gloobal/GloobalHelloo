@@ -1763,6 +1763,17 @@ function HellooRoot() {
   // ── Push ─────────────────────────────────────────────────────────────
   const [push, setPush] = useStateH9(() => (hellooPushSupported() ? (Notification.permission === "granted" ? "on" : Notification.permission === "denied" ? "blocked" : "off") : "unsupported"));
   useEffectH9(() => { if (signedIn && push === "on") hellooPushSync(false).then(setPush).catch(() => {}); }, [signedIn]);
+  // The card on Home that asks (screens/Chats.jsx HellooPushAsk): until
+  // notifications are on, or for a week after "Not now".
+  const PUSH_ASK_LATER_KEY = "helloo.pushAsk.laterUntil.v1";
+  const [pushLaterUntil, setPushLaterUntil] = useStateH9(() => { try { return Number(localStorage.getItem(PUSH_ASK_LATER_KEY)) || 0; } catch (e) { return 0; } });
+  const onIphone = typeof navigator !== "undefined" && /iPhone|iPad|iPod/.test(navigator.userAgent || "");
+  const showPushAsk = signedIn && Date.now() > pushLaterUntil && (push === "off" || (push === "unsupported" && onIphone));
+  const pushAskLater = () => {
+    const until = Date.now() + 7 * 864e5;
+    try { localStorage.setItem(PUSH_ASK_LATER_KEY, String(until)); } catch (e) { /* private mode */ }
+    setPushLaterUntil(until);
+  };
   const turnOnPush = async () => {
     try {
       const state = await hellooPushSync(true);
@@ -2916,7 +2927,7 @@ function HellooRoot() {
 
   // ── Tabs ─────────────────────────────────────────────────────────────
   return shell(<div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}><div data-testid="helloo-tab-swipe" onTouchStart={tabSwipe.props.onTouchStart} onTouchMove={tabSwipe.props.onTouchMove} onTouchEnd={tabSwipe.props.onTouchEnd} onTouchCancel={tabSwipe.props.onTouchCancel} style={{ flex: 1, minHeight: 0, position: "relative", transform: tabSwipe.dx ? `translateX(${tabSwipe.dx}px)` : "none", transition: tabSwipe.dx ? "none" : "transform 0.2s ease" }}>
-    {tab === "chats" && <HellooChatsScreen unreadChats={rows.filter((c) => c.unread > 0 && !c.private)} onBazaar={() => setScreen("bazaar")} paidCards={paidCards} me={me} chats={shownRows} query={query} onSearch={setQuery} filter={filter} onFilter={setFilter} onOpen={(c) => openChat(c.id)} onHold={(c) => setHeldChat(c)} onStart={() => setSheet("start")} onScan={() => setScreen("scan")} onMore={() => setSheet("more")} onMe={openMeOrFaces} onContacts={() => { setContactQuery(""); refreshContacts(); setScreen("contacts"); }} onAdd={() => setSheet("add")} banner={<><HellooAppsRow inbox={appsInbox} onOpen={() => { refreshApps(); setScreen("apps"); }} />{groupInvites.length ? <div data-testid="helloo-group-invites">{groupInvites.map((inv) => <HellooGroupInviteCard key={inv.chatId} invite={inv} busy={inviteBusy === inv.chatId} onJoin={() => joinGroup(inv)} onDecline={() => declineGroup(inv)} />)}</div> : null}{faceBanner}{banner}</>} empty={empty} requests={asks.map((a) => ({ id: a.id, person: hellooPersonFrom(a.person, photos), text: a.text }))} onRequests={() => { refreshAsks(); setScreen("requests"); }} />}
+    {tab === "chats" && <HellooChatsScreen unreadChats={rows.filter((c) => c.unread > 0 && !c.private)} onBazaar={() => setScreen("bazaar")} paidCards={paidCards} me={me} chats={shownRows} query={query} onSearch={setQuery} filter={filter} onFilter={setFilter} onOpen={(c) => openChat(c.id)} onHold={(c) => setHeldChat(c)} onStart={() => setSheet("start")} onScan={() => setScreen("scan")} onMore={() => setSheet("more")} onMe={openMeOrFaces} onContacts={() => { setContactQuery(""); refreshContacts(); setScreen("contacts"); }} onAdd={() => setSheet("add")} banner={<>{showPushAsk ? <HellooPushAsk state={push} onTurnOn={turnOnPush} onLater={pushAskLater} /> : null}<HellooAppsRow inbox={appsInbox} onOpen={() => { refreshApps(); setScreen("apps"); }} />{groupInvites.length ? <div data-testid="helloo-group-invites">{groupInvites.map((inv) => <HellooGroupInviteCard key={inv.chatId} invite={inv} busy={inviteBusy === inv.chatId} onJoin={() => joinGroup(inv)} onDecline={() => declineGroup(inv)} />)}</div> : null}{faceBanner}{banner}</>} empty={empty} requests={asks.map((a) => ({ id: a.id, person: hellooPersonFrom(a.person, photos), text: a.text }))} onRequests={() => { refreshAsks(); setScreen("requests"); }} />}
     {heldChat && <HellooChatActions chat={heldChat} onClose={() => setHeldChat(null)} items={[
       hellooIsBusiness(heldChat.person)
         ? [HlHomeIcon, "Show on home", false, (on) => setPrefs(heldChat.id, { offHome: !on }), !((chatRows || []).find((c) => c.id === heldChat.id) || heldChat).offHome, "Its paid messages"]

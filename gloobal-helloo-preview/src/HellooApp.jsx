@@ -83356,6 +83356,27 @@ function HellooChatRow({ chat, onOpen, first, onHold }) {
   return onHold ? <HellooHold onHold={() => onHold(chat)} align="stretch">{row}</HellooHold> : row;
 }
 
+// Asks for notifications, on Home (23 Dec 2026, the founder: "I have not
+// seen any kind of Helloo notification"). The only switch was a row deep in
+// Me, so almost nobody turned them on. A browser shows its permission
+// question only after a tap, so this is a card with a button, not a popup.
+// "unsupported": an iPhone gets notifications only once Helloo is on its
+// Home Screen, so it says how instead.
+function HellooPushAsk({ state, onTurnOn, onLater }) {
+  const install = state === "unsupported";
+  return <div data-testid="helloo-push-ask" style={{ display: "flex", alignItems: "flex-start", gap: 11, padding: "12px 13px", marginBottom: 10, borderRadius: HT.radius != null ? Math.min(HT.radius, 18) : 18, background: HT.cardBg || T.surface, boxShadow: HT.cardShadow ?? T.shadowCard, border: `1px solid ${T.line}`, fontFamily: T.fontBody }}>
+    <span style={{ width: 38, height: 38, borderRadius: "50%", background: T.accentSoft, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><HlBell size={19} color={T.accent} /></span>
+    <span style={{ flex: 1, minWidth: 0 }}>
+      <span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>{install ? "Get notifications on this iPhone" : "Turn on notifications"}</span>
+      <span style={{ display: "block", fontSize: 12.5, color: T.inkSoft, lineHeight: 1.4, marginTop: 2 }}>{install ? "Tap Share, then Add to Home Screen, and open Helloo from there. Then turn notifications on." : "Know when someone messages or calls you, even when Helloo is closed."}</span>
+      <span style={{ display: "flex", gap: 8, marginTop: 9 }}>
+        {install ? null : <button type="button" onClick={onTurnOn} data-testid="helloo-push-ask-on" className="v2-tap" style={{ height: 34, padding: "0 14px", borderRadius: 999, border: "none", background: T.accent, color: "#fff", fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>Turn on</button>}
+        <button type="button" onClick={onLater} data-testid="helloo-push-ask-later" className="v2-tap" style={{ height: 34, padding: "0 12px", borderRadius: 999, border: `1px solid ${T.line}`, background: "none", color: T.inkSoft, fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: T.fontBody }}>Not now</button>
+      </span>
+    </span>
+  </div>;
+}
+
 // A business's paid message, on Home. Who and what — never how much: the
 // amount is shown inside the chat, once it is opened.
 function HellooPaidCard({ chat, onOpen }) {
@@ -91443,6 +91464,7 @@ function useHellooLive(enabled, onEvent, sendRef) {
         if (frame.type === "ready") {
           retry = 0;
           setStatus("live");
+          tellSeen();
           if (handler.current) handler.current({ type: "ready" });
           return;
         }
@@ -91468,9 +91490,20 @@ function useHellooLive(enabled, onEvent, sendRef) {
       retry += 1;
       timer = setTimeout(connect, wait);
     };
+    // (23 Dec 2026, the founder: "I have not seen any kind of Helloo
+    // notification".) The server sent a notification only when this account
+    // had no socket open — but a phone keeps the socket for minutes after
+    // Helloo goes to the background or the screen locks, so it never sent
+    // one. The socket now says whether Helloo is on screen; the server
+    // notifies whenever nobody is looking, socket or not.
+    const tellSeen = () => {
+      try { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: document.visibilityState === "visible" ? "here" : "away" })); } catch (e) { /* closing */ }
+    };
     const wake = () => {
+      tellSeen();
       if (document.visibilityState === "visible" && !ws) { retry = 0; clearTimeout(timer); connect(); }
     };
+    window.addEventListener("pagehide", tellSeen);
     connect();
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("online", wake);
@@ -91479,6 +91512,7 @@ function useHellooLive(enabled, onEvent, sendRef) {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
+      window.removeEventListener("pagehide", tellSeen);
       if (ws) try { ws.close(); } catch (e) { /* closing */ }
     };
   }, [enabled]);
@@ -93564,6 +93598,17 @@ function HellooRoot() {
   // ── Push ─────────────────────────────────────────────────────────────
   const [push, setPush] = useStateH9(() => (hellooPushSupported() ? (Notification.permission === "granted" ? "on" : Notification.permission === "denied" ? "blocked" : "off") : "unsupported"));
   useEffectH9(() => { if (signedIn && push === "on") hellooPushSync(false).then(setPush).catch(() => {}); }, [signedIn]);
+  // The card on Home that asks (screens/Chats.jsx HellooPushAsk): until
+  // notifications are on, or for a week after "Not now".
+  const PUSH_ASK_LATER_KEY = "helloo.pushAsk.laterUntil.v1";
+  const [pushLaterUntil, setPushLaterUntil] = useStateH9(() => { try { return Number(localStorage.getItem(PUSH_ASK_LATER_KEY)) || 0; } catch (e) { return 0; } });
+  const onIphone = typeof navigator !== "undefined" && /iPhone|iPad|iPod/.test(navigator.userAgent || "");
+  const showPushAsk = signedIn && Date.now() > pushLaterUntil && (push === "off" || (push === "unsupported" && onIphone));
+  const pushAskLater = () => {
+    const until = Date.now() + 7 * 864e5;
+    try { localStorage.setItem(PUSH_ASK_LATER_KEY, String(until)); } catch (e) { /* private mode */ }
+    setPushLaterUntil(until);
+  };
   const turnOnPush = async () => {
     try {
       const state = await hellooPushSync(true);
@@ -94717,7 +94762,7 @@ function HellooRoot() {
 
   // ── Tabs ─────────────────────────────────────────────────────────────
   return shell(<div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}><div data-testid="helloo-tab-swipe" onTouchStart={tabSwipe.props.onTouchStart} onTouchMove={tabSwipe.props.onTouchMove} onTouchEnd={tabSwipe.props.onTouchEnd} onTouchCancel={tabSwipe.props.onTouchCancel} style={{ flex: 1, minHeight: 0, position: "relative", transform: tabSwipe.dx ? `translateX(${tabSwipe.dx}px)` : "none", transition: tabSwipe.dx ? "none" : "transform 0.2s ease" }}>
-    {tab === "chats" && <HellooChatsScreen unreadChats={rows.filter((c) => c.unread > 0 && !c.private)} onBazaar={() => setScreen("bazaar")} paidCards={paidCards} me={me} chats={shownRows} query={query} onSearch={setQuery} filter={filter} onFilter={setFilter} onOpen={(c) => openChat(c.id)} onHold={(c) => setHeldChat(c)} onStart={() => setSheet("start")} onScan={() => setScreen("scan")} onMore={() => setSheet("more")} onMe={openMeOrFaces} onContacts={() => { setContactQuery(""); refreshContacts(); setScreen("contacts"); }} onAdd={() => setSheet("add")} banner={<><HellooAppsRow inbox={appsInbox} onOpen={() => { refreshApps(); setScreen("apps"); }} />{groupInvites.length ? <div data-testid="helloo-group-invites">{groupInvites.map((inv) => <HellooGroupInviteCard key={inv.chatId} invite={inv} busy={inviteBusy === inv.chatId} onJoin={() => joinGroup(inv)} onDecline={() => declineGroup(inv)} />)}</div> : null}{faceBanner}{banner}</>} empty={empty} requests={asks.map((a) => ({ id: a.id, person: hellooPersonFrom(a.person, photos), text: a.text }))} onRequests={() => { refreshAsks(); setScreen("requests"); }} />}
+    {tab === "chats" && <HellooChatsScreen unreadChats={rows.filter((c) => c.unread > 0 && !c.private)} onBazaar={() => setScreen("bazaar")} paidCards={paidCards} me={me} chats={shownRows} query={query} onSearch={setQuery} filter={filter} onFilter={setFilter} onOpen={(c) => openChat(c.id)} onHold={(c) => setHeldChat(c)} onStart={() => setSheet("start")} onScan={() => setScreen("scan")} onMore={() => setSheet("more")} onMe={openMeOrFaces} onContacts={() => { setContactQuery(""); refreshContacts(); setScreen("contacts"); }} onAdd={() => setSheet("add")} banner={<>{showPushAsk ? <HellooPushAsk state={push} onTurnOn={turnOnPush} onLater={pushAskLater} /> : null}<HellooAppsRow inbox={appsInbox} onOpen={() => { refreshApps(); setScreen("apps"); }} />{groupInvites.length ? <div data-testid="helloo-group-invites">{groupInvites.map((inv) => <HellooGroupInviteCard key={inv.chatId} invite={inv} busy={inviteBusy === inv.chatId} onJoin={() => joinGroup(inv)} onDecline={() => declineGroup(inv)} />)}</div> : null}{faceBanner}{banner}</>} empty={empty} requests={asks.map((a) => ({ id: a.id, person: hellooPersonFrom(a.person, photos), text: a.text }))} onRequests={() => { refreshAsks(); setScreen("requests"); }} />}
     {heldChat && <HellooChatActions chat={heldChat} onClose={() => setHeldChat(null)} items={[
       hellooIsBusiness(heldChat.person)
         ? [HlHomeIcon, "Show on home", false, (on) => setPrefs(heldChat.id, { offHome: !on }), !((chatRows || []).find((c) => c.id === heldChat.id) || heldChat).offHome, "Its paid messages"]
