@@ -82246,7 +82246,7 @@ var HT = {
   // Bubbles.
   bubbleMe: T.accent,
   bubbleThem: T.surface,
-  wash: "linear-gradient(180deg, #F6F5FC 0%, #F3EFFD 100%)"
+  wash: "#FFFFFF"
 };
 
 // Corners on photos and videos (14 Dec, the founder: "smooth edges on
@@ -82309,7 +82309,7 @@ var HELLOO_BLUE = ["#3B82F6", "#1D4ED8"];
 var HELLOO_PHONE_PATH = "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z";
 var HELLOO_MARK_VARIANTS = {
   app: { tile: "url(#hlMarkGrad)", g: "#fff", phone: "#4ADE80" },
-  ink: { tile: "#F7F6FB", g: "url(#hlMarkInk)", phone: "#10B981" }
+  ink: { tile: "#FFFFFF", g: "url(#hlMarkInk)", phone: "#10B981" }
 };
 HELLOO_MARK_VARIANTS.dots = HELLOO_MARK_VARIANTS.app;
 HELLOO_MARK_VARIANTS.purple = HELLOO_MARK_VARIANTS.app;
@@ -82424,8 +82424,8 @@ var HELLOO_FONT_BODY = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Ro
 var HELLOO_THEMES = [
   {
     key: "gloobal", name: "GLOOBAL", note: "The house style", dark: false, swatch: ["#7C3AED", "#F6F5FC", "#0FA372"],
-    t: { bg: "#F6F5FC", surface: "#FFFFFF", surfaceAlt: "#F3F1FA", surfaceSunk: "#EEEBF9", ink: "#15132A", inkSoft: "#6B6580", inkFaint: "#9C96AF", line: "#EAE6F7", accent: "#7C3AED", accent2: "#3B6EF5", accentSoft: "#F1ECFC", gradButton: "linear-gradient(135deg,#4F46E5 0%,#7C3AED 100%)", gradButtonDisabled: "linear-gradient(135deg,#D9D3F3,#E6DFF8)", gradWallet: "linear-gradient(150deg,#1E1B4B 0%,#3E2E8E 42%,#7C3AED 80%,#C026D3 100%)", positive: "#0FA372", positiveSoft: "#E3F8EE", negative: "#E23F45", negativeSoft: "#FCEAEA", shadowCard: "0 6px 20px rgba(76,29,149,0.07)", shadowFloat: "0 20px 48px rgba(30,20,70,0.24)", fontDisplay: "'Space Grotesk', ui-sans-serif, system-ui, sans-serif", fontBody: HELLOO_FONT_BODY },
-    ht: { wash: "linear-gradient(180deg, #F6F5FC 0%, #F3EFFD 100%)", bubbleMe: "#7C3AED", bubbleThem: "#FFFFFF", callBg: "#120B2E" }
+    t: { bg: "#FFFFFF", surface: "#FFFFFF", surfaceAlt: "#F3F1FA", surfaceSunk: "#EEEBF9", ink: "#15132A", inkSoft: "#6B6580", inkFaint: "#9C96AF", line: "#EAE6F7", accent: "#7C3AED", accent2: "#3B6EF5", accentSoft: "#F1ECFC", gradButton: "linear-gradient(135deg,#4F46E5 0%,#7C3AED 100%)", gradButtonDisabled: "linear-gradient(135deg,#D9D3F3,#E6DFF8)", gradWallet: "linear-gradient(150deg,#1E1B4B 0%,#3E2E8E 42%,#7C3AED 80%,#C026D3 100%)", positive: "#0FA372", positiveSoft: "#E3F8EE", negative: "#E23F45", negativeSoft: "#FCEAEA", shadowCard: "0 6px 20px rgba(76,29,149,0.07)", shadowFloat: "0 20px 48px rgba(30,20,70,0.24)", fontDisplay: "'Space Grotesk', ui-sans-serif, system-ui, sans-serif", fontBody: HELLOO_FONT_BODY },
+    ht: { wash: "#FFFFFF", bubbleMe: "#7C3AED", bubbleThem: "#FFFFFF", callBg: "#120B2E" }
   },
   {
     // Dark, with depth: an aurora behind everything and frosted glass on top.
@@ -82483,11 +82483,17 @@ function hellooGloobalTheme(name, side) {
   const p = g[side] || g.personal;
   if (!p) return null;
   const font = HELLOO_FONT_BODY;
+  // (23 Dec 2026) The founder: "that white background everywhere in GLOOBAL
+  // and Helloo". GLOOBAL's light themes went to pure white paper in 109, but
+  // Helloo read the raw palette here and kept the tint. Light themes: white
+  // page; the theme's own colours stay on cards, chips and accents. Dark
+  // themes stay dark.
+  const paper = p.dark ? p.bg : "#FFFFFF";
   return {
     key: HELLOO_GLOOBAL_PREFIX + name, name: g.name, note: g.looks ? `${g.looks.personal} · ${g.looks.creator}` : (g.tagline || ""), dark: !!p.dark, gloobal: true,
     swatch: [g.personal.accent, g.personal.bg, g.creator.accent],
-    t: { bg: p.bg, surface: p.surface, surfaceAlt: p.surfaceAlt, surfaceSunk: p.surfaceSunk, ink: p.ink, inkSoft: p.inkSoft, inkFaint: p.inkFaint, line: p.line, accent: p.accent, accent2: p.accent2, accentSoft: p.accentSoft, gradButton: p.gradButton, gradButtonDisabled: p.gradButtonDisabled, gradWallet: p.gradWallet, positive: p.positive, positiveSoft: p.positiveSoft, negative: p.negative, negativeSoft: p.negativeSoft, shadowCard: p.shadowCard, shadowFloat: p.shadowFloat, fontDisplay: font, fontBody: font },
-    ht: { wash: p.bg, bubbleMe: p.gradButton || p.accent, bubbleThem: p.surface, callBg: p.accentDeep || "#0B1020" }
+    t: { bg: paper, surface: p.surface, surfaceAlt: p.surfaceAlt, surfaceSunk: p.surfaceSunk, ink: p.ink, inkSoft: p.inkSoft, inkFaint: p.inkFaint, line: p.line, accent: p.accent, accent2: p.accent2, accentSoft: p.accentSoft, gradButton: p.gradButton, gradButtonDisabled: p.gradButtonDisabled, gradWallet: p.gradWallet, positive: p.positive, positiveSoft: p.positiveSoft, negative: p.negative, negativeSoft: p.negativeSoft, shadowCard: p.shadowCard, shadowFloat: p.shadowFloat, fontDisplay: font, fontBody: font },
+    ht: { wash: paper, bubbleMe: p.gradButton || p.accent, bubbleThem: p.surface, callBg: p.accentDeep || "#0B1020" }
   };
 }
 function hellooGloobalThemeList(side) {

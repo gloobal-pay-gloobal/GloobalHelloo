@@ -56,7 +56,7 @@ export default defineConfig({
         description: "Free calls and messages with your GLOOBAL ID. Strangers pay your price, or ask.",
         lang: "en",
         theme_color: "#1B1838",
-        background_color: "#F6F5FC",
+        background_color: "#FFFFFF",
         display: "standalone",
         orientation: "portrait",
         start_url: "/",

@@ -42,7 +42,7 @@ var HT = {
   // Bubbles.
   bubbleMe: T.accent,
   bubbleThem: T.surface,
-  wash: "linear-gradient(180deg, #F6F5FC 0%, #F3EFFD 100%)"
+  wash: "#FFFFFF"
 };
 
 // Corners on photos and videos (14 Dec, the founder: "smooth edges on
@@ -105,7 +105,7 @@ var HELLOO_BLUE = ["#3B82F6", "#1D4ED8"];
 var HELLOO_PHONE_PATH = "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z";
 var HELLOO_MARK_VARIANTS = {
   app: { tile: "url(#hlMarkGrad)", g: "#fff", phone: "#4ADE80" },
-  ink: { tile: "#F7F6FB", g: "url(#hlMarkInk)", phone: "#10B981" }
+  ink: { tile: "#FFFFFF", g: "url(#hlMarkInk)", phone: "#10B981" }
 };
 HELLOO_MARK_VARIANTS.dots = HELLOO_MARK_VARIANTS.app;
 HELLOO_MARK_VARIANTS.purple = HELLOO_MARK_VARIANTS.app;
