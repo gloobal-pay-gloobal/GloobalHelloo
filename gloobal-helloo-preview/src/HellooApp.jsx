@@ -6156,6 +6156,11 @@ class GloobalApiError extends Error {
 // can recover from on its own — the whole app is signed out at that point,
 // whether or not any particular screen realizes it yet.
 var GLOOBAL_SESSION_EXPIRED_EVENT = "gloobal:sessionExpired";
+// Why the last sign-out happened, kept until a screen has said it: a phone
+// opened fresh after a sign-in somewhere else (one device per app, 23 Dec
+// 2026) is refused before any screen is listening for the event.
+var GLOOBAL_SIGNED_OUT_WHY_KEY = "gloobal.signedOutWhy.v1";
+var GLOOBAL_REPLACED_WORDS = "Your GLOOBAL ID was opened on another phone or browser, so this one was signed out. One ID works on one device at a time.";
 
 // status 0 means the request never got an answer at all — a timeout, an
 // offline moment, or a cold start still booting. Callers treat that very
@@ -6324,6 +6329,7 @@ async function gloobalApiRequestNetwork(method, path, body, options) {
       if (tokenRejected && authToken && refusedIsCurrent && typeof gloobalAuthTokenClear === "function") {
         gloobalAuthTokenClear();
         if (typeof gloobalLocalCopyClear === "function") gloobalLocalCopyClear();
+        try { if (parsed && parsed.reason === "replaced") localStorage.setItem(GLOOBAL_SIGNED_OUT_WHY_KEY, "replaced"); } catch (e) { /* private mode */ }
         if (typeof window !== "undefined") {
           // `detail` says which call was refused and why the server says so
           // (requireAuth's `reason`), so a sign-out can be explained.
@@ -78578,15 +78584,31 @@ function GloobalId() {
   // callback actually runs (mount, not render), same as
   // applyDashboardDestination above.
   useEffect15(() => {
-    const onSessionExpired = () => {
+    const onSessionExpired = (event) => {
       setActiveScreen(null);
       setDashboardDeepLink(null);
       setPendingMapDestination(null);
-      showToast("Your session expired. Please sign in again.");
+      // One ID, one device (23 Dec 2026): a sign-in on another phone or
+      // browser ends this one, and the server says so ("replaced").
+      const reason = event && event.detail && event.detail.reason;
+      try { localStorage.removeItem(GLOOBAL_SIGNED_OUT_WHY_KEY); } catch (e) { /* private mode */ }
+      showToast(reason === "replaced"
+        ? GLOOBAL_REPLACED_WORDS
+        : "Your session expired. Please sign in again.");
       goToLogin();
     };
     window.addEventListener(GLOOBAL_SESSION_EXPIRED_EVENT, onSessionExpired);
-    return () => window.removeEventListener(GLOOBAL_SESSION_EXPIRED_EVENT, onSessionExpired);
+    // Signed out before this screen was listening (the app opened fresh
+    // after a sign-in on another device): say it now, once.
+    const sayLater = setTimeout(() => {
+      try {
+        if (localStorage.getItem(GLOOBAL_SIGNED_OUT_WHY_KEY) === "replaced") {
+          localStorage.removeItem(GLOOBAL_SIGNED_OUT_WHY_KEY);
+          showToast(GLOOBAL_REPLACED_WORDS);
+        }
+      } catch (e) { /* private mode */ }
+    }, 1500);
+    return () => { clearTimeout(sayLater); window.removeEventListener(GLOOBAL_SESSION_EXPIRED_EVENT, onSessionExpired); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // A copy left open for weeks updates itself when it comes back to the
@@ -92054,11 +92076,20 @@ function HellooRoot() {
     // was refused on screen: a sign-out nobody can explain cannot be fixed.
     const expired = (event) => {
       const d = (event && event.detail) || {};
-      const words = d.reason === "revoked" ? "Your PIN was changed, so this phone was signed out." : d.reason === "expired" ? "It has been a while, so this phone was signed out." : d.reason === "no_account" ? "This account was not found on the server." : "The server did not accept this sign-in.";
+      const words = d.reason === "replaced" ? "Your GLOOBAL ID was opened in Helloo on another phone or browser, so this one was signed out. One ID works on one device at a time." : d.reason === "revoked" ? "Your PIN was changed, so this phone was signed out." : d.reason === "expired" ? "It has been a while, so this phone was signed out." : d.reason === "no_account" ? "This account was not found on the server." : "The server did not accept this sign-in.";
+      try { if (typeof GLOOBAL_SIGNED_OUT_WHY_KEY === "string") localStorage.removeItem(GLOOBAL_SIGNED_OUT_WHY_KEY); } catch (e) { /* private mode */ }
       setOutNote(`${words} Sign in again.${d.reason || d.path ? ` (${[d.reason, d.path].filter(Boolean).join(" · ")})` : ""}`);
       signOut("Signed out · sign in again");
     };
     window.addEventListener(GLOOBAL_SESSION_EXPIRED_EVENT, expired);
+    // Signed out before this was listening (Helloo opened fresh after a
+    // sign-in on another device, 23 Dec 2026): say it now, once.
+    try {
+      if (typeof GLOOBAL_SIGNED_OUT_WHY_KEY === "string" && localStorage.getItem(GLOOBAL_SIGNED_OUT_WHY_KEY) === "replaced") {
+        localStorage.removeItem(GLOOBAL_SIGNED_OUT_WHY_KEY);
+        setOutNote("Your GLOOBAL ID was opened in Helloo on another phone or browser, so this one was signed out. One ID works on one device at a time. Sign in again.");
+      }
+    } catch (e) { /* private mode */ }
     return () => window.removeEventListener(GLOOBAL_SESSION_EXPIRED_EVENT, expired);
   }, [signOut]);
 

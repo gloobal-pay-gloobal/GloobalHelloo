@@ -275,11 +275,20 @@ function HellooRoot() {
     // was refused on screen: a sign-out nobody can explain cannot be fixed.
     const expired = (event) => {
       const d = (event && event.detail) || {};
-      const words = d.reason === "revoked" ? "Your PIN was changed, so this phone was signed out." : d.reason === "expired" ? "It has been a while, so this phone was signed out." : d.reason === "no_account" ? "This account was not found on the server." : "The server did not accept this sign-in.";
+      const words = d.reason === "replaced" ? "Your GLOOBAL ID was opened in Helloo on another phone or browser, so this one was signed out. One ID works on one device at a time." : d.reason === "revoked" ? "Your PIN was changed, so this phone was signed out." : d.reason === "expired" ? "It has been a while, so this phone was signed out." : d.reason === "no_account" ? "This account was not found on the server." : "The server did not accept this sign-in.";
+      try { if (typeof GLOOBAL_SIGNED_OUT_WHY_KEY === "string") localStorage.removeItem(GLOOBAL_SIGNED_OUT_WHY_KEY); } catch (e) { /* private mode */ }
       setOutNote(`${words} Sign in again.${d.reason || d.path ? ` (${[d.reason, d.path].filter(Boolean).join(" · ")})` : ""}`);
       signOut("Signed out · sign in again");
     };
     window.addEventListener(GLOOBAL_SESSION_EXPIRED_EVENT, expired);
+    // Signed out before this was listening (Helloo opened fresh after a
+    // sign-in on another device, 23 Dec 2026): say it now, once.
+    try {
+      if (typeof GLOOBAL_SIGNED_OUT_WHY_KEY === "string" && localStorage.getItem(GLOOBAL_SIGNED_OUT_WHY_KEY) === "replaced") {
+        localStorage.removeItem(GLOOBAL_SIGNED_OUT_WHY_KEY);
+        setOutNote("Your GLOOBAL ID was opened in Helloo on another phone or browser, so this one was signed out. One ID works on one device at a time. Sign in again.");
+      }
+    } catch (e) { /* private mode */ }
     return () => window.removeEventListener(GLOOBAL_SESSION_EXPIRED_EVENT, expired);
   }, [signOut]);
 
