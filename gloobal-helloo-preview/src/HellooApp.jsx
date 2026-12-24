@@ -8161,6 +8161,23 @@ var GloobalApi = {
     }
   },
 
+  // Members per country ({ IN: 120, PH: 8, … }) for the country list's top
+  // seven (CountryPickerScreen), or null when the server can't say. Kept
+  // for ten minutes so opening the list again does not wait on the network;
+  // peek gives what is kept without asking.
+  peekPlatformCountryCounts() {
+    const kept = this._countryCounts;
+    return kept && Date.now() - kept.at < 10 * 60e3 ? kept.counts : null;
+  },
+  async getPlatformCountryCounts() {
+    const kept = this.peekPlatformCountryCounts();
+    if (kept) return kept;
+    const stats = await this._fetchPlatformStats();
+    if (!stats) return null;
+    this._countryCounts = { at: Date.now(), counts: stats.byCountry };
+    return stats.byCountry;
+  },
+
   async getPlatformUserCount() {
     const stats = await this._fetchPlatformStats();
     return stats ? stats.total : null;
@@ -14982,10 +14999,66 @@ function PhoneConnector({ country, phoneNumber, onOpenPicker, onOpenDial, dialOp
             IN
           </button></div>}</div>;
 }
+// ── THE COUNTRY LIST: SEVEN ON SHOW, THE REST BY SEARCH ────────────────
+// (24 Dec 2026, the founder: "show only the top 7 countries' flags, the rest
+// searchable — and other countries then make the effort to come into that
+// same top 7".) The seven are ranked by how many people from each country
+// are on GLOOBAL (GET /api/stats byCountry), so a country climbs by bringing
+// its people; each row shows its rank and its members. Every other country
+// is one search away. Without the figures (offline, server asleep) the
+// seven are the first of TOP_COUNTRIES, as before. A country picked that is
+// not in the seven is shown under them, so a choice never disappears.
+// Used everywhere a country is chosen: sign-in, the home search bar, Send.
+function countryPickerTopSeven(countries, topCountries, counts) {
+  if (!counts) return (topCountries || countries).slice(0, 7);
+  const fallback = new Map((topCountries || []).map((c, i) => [c.iso, i]));
+  return countries.slice().sort((a, b) =>
+    (counts[b.iso] || 0) - (counts[a.iso] || 0) ||
+    (fallback.has(a.iso) ? fallback.get(a.iso) : 999) - (fallback.has(b.iso) ? fallback.get(b.iso) : 999) ||
+    String(a.name).localeCompare(String(b.name))
+  ).slice(0, 7);
+}
 function CountryPickerScreen({ topCountries, countries, search, onSearch, onSelect, onClose, selectedIso }) {
-  const [expanded, setExpanded] = useState6(false);
+  const [counts, setCounts] = useState6(() => (typeof GloobalApi !== "undefined" && GloobalApi.peekPlatformCountryCounts ? GloobalApi.peekPlatformCountryCounts() : null));
+  useEffect6(() => {
+    let live = true;
+    if (typeof GloobalApi !== "undefined" && GloobalApi.getPlatformCountryCounts) {
+      GloobalApi.getPlatformCountryCounts().then((c) => { if (live && c) setCounts(c); }).catch(() => {});
+    }
+    return () => { live = false; };
+  }, []);
   const q = search.trim().toLowerCase();
-  const filtered = q ? countries.filter((c) => countryMatches(c, search)) : expanded ? countries : topCountries;
+  const filtered = q ? (typeof countrySearch === "function" ? countrySearch(countries, search) : countries.filter((c) => countryMatches(c, search))) : [];
+  const top = countryPickerTopSeven(countries, topCountries, counts);
+  const chosen = !q && selectedIso && !top.some((c) => c.iso === selectedIso) ? countries.find((c) => c.iso === selectedIso) : null;
+  const others = Math.max(0, countries.length - top.length);
+  // Where GLOOBAL works, said once and quietly: "not live yet" on a row
+  // where it does not (ACTIVE_ISO_SET), in words and in the spoken label.
+  const live = (c) => typeof ACTIVE_ISO_SET === "undefined" || ACTIVE_ISO_SET.has(c.iso);
+  const row = (c, rank) => {
+    const isActive = c.iso === selectedIso;
+    const members = counts ? counts[c.iso] || 0 : null;
+    return <button
+      key={c.iso}
+      role="option"
+      aria-selected={isActive}
+      onClick={() => onSelect(c)}
+      data-testid={rank ? "country-top-row" : "country-row"}
+      aria-label={`${rank ? `Number ${rank}, ` : ""}${c.name}, ${c.dialCode}${members != null && rank ? `, ${members} members` : ""}${live(c) ? "" : ", not live yet"}`}
+      className="v2-row"
+      style={{
+        width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "11px 12px", border: isActive ? `1.5px solid ${T.accent}` : "1.5px solid transparent",
+        background: isActive ? T.accentSoft : T.surface, textAlign: "left", cursor: "pointer", borderRadius: T.radiusMd, fontFamily: T.fontBody
+      }}
+    >{rank ? <span style={{
+      width: 24, height: 24, borderRadius: "50%", flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center",
+      fontSize: 12, fontWeight: 800, color: rank <= 3 ? "#fff" : T.inkSoft, background: rank <= 3 ? T.accent : T.surfaceAlt
+    }}>{rank}</span> : null}<FlagEmoji flag={c.flag} size={30} radius={9} dropShadow={`drop-shadow(0 1px 3px rgba(${T.accentDeepRgb},0.12))`} /><span style={{ flex: 1, minWidth: 0 }}><span style={{
+      display: "block", fontSize: 14.5, color: T.ink, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"
+    }}>{c.name}</span>{!live(c) ? <span style={{ display: "block", fontSize: 11.5, color: T.inkFaint, fontWeight: 600 }}>not live yet</span> : null}{rank && members != null ? <span style={{ display: "block", fontSize: 12, color: T.inkFaint, fontWeight: 600 }}>{members ? `${members.toLocaleString("en-IN")} ${members === 1 ? "member" : "members"}` : "Be the first"}</span> : null}</span><span style={{
+      fontSize: 13, color: T.inkSoft, fontWeight: 700, flexShrink: 0
+    }}>{c.dialCode}</span></button>;
+  };
   return <div
     style={{
       position: "fixed",
@@ -15050,77 +15123,14 @@ function CountryPickerScreen({ topCountries, countries, search, onSearch, onSele
       color: T.ink,
       fontWeight: 500
     }}
-  /></div></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "16px 14px 24px" }}>{filtered.length === 0 && <div style={{ padding: 32, textAlign: "center", color: T.inkFaint, fontSize: 13 }}>
-            No countries found
-          </div>}{!q && filtered.length > 0 && <><div
-    style={{
-      display: "grid",
-      gridTemplateColumns: "repeat(5, 1fr)",
-      gap: 12
-    }}
-  >{filtered.map((c) => {
-    // Bug fix: this used to be hardcoded to `c.iso === "IN"`, so India's
-    // flag always showed the "selected" glow no matter which country was
-    // actually picked (this screen was never even given the current
-    // selection to compare against). Someone choosing, say, the US would
-    // tap it, watch the picker close, and — if they reopened it to
-    // double check — see India still glowing as if their choice had
-    // silently reverted, even though dialCountry itself had updated
-    // correctly. Comparing against the real selectedIso prop instead
-    // fixes the highlight to track whatever was actually chosen.
-    const isActive = c.iso === selectedIso;
-    return <button
-      key={c.iso}
-      onClick={() => onSelect(c)}
-      title={`${c.name} (${c.dialCode})`}
-      aria-label={`${c.name}, ${c.dialCode}`}
-      className="v2-tap"
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: 5,
-        padding: "4px 2px",
-        border: "none",
-        background: "none",
-        cursor: "pointer"
-      }}
-    ><div style={{ position: "relative", width: 42, height: 42, borderRadius: T.radiusSm, ...countryGlowStyle(isActive, true) }}><div style={{ position: "absolute", inset: 0, borderRadius: T.radiusSm, overflow: "hidden" }}><FlagEmoji flag={c.flag} size={42} background={T.surface} /></div></div></button>;
-  })}</div>{!expanded && <button
-    onClick={() => setExpanded(true)}
-    aria-label="See all countries"
-    className="v2-tap"
-    style={{
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 14,
-      width: "100%",
-      marginTop: 18,
-      border: `1px solid ${T.line}`,
-      background: T.surface,
-      borderRadius: T.radiusMd,
-      padding: "13px 0",
-      cursor: "pointer",
-      boxShadow: T.shadowCard
-    }}
-  ><span style={{ display: "flex", alignItems: "center", gap: 6 }}><Globe2 size={14} color={T.accent} /><span style={{ fontSize: 12.5, fontWeight: 700, color: T.ink }}>{ALL_COUNTRIES.length}</span><span style={{ fontSize: 12.5, fontWeight: 700, color: T.inkFaint }}>countries</span></span></button>}</>}{q && filtered.length > 0 && <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>{filtered.map((c) => <button
-    key={c.iso}
-    onClick={() => onSelect(c)}
-    className="v2-row"
-    style={{
-      width: "100%",
-      display: "flex",
-      alignItems: "center",
-      gap: 12,
-      padding: "11px 12px",
-      border: "none",
-      background: T.surface,
-      textAlign: "left",
-      cursor: "pointer",
-      borderRadius: T.radiusMd
-    }}
-  ><FlagEmoji flag={c.flag} size={30} radius={9} dropShadow={`drop-shadow(0 1px 3px rgba(${T.accentDeepRgb},0.12))`} /><span style={{ flex: 1, fontSize: 14, color: T.ink, fontWeight: 600 }}>{c.name}</span><span style={{ fontSize: 13, color: T.inkFaint, fontWeight: 600 }}>{c.dialCode}</span></button>)}</div>}</div></div>;
+  /></div></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "16px 14px 24px" }}>{q ? (filtered.length === 0 ? <div style={{ padding: 32, textAlign: "center", color: T.inkFaint, fontSize: 13 }}>
+            No country matches {"\u201C"}{search.trim()}{"\u201D"}. Try its name, or its dialling code.
+          </div> : <div role="listbox" aria-label="Choose a country" style={{ display: "flex", flexDirection: "column", gap: 4 }}>{filtered.map((c) => row(c, 0))}</div>) : <>
+      <div style={{ padding: "0 4px 10px" }}><div style={{ fontSize: 13, fontWeight: 800, color: T.ink }}>Top 7 on <GloobalWordmark /></div><div style={{ fontSize: 12, color: T.inkFaint, fontWeight: 600, marginTop: 2 }}>{counts ? "Ranked by members. Bring your people to climb." : "Most used countries."}</div></div>
+      <div data-testid="country-top-seven" role="listbox" aria-label="Top 7 countries" style={{ display: "flex", flexDirection: "column", gap: 4 }}>{top.map((c, i) => row(c, i + 1))}</div>
+      {chosen ? <><div style={{ padding: "16px 4px 8px", fontSize: 12, fontWeight: 800, color: T.inkFaint, letterSpacing: 0.3, textTransform: "uppercase" }}>Your choice</div>{row(chosen, 0)}</> : null}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 18, padding: "13px 0", borderRadius: T.radiusMd, border: `1px dashed ${T.line}`, color: T.inkSoft, fontSize: 12.5, fontWeight: 700 }}><Globe2 size={14} color={T.accent} />Search for any of the other {others} countries</div>
+    </>}</div></div>;
 }
 function PinScreen({ value, length, onChange, onSubmit, onBack, revealed, onToggleReveal, busy, error = "" }) {
   // The shared PIN screen (components/inputs/pinPanel.jsx).
@@ -69376,7 +69386,7 @@ function SendMoneyScreen({ onClose, sender, prefillReceiver = null, prefillChoic
       zIndex: 3
     }}
   ><RefreshCw4 size={18} style={{ transform: searchMode === "mobile" ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.4s cubic-bezier(0.22, 1, 0.36, 1)" }} /><span style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 0.3 }}>{searchMode === "id" ? "ID" : "TEL"}</span></button>}<div className="card-header"><div className="card-header-left" style={{ position: "relative", flex: searchStage === "dialing" ? 1 : void 0 }}>{searchStage === "dialing" ? <div style={{ position: "relative", flexShrink: 0 }}><button
-    onClick={() => setCountryDropdownOpen((o) => !o)}
+    onClick={() => setCountryDropdownOpen(true)}
     aria-label={`Country: ${effectiveSearchCountry.name}. Tap to search for someone outside your own country`}
     className="v2-tap"
     style={{ border: "none", background: "none", padding: 0, cursor: "pointer", display: "flex" }}
@@ -69411,7 +69421,11 @@ function SendMoneyScreen({ onClose, sender, prefillReceiver = null, prefillChoic
        matching every other country picker in the app uses,
        not just a static label. Typing filters the dropdown
        below live; tapping the flag opens it too. */
-  }{searchStage === "dialing" && searchMode === "mobile" && <div
+  }{searchStage === "dialing" && searchMode === "mobile" && <button
+    type="button"
+    onClick={() => setCountryDropdownOpen(true)}
+    aria-label={`Country: ${effectiveSearchCountry.name}. Change`}
+    className="v2-tap"
     style={{
       flex: 1,
       minWidth: 0,
@@ -69422,69 +69436,24 @@ function SendMoneyScreen({ onClose, sender, prefillReceiver = null, prefillChoic
       border: "1px solid #ECECF3",
       borderRadius: 999,
       padding: "9px 13px",
-      boxShadow: `0 2px 10px rgba(${T.inkRgb},0.04)`
+      boxShadow: `0 2px 10px rgba(${T.inkRgb},0.04)`,
+      cursor: "pointer",
+      fontFamily: "inherit",
+      textAlign: "left"
     }}
-  ><input
-    value={searchCountryQuery}
-    onChange={(e) => {
-      setSearchCountryQuery(e.target.value);
-      setCountryDropdownOpen(true);
-    }}
-    onFocus={() => setCountryDropdownOpen(true)}
-    placeholder={effectiveSearchCountry.name}
-    aria-label="Search country or code"
-    style={{
-      flex: 1,
-      minWidth: 0,
-      border: "none",
-      outline: "none",
-      background: "none",
-      fontSize: 13,
-      fontWeight: 600,
-      color: T.ink
-    }}
-  /><ChevronDown2 size={14} style={{ color: T.inkFaint, flexShrink: 0 }} /></div>}{countryDropdownOpen && <><div className="dropdown-overlay" onClick={() => setCountryDropdownOpen(false)} />{
-    /* ── A LIST, NOT A WALL OF FLAGS ──────────────────────────────────
-
-       This was a six-column grid of 194 unlabelled flags, 33 rows deep,
-       with a red or green halo around each one. Three things were wrong
-       with it, and the search made all three worse.
-
-       You could not tell what you were picking. Typing "ind" left two
-       flags side by side with no names — India and Indonesia, and no way
-       to know which was which without recognising both at 26 pixels.
-
-       The halos read as errors. Green meant Gloobal operates there and
-       red meant it does not, which is worth saying, but saying it as a
-       red glow on 150 of the 194 made the whole panel look like a
-       failure state.
-
-       And it overflowed its own width: six 36px cells plus five 6px gaps
-       plus padding came to 266px inside a 264px box, so the panel grew a
-       horizontal scrollbar it could never usefully scroll.
-
-       A row per country — flag, name, dial code — fixes all three and
-       costs only vertical space, which this panel scrolls anyway. */
-  }<div className="country-menu" role="listbox" aria-label="Choose a country">{filteredSearchCountries.length === 0 && <div className="country-empty">
-      No country matches {"“"}{searchCountryQuery.trim()}{"”"}. Try its name, or its dialling code.
-    </div>}{filteredSearchCountries.map((c) => {
-    const live = ACTIVE_ISO_SET.has(c.iso);
-    const chosen = c.iso === effectiveSearchCountry.iso;
-    return <button
-      key={c.iso}
-      role="option"
-      aria-selected={chosen}
-      className={`country-row ${chosen ? "active" : ""}`}
-      onClick={() => selectSearchCountry(c)}
-      aria-label={`${c.name}${c.dialCode ? ` ${c.dialCode}` : ""}${live ? "" : " — not live yet"}`}
-    ><span className="country-flag"><FlagEmoji flag={c.flag} width={26} height={20} /></span><span className="country-name">{c.name}</span>{
-      /* Where Gloobal actually operates, said once and quietly. A dot
-         for live, a word for not — rather than a coloured halo on every
-         row, which is the same fact shouted 194 times. */
-    }{!live && <span className="country-soon">
-        not live yet
-      </span>}{live && <span className="country-live" aria-hidden="true" />}<span className="country-code">{c.dialCode || ""}</span></button>;
-  })}</div></>}</div>{searchStage === "found" && <button className="collapse-btn" onClick={() => setBottomOpen((o) => !o)} aria-label="Toggle details">{bottomOpen ? <ChevronUp2 size={20} /> : <ChevronDown2 size={20} />}</button>}</div>{searchStage === "dialing" && <div className="dial-entry">{searchMode === "id" ? <><SymbolChipRow length={ID_SEARCH_LENGTH} value={idBuffer} masked={false} /><div style={{ marginTop: 22, width: "100%" }}><SymbolDialPad value={idBuffer} onChange={(v) => { setSearchError(null); setIdBuffer(v); }} length={ID_SEARCH_LENGTH} /></div></> : <PhoneDialPad
+  ><span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{effectiveSearchCountry.name}</span><ChevronDown2 size={14} style={{ color: T.inkFaint, flexShrink: 0 }} /></button>}{countryDropdownOpen && <div data-testid="send-country-picker" style={{ position: "fixed", inset: 0, zIndex: 520 }}><CountryPickerScreen
+    // The same full-screen list as sign-in and the home search bar (24 Dec
+    // 2026, the founder: "the UI is broken here — I want that same list we
+    // use for flags everywhere, full screen"). The pop-over that was here
+    // overlapped the dial pad and the Search button behind it.
+    topCountries={TOP_COUNTRIES}
+    countries={ALL_COUNTRIES}
+    search={searchCountryQuery}
+    onSearch={setSearchCountryQuery}
+    selectedIso={effectiveSearchCountry.iso}
+    onSelect={(c) => selectSearchCountry(c)}
+    onClose={() => { setCountryDropdownOpen(false); setSearchCountryQuery(""); }}
+  /></div>}</div>{searchStage === "found" && <button className="collapse-btn" onClick={() => setBottomOpen((o) => !o)} aria-label="Toggle details">{bottomOpen ? <ChevronUp2 size={20} /> : <ChevronDown2 size={20} />}</button>}</div>{searchStage === "dialing" && <div className="dial-entry">{searchMode === "id" ? <><SymbolChipRow length={ID_SEARCH_LENGTH} value={idBuffer} masked={false} /><div style={{ marginTop: 22, width: "100%" }}><SymbolDialPad value={idBuffer} onChange={(v) => { setSearchError(null); setIdBuffer(v); }} length={ID_SEARCH_LENGTH} /></div></> : <PhoneDialPad
     value={mobileBuffer}
     onChange={(v) => { setSearchError(null); setMobileBuffer(v); }}
     minLength={minMobileDigits}
