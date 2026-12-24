@@ -5564,8 +5564,12 @@ function parseDemoDate(dateStr) {
   if (parsed > now) parsed.setFullYear(parsed.getFullYear() - 1);
   return parsed;
 }
+// The person's OWN date (their phone's), YYYY-MM-DD. It was the UTC date,
+// so in India the day turned at 5:30 am, and the three-questions-a-day rule
+// for receipts counted from then (25 Dec 2026). Used only by the Hooman Score.
 function ghTodayKey() {
-  return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const d = /* @__PURE__ */ new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 function ghDailySeed(str) {
   let h = 0;
@@ -10035,6 +10039,17 @@ var GloobalApi = {
   async getHoomanQuestion(exclude = []) {
     const list = Array.isArray(exclude) ? exclude.filter(Boolean) : [];
     const result = await gloobalApiClient.get(`/api/hooman/question${list.length ? `?exclude=${encodeURIComponent(list.join(","))}` : ""}`);
+    return (result && result.question) || null;
+  },
+
+  // GET /api/hooman/next — the one question behind a receipt's "Reveal my
+  // share" (24 Dec 2026), picked by the server's rules: { pillar, item, why }
+  // or null (three today already, or nothing due: go straight to the share).
+  async getHoomanNext(hint = "", day = "") {
+    const q = new URLSearchParams();
+    if (hint) q.set("hint", String(hint).slice(0, 200));
+    if (day) q.set("day", day);
+    const result = await gloobalApiClient.get(`/api/hooman/next${q.toString() ? `?${q}` : ""}`);
     return (result && result.question) || null;
   },
 
@@ -29865,41 +29880,33 @@ function PaymentProcessing({
 
 
 // src/components/dialogs/PaymentUnlock.jsx
-// ── Reveal my share: one question, a coupon, and the share ────────────────
+// ── Reveal my share: the one Hooman question, then the share (24 Dec 2026) ──
 //
 // Opened from the RECEIPT, by the button under it, and only on a payment that
-// really carried a Creator Share. That order matters and it is the second one
-// this screen has had: it used to come up before the receipt, which made a
-// game the toll gate on a document somebody had just paid for. The receipt now
-// lands first and is complete on its own; this is offered beside it.
+// really carried a Creator Share. The receipt lands first and is complete on
+// its own; this is offered beside it.
 //
-// One card, turned over twice. The question — a Hooman check-in, a sum, or
-// (for people who save their Hooman Score) a knowledge question, answered with
-// one tap and no keyboard — then the coupon, then the share itself.
+// Reworked from the founder's brief: the Hooman Score screen asks nothing any
+// more — "no one is going to give answers separately" — so this question IS
+// how the score is built, and it is always a Hooman question (no sums, no
+// quiz). Which one is the server's choice (GET /api/hooman/next): it fits what
+// the payment was for when the receipt says (food → Self · Food), never more
+// than three a day, a topic not again within a week, Finance monthly, and
+// never "how are you feeling" in the second after paying. When none is due,
+// "Reveal my share" opens straight on the share.
 //
-// What the answer does and does not do. It counts toward the person's own
-// Hooman Score (when they have agreed to save it), one answer per payment.
-// It NEVER changes the share: the share was settled by the server with the
-// payment, before this screen existed, and it is the same number whatever is
-// tapped here — or if "Skip" is tapped instead. The screen says so.
+// Two faces, turned over once: the question (five faces, one tap), then the
+// share. The scratch coupon that used to sit between them is gone: the share
+// is settled when the payment is, so scratching for it was a game played
+// over money that was already decided.
 //
-// Questions are short and nearly wordless on purpose — digits, flags,
-// currency symbols, names people already recognise — so they work across
-// languages until a local-language filter exists (each bank question already
-// carries a `lang` tier for it).
+// What the answer does and does not do. It counts toward that one part of the
+// person's own Hooman Score (when they have agreed to save it), one answer per
+// payment. It NEVER changes the share — the same number whatever is tapped,
+// or if "Skip" is. The screen says so, under the faces.
 
-// Which check-ins may appear after a payment. Finance locks after its first
-// answer, so it belongs on the score screen; "Are you okay?" is not a
-// question to ask in the second after someone has paid for something.
-var PAYMENT_UNLOCK_SKIP_ITEMS = ["self.mental", "self.education"];
-// Knowledge questions shown this session, so the same one does not come up
-// twice in a row.
-var paymentUnlockRecentQuestions = [];
-// Below this share of the foil still covered, the rest clears by itself.
-var PAYMENT_UNLOCK_CLEAR_AT = 0.5;
-var PAYMENT_UNLOCK_FOIL_SYMBOLS = ["−", "+", "×", "=", "○", "□", "●", "■"];
-// The two heads the card wears, and they are the receipt's own: violet while
-// the share is still a question, green once it is money.
+// The card's two heads, the receipt's own: violet while the share is still a
+// question, green once it is money.
 var PAYMENT_UNLOCK_HEAD_OUT = `linear-gradient(135deg,#312E81 0%,#4F46E5 55%,${T.accent} 100%)`;
 var PAYMENT_UNLOCK_HEAD_IN = "linear-gradient(135deg,#064E3B 0%,#047857 55%,#0FA372 100%)";
 
@@ -29963,119 +29970,38 @@ function paymentUnlockNextHeadline(random = Math.random) {
   paymentUnlockLastHeadline = paymentUnlockHeadlineBag.pop();
   return paymentUnlockLastHeadline;
 }
-
-function paymentUnlockCheckins() {
-  const out = [];
-  if (typeof GH_CATEGORIES === "undefined") return out;
-  for (const cat of GH_CATEGORIES) {
-    // Finance is asked monthly, on the score screen only.
-    if (cat.locksAfterAnswer || cat.monthly) continue;
-    for (const item of cat.items) {
-      // The one-tap Yes/No wording; every check-in carries one.
-      if (!Array.isArray(item.questions) || !item.questions.length) continue;
-      if (PAYMENT_UNLOCK_SKIP_ITEMS.includes(`${cat.key}.${item.key}`)) continue;
-      out.push({ cat, item });
-    }
-  }
-  return out;
-}
-
-// 34 + 35 + 36 = ?  Three numbers and four answers: the right one and three
-// near misses, the kind of wrong a quick head-sum actually produces.
-function paymentUnlockSum(random = Math.random) {
-  const n = () => 11 + Math.floor(random() * 49);
-  const a = n();
-  const b = n();
-  const c = n();
-  const sum = a + b + c;
-  const offsets = [-10, -2, -1, 1, 2, 3, 10];
-  const picks = new Set([sum]);
-  while (picks.size < 4) picks.add(sum + offsets[Math.floor(random() * offsets.length)]);
-  const options = [...picks].sort(() => random() - 0.5);
-  return { a, b, c, sum, options };
-}
-
-// The question to ask, chosen once per payment.
-function paymentUnlockPick({ knowledge, random = Math.random }) {
-  const kinds = ["checkin", "math"];
-  if (knowledge) kinds.push("knowledge");
-  const kind = kinds[Math.floor(random() * kinds.length)];
-  if (kind === "knowledge") return { kind, question: knowledge };
-  if (kind === "math") return { kind, sum: paymentUnlockSum(random) };
-  const pool = paymentUnlockCheckins();
-  if (!pool.length) return { kind: "math", sum: paymentUnlockSum(random) };
-  const { cat, item } = pool[Math.floor(random() * pool.length)];
-  const text = item.questions
-    ? item.questions[(typeof ghDailySeed === "function" ? ghDailySeed(`${ghTodayKey()}.${cat.key}.${item.key}`) : 0) % item.questions.length]
-    : item.question;
-  return { kind, cat, item, text };
-}
-
-// The foil (0189): silver, like a real scratch card, with the GLOOBAL
-// symbols pressed into it. It used to be the wallet's indigo with coloured
-// confetti, which on a phone read as a broken image once scratched — white
-// holes punched in a dark card. Silver scratches away to a white card, which
-// is what everyone expects one to do.
-function paymentUnlockPaintFoil(ctx, w, h, random = Math.random) {
-  const g = ctx.createLinearGradient(0, 0, w, h);
-  g.addColorStop(0, "#B3C0C5");
-  g.addColorStop(0.34, "#EEF2F3");
-  g.addColorStop(0.62, "#A9B7BC");
-  g.addColorStop(1, "#E1E8EA");
-  ctx.globalCompositeOperation = "source-over";
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
-  // A soft light in one corner, so it reads as metal rather than grey.
-  const shine = ctx.createRadialGradient(w * 0.15, 0, 0, w * 0.15, 0, w * 0.5);
-  shine.addColorStop(0, "rgba(255,255,255,0.9)");
-  shine.addColorStop(1, "rgba(255,255,255,0)");
-  ctx.fillStyle = shine;
-  ctx.fillRect(0, 0, w, h);
-  // The symbols, embossed: a light edge under a darker face.
-  const step = Math.max(34, Math.round(w / 8));
-  ctx.font = `800 ${Math.round(step * 0.5)}px system-ui, sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  let n = Math.floor(random() * PAYMENT_UNLOCK_FOIL_SYMBOLS.length);
-  for (let y = step / 2; y < h; y += step) {
-    for (let x = step / 2; x < w; x += step) {
-      const symbol = PAYMENT_UNLOCK_FOIL_SYMBOLS[n++ % PAYMENT_UNLOCK_FOIL_SYMBOLS.length];
-      ctx.fillStyle = "rgba(255,255,255,0.85)";
-      ctx.fillText(symbol, x, y + 1.5);
-      ctx.fillStyle = "rgba(86,104,110,0.42)";
-      ctx.fillText(symbol, x, y);
-    }
-  }
-}
-
-// "Always skip": remembered on this phone, so somebody who never wants to
-// scratch is not asked to again. The share is the same either way.
-var PAYMENT_UNLOCK_SKIP_KEY = "gloobal.shareReveal.skipScratch.v1";
-function paymentUnlockSkipScratch() {
-  try { return typeof window !== "undefined" && window.localStorage.getItem(PAYMENT_UNLOCK_SKIP_KEY) === "1"; } catch (e) { return false; }
-}
-function paymentUnlockSetSkipScratch(on) {
-  try { if (typeof window !== "undefined") window.localStorage.setItem(PAYMENT_UNLOCK_SKIP_KEY, on ? "1" : "0"); } catch (e) { /* private mode */ }
-}
 // The four ways to say thanks, and what the server calls them.
 var PAYMENT_UNLOCK_THANKS = [["heart", HeartUnlock, "#E11D48", "Heart"], ["star", StarUnlock, "#F59E0B", "Star"], ["thumbs", ThumbsUnlock, "#0E7C86", "Thumbs up"], ["coffee", CoffeeUnlock, "#8B5E34", "Coffee"]];
 
-// The card, turning.
-//
-// Three faces, one after the other: the question, the coupon, the share. A
-// face is swapped at the halfway point of a quarter-turn, so the card reads
-// as one object being turned over rather than three cards being replaced —
-// and because the swap happens edge-on, the faces can be different heights
-// without the turn showing a seam.
+// The card turns once, edge-on, from the question to the share.
 var PAYMENT_UNLOCK_TURN_MS = 240;
-// How long the answer's verdict is left on screen before the card turns. Long
-// enough to read "Right!" or to see which one it was; short enough that it
-// does not feel like a wait for permission.
-var PAYMENT_UNLOCK_VERDICT_MS = 950;
-// And the pause after the foil is gone, so the figure is seen where it was
-// hidden before the card turns to make something of it.
-var PAYMENT_UNLOCK_REVEAL_MS = 900;
+// How long "Counted in Self" stays before the card turns: long enough to read.
+var PAYMENT_UNLOCK_SAVED_MS = 900;
+// The five faces, lowest first; the server stores 1..5 (same as the score).
+var PAYMENT_UNLOCK_FACES = [
+  { value: "1", emoji: "\u{1F61E}", label: "Not at all" },
+  { value: "2", emoji: "\u{1F641}", label: "A little" },
+  { value: "3", emoji: "\u{1F610}", label: "Somewhat" },
+  { value: "4", emoji: "\u{1F642}", label: "Mostly" },
+  { value: "5", emoji: "\u{1F604}", label: "Very much" }
+];
+
+// The server's pick ({ pillar, item, why }) as something to show: the part,
+// the topic and today's wording of its question (the same rotation the old
+// check-in used, so a topic doesn't read the same way every time).
+function paymentUnlockQuestionFrom(picked, today) {
+  if (!picked || typeof GH_CATEGORIES === "undefined") return null;
+  const cat = GH_CATEGORIES.find((c) => c.key === picked.pillar);
+  const item = cat && cat.items.find((it) => it.key === picked.item);
+  if (!cat || !item) return null;
+  const list = Array.isArray(item.faces) && item.faces.length ? item.faces : item.questions || [item.label];
+  const seed = typeof ghDailySeed === "function" ? ghDailySeed(`${today}.${cat.key}.${item.key}.face`) : 0;
+  return { cat, item, text: list[seed % list.length], why: picked.why };
+}
+
+function paymentUnlockPartColor(key) {
+  return (typeof GH_DEFAULT_COLORS !== "undefined" && GH_DEFAULT_COLORS[key]) || T.accent;
+}
 
 function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
   // The share figure here can be denominated in the counterparty's currency
@@ -30085,35 +30011,22 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
   const viewerCurrency = geuLensOwnCurrency();
   const signedIn = typeof gloobalAuthToken === "function" && !!gloobalAuthToken();
   const transactionId = receipt && receipt.txnId;
-  // null while deciding (a knowledge question needs one round trip), then the
-  // question object for the rest of this screen's life.
-  const [question, setQuestion] = useState39(null);
+  const today = typeof ghTodayKey === "function" ? ghTodayKey() : new Date().toISOString().slice(0, 10);
+  // undefined while asking the server; then the question, or null (none due:
+  // the card opens on the share).
+  const [question, setQuestion] = useState39(undefined);
   const [consented, setConsented] = useState39(false);
-  const [picked, setPicked] = useState39(null); // the option tapped
-  const [verdict, setVerdict] = useState39(null); // { correct, rightChoice } | "checking" | null
+  const [picked, setPicked] = useState39(null); // the face tapped ("1".."5")
   const [saved, setSaved] = useState39(false);
   const [saving, setSaving] = useState39(false);
-  const [revealed, setRevealed] = useState39(false);
-  // The instruction goes as soon as it is being followed: a pill reading
-  // SCRATCH HERE over the very figure being uncovered is the label getting in
-  // the way of the thing it labelled.
-  const [scratching, setScratching] = useState39(false);
-  // "question" | "coupon" | "share"
+  // Someone who has not agreed to saving yet is asked once, after their tap.
+  const [askToSave, setAskToSave] = useState39(false);
+  // "question" | "share"
   const [face, setFace] = useState39("question");
-  // Chosen ONCE, when this screen is built, and held for its whole life. A
-  // headline picked during render would change on every re-render — and this
-  // card re-renders while the rain is running.
   const [headline] = useState39(() => paymentUnlockNextHeadline());
   const [turning, setTurning] = useState39(false);
-  // "Always skip" on the scratch card (0189).
-  const [skipScratch, setSkipScratch] = useState39(() => paymentUnlockSkipScratch());
-  // Keep growing (nothing to do: it already is) or add to balance now.
   const [keep, setKeep] = useState39("grow"); // "grow" | "adding" | "added"
   const [thanked, setThanked] = useState39(null);
-  const canvasRef = useRef23(null);
-  const wrapRef = useRef23(null);
-  const lastPoint = useRef23(null);
-  const moves = useRef23(0);
   const timers = useRef23([]);
   const after = (ms, fn) => {
     const id = setTimeout(fn, ms);
@@ -30131,8 +30044,7 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
   const shareRate = Math.max(0, Number(receipt && receipt.shareRate) || 0);
   const payeeName = (receipt && receipt.name) || "them";
 
-  // Full-screen, so the app map's floating launcher steps aside while this is
-  // up — the same channel PaymentProcessing uses.
+  // Full-screen, so the app map's edge tab steps aside while this is up.
   useEffect32(() => {
     if (typeof window === "undefined") return void 0;
     const fire = (active) => window.dispatchEvent(new CustomEvent("gloobal:blockingOverlay", { detail: { active } }));
@@ -30140,38 +30052,32 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
     return () => fire(false);
   }, []);
 
-  // Pick the question. A knowledge question only for people who save their
-  // score: it is checked by the server, which is also what records it.
+  // Ask the server which question (if any) goes behind this receipt. Signed
+  // out, or no answer in 2.5 s, means no question: straight to the share.
   useEffect32(() => {
     let cancelled = false;
     let settled = false;
-    // Once only: a slow server answering after the 2.5s fallback must not
-    // swap the question out from under someone who is already answering it.
-    const settle = (knowledge) => {
+    const settle = (q) => {
       if (cancelled || settled) return;
       settled = true;
-      setQuestion(paymentUnlockPick({ knowledge }));
+      setQuestion(q);
+      if (!q) setFace("share");
     };
-    if (!signedIn) {
+    if (!signedIn || !transactionId) {
       settle(null);
       return () => { cancelled = true; };
     }
     const giveUp = setTimeout(() => settle(null), 2500);
     (async () => {
       try {
-        const { consented: agreed } = await GloobalApi.getHoomanScore();
+        const [score, next] = await Promise.all([
+          GloobalApi.getHoomanScore().catch(() => ({ consented: false })),
+          GloobalApi.getHoomanNext((receipt && receipt.hoomanHint) || "", today)
+        ]);
         if (cancelled) return;
-        setConsented(agreed);
-        let knowledge = null;
-        if (agreed) {
-          const q = await GloobalApi.getHoomanQuestion(paymentUnlockRecentQuestions);
-          if (q && Array.isArray(q.options) && q.options.length >= 2) {
-            // Shown in a shuffled order; the ORIGINAL index is what is sent.
-            knowledge = { ...q, order: q.options.map((_, i) => i).sort(() => Math.random() - 0.5) };
-          }
-        }
+        setConsented(Boolean(score && score.consented));
         clearTimeout(giveUp);
-        settle(knowledge);
+        settle(paymentUnlockQuestionFrom(next, today));
       } catch {
         clearTimeout(giveUp);
         settle(null);
@@ -30183,28 +30089,6 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
     };
   }, []);
 
-  // Paint the foil when the coupon face arrives — not before, because the
-  // canvas does not exist until then and its size is what the pattern is
-  // drawn to.
-  useEffect32(() => {
-    if (face !== "coupon") return;
-    const canvas = canvasRef.current;
-    const wrap = wrapRef.current;
-    if (!canvas || !wrap) return;
-    const ratio = Math.min(2, typeof window !== "undefined" && window.devicePixelRatio || 1);
-    const w = wrap.clientWidth;
-    const h = wrap.clientHeight;
-    canvas.width = Math.round(w * ratio);
-    canvas.height = Math.round(h * ratio);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    paymentUnlockPaintFoil(ctx, w, h);
-  }, [face]);
-
-  // Answering or skipping the question leads to the coupon — or, for
-  // somebody who ticked "Always skip", straight to the share.
-  const toCoupon = () => turnTo(skipScratch ? "share" : "coupon");
   const turnTo = (next) => {
     setTurning(true);
     after(PAYMENT_UNLOCK_TURN_MS, () => {
@@ -30213,12 +30097,7 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
     });
   };
 
-  // The coin shower, once, when the share face actually arrives — not when
-  // the foil clears, which is a second earlier and a different moment.
-  //
-  // It is a separate effect rather than a call inside turnTo() because the
-  // face is what the person sees; if the turn is ever re-timed, the sound
-  // follows the picture instead of having to be re-timed with it.
+  // The coin shower, once, when the share face actually arrives.
   const soundPlayed = useRef23(false);
   useEffect32(() => {
     if (face !== "share" || soundPlayed.current) return;
@@ -30226,49 +30105,31 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
     if (typeof playCoinShower === "function") playCoinShower();
   }, [face]);
 
-  const body = (extra) => ({ source: "payment", transactionId, day: typeof ghTodayKey === "function" ? ghTodayKey() : undefined, ...extra });
-  const answerBody = (choice) => {
-    if (!question) return null;
-    if (question.kind === "checkin") return body({ pillar: question.cat.key, item: question.item.key, kind: "yesno", value: choice });
-    if (question.kind === "math") return body({ pillar: "self", item: "education", kind: "math", a: question.sum.a, b: question.sum.b, c: question.sum.c, value: String(choice) });
-    return body({ pillar: "self", item: "education", kind: "knowledge", questionId: question.question.id, choice });
-  };
-
-  const save = async (payload) => {
+  const payload = (value) => ({ source: "payment", transactionId, day: today, pillar: question.cat.key, item: question.item.key, kind: "scale", value });
+  const save = async (value) => {
     setSaving(true);
     try {
-      const { answer } = await GloobalApi.saveHoomanAnswer(payload);
+      await GloobalApi.saveHoomanAnswer(payload(value));
       setSaved(true);
-      return answer;
+      return true;
     } catch {
-      return null;
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
-  const answer = async (choice) => {
+  const answer = async (value) => {
     if (picked !== null || !question) return;
-    setPicked(choice);
-    const payload = answerBody(choice);
-    if (question.kind === "math") setVerdict({ correct: choice === question.sum.sum, rightChoice: question.sum.sum });
-    if (question.kind === "checkin") setVerdict({ correct: null });
-    if (question.kind === "knowledge") {
-      paymentUnlockRecentQuestions = [...paymentUnlockRecentQuestions, question.question.id].slice(-12);
-      setVerdict("checking");
-      const result = await save(payload);
-      setVerdict(result && typeof result.correct === "boolean"
-        ? { correct: result.correct, rightChoice: result.rightChoice }
-        : { correct: null, unchecked: true });
-      after(PAYMENT_UNLOCK_VERDICT_MS, toCoupon);
-      return;
-    }
-    if (consented && transactionId) save(payload);
-    after(PAYMENT_UNLOCK_VERDICT_MS, toCoupon);
+    setPicked(value);
+    if (typeof warmRewardSound === "function") warmRewardSound();
+    if (!consented) { setAskToSave(true); return; }
+    await save(value);
+    after(PAYMENT_UNLOCK_SAVED_MS, () => turnTo("share"));
   };
 
-  // "Save to my Hooman Score" for someone who has not agreed yet: the same
-  // agreement the score screen asks for, then this one answer.
+  // "Save to my Hooman Score": the same agreement the score screen asks for,
+  // then this one answer. "Not now" turns to the share and saves nothing.
   const agreeAndSave = async () => {
     if (saving || picked === null) return;
     setSaving(true);
@@ -30276,145 +30137,34 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
       await GloobalApi.setHoomanConsent();
       setConsented(true);
       setSaving(false);
-      await save(answerBody(picked));
-      onToast?.("Saved to your Hooman Score");
+      setAskToSave(false);
+      await save(picked);
+      after(PAYMENT_UNLOCK_SAVED_MS, () => turnTo("share"));
     } catch {
       setSaving(false);
       onToast?.("Couldn't save right now");
+      turnTo("share");
     }
   };
 
-  // ── Scratching ──────────────────────────────────────────────────────────
-  const clearedShare = () => {
-    const canvas = canvasRef.current;
-    const ctx = canvas && canvas.getContext("2d");
-    if (!ctx) return 1;
-    const { width, height } = canvas;
-    const data = ctx.getImageData(0, 0, width, height).data;
-    let clear = 0;
-    let total = 0;
-    const step = 12;
-    for (let y = 0; y < height; y += step) for (let x = 0; x < width; x += step) {
-      total += 1;
-      if (data[(y * width + x) * 4 + 3] < 40) clear += 1;
-    }
-    return total ? clear / total : 1;
-  };
-  const reveal = () => {
-    if (revealed) return;
-    setRevealed(true);
-    // Build the audio context HERE, inside the tap that caused the reveal.
-    // The shower itself plays about 1.1s later, on a timer, and a context
-    // first constructed outside a gesture starts suspended on mobile and
-    // stays that way — which is how UI sound ends up working on a laptop and
-    // silently doing nothing on a phone.
-    if (typeof warmRewardSound === "function") warmRewardSound();
-    after(PAYMENT_UNLOCK_REVEAL_MS, () => turnTo("share"));
-  };
-  const scratchAt = (event) => {
-    if (revealed) return;
-    const canvas = canvasRef.current;
-    const ctx = canvas && canvas.getContext("2d");
-    if (!ctx) return;
-    const rect = canvas.getBoundingClientRect();
-    const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-    ctx.globalCompositeOperation = "destination-out";
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = 44;
-    ctx.beginPath();
-    const from = lastPoint.current || point;
-    ctx.moveTo(from.x, from.y);
-    ctx.lineTo(point.x + 0.01, point.y);
-    ctx.stroke();
-    lastPoint.current = point;
-    moves.current += 1;
-    if (moves.current === 1) {
-      setScratching(true);
-      // The first stroke is the earliest gesture there is on this face; take
-      // it, so the context is already running by the time the foil clears.
-      if (typeof warmRewardSound === "function") warmRewardSound();
-    }
-    if (moves.current % 6 === 0 && clearedShare() >= PAYMENT_UNLOCK_CLEAR_AT) reveal();
-  };
-
-  // The figure behind the foil, which is the whole point of the card it sits
-  // on — so it stands alone and takes the bar. geuLensBarParts keeps the
-  // own-money rule this already went through: a share on a cross-border
-  // payment is in the payer's currency and the payee's copy is in theirs, and
-  // only the reader's own is renamed.
   const shareParts = share > 0 ? geuLensBarParts(share, shareCurrency, lens, viewerCurrency) : null;
-
-  // ── THE FIGURE LEADS; THE UNIT FOLLOWS ────────────────────────────────
-  //
-  // This was one string at one size, so "GEU" was set as large as the money
-  // itself and the headline read as two words of equal weight rather than
-  // as an amount. Every other money line in the app already splits the two
-  // — geuLensTrailSize is the rule — and a celebration is not a reason to
-  // keep a second convention for the same number.
-  //
-  // Split here rather than at each of the two faces so the scratch card and
-  // the card behind it cannot end up sized differently.
   const shareFigure = (size) => <span style={{ fontVariantNumeric: "tabular-nums" }}><GeuLead parts={shareParts} px={size} sign="+" />{shareParts.trail ? <span
     style={geuLensTrailStyle(size, { letterSpacing: 0 })}
   >{` ${shareParts.trail}`}</span> : null}</span>;
-  const optionButton = (key, label, value, extra = {}) => {
-    const chosen = picked === value;
-    const right = verdict && verdict.rightChoice === value && picked !== null && question.kind !== "checkin";
-    const wrongPick = chosen && verdict && verdict.correct === false;
-    return (
-      <button
-        key={key}
-        type="button"
-        onClick={() => answer(value)}
-        disabled={picked !== null}
-        aria-pressed={chosen}
-        style={{
-          minHeight: 50,
-          borderRadius: T.radiusMd,
-          border: `2px solid ${right ? T.positive : wrongPick ? T.negative : chosen ? T.accent : T.line}`,
-          background: right ? T.positiveSoft : wrongPick ? T.negativeSoft : chosen ? T.accentSoft : T.surface,
-          color: T.ink,
-          fontSize: 15,
-          fontWeight: 800,
-          fontVariantNumeric: "tabular-nums",
-          cursor: picked === null ? "pointer" : "default",
-          padding: "8px 10px",
-          ...extra
-        }}
-      >
-        {label}
-      </button>
-    );
-  };
 
-  let feedback = null;
-  if (verdict === "checking") feedback = "Checking…";
-  else if (verdict && question) {
-    if (question.kind === "checkin") feedback = consented ? "Thanks — added to your Hooman Score" : "Thanks";
-    else if (verdict.unchecked) feedback = "Couldn't check that one — your share is below either way";
-    else if (verdict.correct) feedback = "Right!";
-    else if (question.kind === "math") feedback = `Not quite — it's ${verdict.rightChoice}`;
-    else feedback = `Not quite — it's ${question.question.options[verdict.rightChoice]}`;
-  }
+  const partColor = question ? paymentUnlockPartColor(question.cat.key) : T.accent;
+  const PartIcon = question && question.item.icon;
+  const hint = receipt && receipt.hoomanHint;
 
-  // The head of the card, in the palette of the face it belongs to.
-  const cardHead = (tone, eyebrow, line) => (
-    <div style={{ padding: "14px 16px 15px", color: "#fff", background: tone === "green" ? PAYMENT_UNLOCK_HEAD_IN : PAYMENT_UNLOCK_HEAD_OUT, textAlign: "center" }}>
-      <div style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: 2, opacity: 0.85 }}>{eyebrow}</div>
-      <div style={{ fontSize: 15, fontWeight: 800, marginTop: 5, lineHeight: 1.3 }}>{line}</div>
-    </div>
-  );
-
-  // One line, under the card, that says what the answer was worth. It is not
-  // in the card because it is not part of the coupon — the share is the same
-  // either way, and a point on a score is a different kind of thing.
-  const pointLine = saved ? (
+  // One line under the card once the answer is saved: which part it counted
+  // in. Not in the card: a point on a score is a different kind of thing
+  // from the money on it.
+  const pointLine = saved && question ? (
     <div
       data-testid="unlock-point"
       style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "9px 12px", borderRadius: 12, background: T.positiveSoft, color: "#0B7A57", fontSize: 11.5, fontWeight: 800 }}
     >
-      <CheckUnlock size={13} strokeWidth={3} aria-hidden="true" />Answered — 1 point on your Hooman Score
+      <CheckUnlock size={13} strokeWidth={3} aria-hidden="true" />{`Counted in your Hooman Score \xB7 ${question.cat.label}`}
     </div>
   ) : null;
 
@@ -30441,10 +30191,6 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
         @keyframes unlock-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
         @media (prefers-reduced-motion: reduce) { [data-unlock-card] { transition: none !important; animation: none !important; } }
       `}</style>
-      {/* Behind the card and in front of the scrim. Only on the share face:
-          rain over the question would be celebrating before there is
-          anything to celebrate, and over the coupon it would be weather on
-          top of the thing being scratched. */}
       <GoldenRainField active={face === "share"} />
       <div style={{ width: "100%", maxWidth: 400, display: "flex", flexDirection: "column", gap: 10, position: "relative" }}>
         <div
@@ -30462,131 +30208,69 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
           }}
         >
           {face === "question" ? (
+            question === undefined ? (
+              <div data-testid="unlock-loading" style={{ minHeight: 200, display: "flex", alignItems: "center", justifyContent: "center", color: T.inkFaint, fontSize: 13, fontWeight: 700 }}>Just a moment…</div>
+            ) : (
             <>
-              {cardHead("violet", "ONE QUESTION · WORTH A POINT", question && question.kind === "math"
-                ? `${question.sum.a} + ${question.sum.b} + ${question.sum.c}`
-                : question && question.kind === "checkin"
-                  ? question.text
-                  : question && question.kind === "knowledge"
-                    ? (question.question.prompt || "Which one?")
-                    : "One quick question…")}
-              <div data-testid="unlock-question" style={{ padding: "14px 16px 6px", display: "flex", flexDirection: "column", gap: 12 }}>
-                {!question ? (
-                  <div style={{ minHeight: 120, display: "flex", alignItems: "center", justifyContent: "center", color: T.inkFaint, fontSize: 13, fontWeight: 700 }}>Just a moment…</div>
-                ) : question.kind === "math" ? (
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                    {question.sum.options.map((n) => optionButton(`m${n}`, n, n))}
+              <div style={{ padding: "16px 18px 18px", color: "#fff", background: PAYMENT_UNLOCK_HEAD_OUT, textAlign: "center" }}>
+                <div style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: 2, opacity: 0.85 }}>ONE QUESTION · FOR YOUR HOOMAN SCORE</div>
+                <div data-testid="unlock-question-text" style={{ fontSize: 17, fontWeight: 800, marginTop: 8, lineHeight: 1.3 }}>{question.text}</div>
+              </div>
+              <div data-testid="unlock-question" style={{ padding: "14px 14px 6px", display: "flex", flexDirection: "column", gap: 12 }}>
+                <div data-testid="unlock-part" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 11px 5px 7px", borderRadius: 999, background: `${partColor}1f`, color: partColor, fontSize: 12, fontWeight: 800 }}>
+                    {PartIcon ? <PartIcon size={14} color={partColor} /> : null}{`${question.cat.label} \xB7 ${question.item.label}`}
+                  </span>
+                  {question.why === "fits" && hint ? <span data-testid="unlock-why" style={{ fontSize: 11.5, fontWeight: 700, color: T.inkFaint }}>{`because it was for ${hint}`}</span> : null}
+                </div>
+                <div role="radiogroup" aria-label="Your answer" style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 6 }}>
+                  {PAYMENT_UNLOCK_FACES.map((f) => {
+                    const chosen = picked === f.value;
+                    return <button
+                      key={f.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={chosen}
+                      aria-label={f.label}
+                      data-testid={`unlock-face-${f.value}`}
+                      onClick={() => answer(f.value)}
+                      disabled={picked !== null}
+                      style={{
+                        display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "10px 2px 8px",
+                        borderRadius: 16, border: `2px solid ${chosen ? partColor : "transparent"}`,
+                        background: chosen ? `${partColor}1a` : T.surfaceAlt,
+                        opacity: picked !== null && !chosen ? 0.45 : 1,
+                        transform: chosen ? "scale(1.06)" : "none", transition: "transform 0.15s ease, opacity 0.2s ease",
+                        cursor: picked === null ? "pointer" : "default", fontFamily: "inherit"
+                      }}
+                    ><span aria-hidden="true" style={{ fontSize: 26, lineHeight: 1 }}>{f.emoji}</span><span style={{ fontSize: 9.5, fontWeight: 800, color: T.inkSoft, lineHeight: 1.15, textAlign: "center" }}>{f.label}</span></button>;
+                  })}
+                </div>
+                {askToSave ? (
+                  <div data-testid="unlock-ask-save" style={{ borderRadius: 14, background: T.surfaceAlt, padding: "11px 12px", display: "flex", flexDirection: "column", gap: 9 }}>
+                    <span style={{ fontSize: 12.5, fontWeight: 700, color: T.ink, lineHeight: 1.4 }}>Save your answers to your Hooman Score? Only you see them, and you can delete them any time.</span>
+                    <span style={{ display: "flex", gap: 8 }}>
+                      <button type="button" data-testid="unlock-save-yes" onClick={agreeAndSave} disabled={saving} style={{ flex: 1, minHeight: 40, borderRadius: 12, border: "none", background: T.accent, color: "#fff", fontSize: 13, fontWeight: 800, cursor: "pointer" }}>{saving ? "Saving…" : "Save"}</button>
+                      <button type="button" data-testid="unlock-save-no" onClick={() => { setAskToSave(false); turnTo("share"); }} style={{ flex: 1, minHeight: 40, borderRadius: 12, border: `1px solid ${T.line}`, background: T.surface, color: T.inkSoft, fontSize: 13, fontWeight: 800, cursor: "pointer" }}>Not now</button>
+                    </span>
                   </div>
-                ) : question.kind === "knowledge" ? (
-                  <>
-                    {question.question.glyph && typeof flagEmojiToIso === "function" && flagEmojiToIso(question.question.glyph) ? (
-                      <div style={{ display: "flex", justifyContent: "center", padding: "2px 0 4px" }}>
-                        <FlagEmoji flag={question.question.glyph} width={96} height={64} fit="contain" />
-                      </div>
-                    ) : question.question.glyph ? (
-                      <div style={{ textAlign: "center", fontFamily: T.fontDisplay, fontSize: 44, fontWeight: 800, color: T.accent }}>{question.question.glyph}</div>
-                    ) : null}
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                      {question.question.order.map((i) => optionButton(`k${i}`, question.question.options[i], i))}
-                    </div>
-                  </>
                 ) : (
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                    {optionButton("yes", "Yes", "yes")}
-                    {optionButton("no", "No", "no")}
+                  <div role="status" style={{ fontSize: 11.5, fontWeight: 700, color: saved ? T.positive : T.inkFaint, textAlign: "center", minHeight: 16 }}>
+                    {saved ? `Counted in ${question.cat.label}` : picked !== null ? "Saving…" : "Your share is the same, whatever you answer"}
                   </div>
                 )}
-                {feedback ? (
-                  <div role="status" style={{ fontSize: 13, fontWeight: 800, color: verdict && verdict.correct === false ? T.negative : verdict && verdict.correct ? T.positive : T.inkSoft, textAlign: "center" }}>{feedback}</div>
-                ) : null}
-                {signedIn && !consented && picked !== null && question && question.kind !== "knowledge" && !saved ? (
-                  <button
-                    type="button"
-                    onClick={agreeAndSave}
-                    disabled={saving}
-                    style={{ border: "none", background: "none", color: T.accent, fontSize: 12.5, fontWeight: 800, cursor: "pointer", padding: 4 }}
-                  >
-                    {saving ? "Saving…" : "Add this to my Hooman Score"}
-                  </button>
-                ) : null}
               </div>
-              {/* Skip turns the card the same way answering does. It costs the
-                  point and nothing else: the share was earned by paying. */}
               <button
                 type="button"
-                onClick={() => picked === null && toCoupon()}
-                style={{ width: "100%", border: "none", borderTop: `1px solid ${T.line}`, background: "transparent", color: T.inkFaint, fontSize: 13, fontWeight: 800, padding: "13px 0", cursor: "pointer" }}
+                data-testid="unlock-skip"
+                onClick={() => { if (picked !== null) return; if (typeof warmRewardSound === "function") warmRewardSound(); turnTo("share"); }}
+                disabled={picked !== null}
+                style={{ width: "100%", border: "none", borderTop: `1px solid ${T.line}`, background: "transparent", color: T.inkFaint, fontSize: 13, fontWeight: 800, padding: "13px 0", cursor: picked === null ? "pointer" : "default", opacity: picked === null ? 1 : 0.4 }}
               >
                 Skip
               </button>
             </>
-          ) : face === "coupon" ? (
-            <>
-              {cardHead("violet", "YOUR CREATOR SHARE", `From your payment to ${payeeName}`)}
-              <div
-                ref={wrapRef}
-                data-testid="unlock-scratch"
-                style={{ position: "relative", height: 170, margin: 14, borderRadius: T.radiusLg, overflow: "hidden", background: T.surface, boxShadow: `inset 0 0 0 1px ${T.line}` }}
-              >
-                <div aria-live="polite" style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, padding: 16, textAlign: "center" }}>
-                  <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.4, color: T.inkFaint }}>BACK TO YOU</div>
-                  <div data-testid="unlock-share" style={{ fontFamily: T.fontDisplay, fontSize: shareParts ? PAYMENT_UNLOCK_FIGURE_COUPON : 22, fontWeight: 800, color: shareParts ? T.positive : T.inkSoft, fontVariantNumeric: "tabular-nums" }}>
-                    {shareParts ? shareFigure(PAYMENT_UNLOCK_FIGURE_COUPON) : "No share on this one"}
-                  </div>
-                </div>
-                <canvas
-                  ref={canvasRef}
-                  aria-hidden="true"
-                  onPointerDown={(e) => {
-                    lastPoint.current = null;
-                    e.currentTarget.setPointerCapture?.(e.pointerId);
-                    scratchAt(e);
-                  }}
-                  onPointerMove={(e) => {
-                    if (e.buttons || e.pointerType === "touch") scratchAt(e);
-                  }}
-                  onPointerUp={() => { lastPoint.current = null; }}
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    width: "100%",
-                    height: "100%",
-                    touchAction: "none",
-                    cursor: revealed ? "default" : "grab",
-                    opacity: revealed ? 0 : 1,
-                    transition: "opacity 0.45s ease",
-                    pointerEvents: revealed ? "none" : "auto"
-                  }}
-                />
-                {!revealed && !scratching ? (
-                  <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
-                    <span style={{ display: "flex", alignItems: "center", gap: 8, background: "rgba(255,255,255,0.86)", color: "#24323A", borderRadius: 10, padding: "8px 12px", fontSize: 13, fontWeight: 800, boxShadow: "0 2px 8px rgba(0,0,0,0.08)" }}>
-                      Scratch to see what comes back to you
-                    </span>
-                  </div>
-                ) : null}
-              </div>
-              <div style={{ fontSize: 11.5, fontWeight: 700, color: T.inkFaint, textAlign: "center", padding: "0 16px 6px" }}>
-                It's yours whatever you do
-              </div>
-              {/* Nobody is made to scratch. Some people will not want to, and a
-                  coupon that can only be opened one way is a toll. "Always
-                  skip" remembers that, on this phone. */}
-              <div style={{ display: "flex", alignItems: "center", borderTop: `1px solid ${T.line}` }}>
-                <button
-                  type="button"
-                  onClick={reveal}
-                  data-testid="unlock-reveal"
-                  style={{ flex: 1, border: "none", background: "transparent", color: T.accent, fontSize: 13.5, fontWeight: 800, padding: "13px 0", cursor: "pointer" }}
-                >
-                  Just show me
-                </button>
-                <label data-testid="unlock-always-skip" style={{ display: "flex", alignItems: "center", gap: 7, padding: "0 16px", fontSize: 12.5, fontWeight: 700, color: T.inkSoft, cursor: "pointer" }}>
-                  <input type="checkbox" checked={skipScratch} onChange={(e) => { setSkipScratch(e.target.checked); paymentUnlockSetSkipScratch(e.target.checked); }} style={{ width: 17, height: 17, accentColor: T.accent }} />
-                  Always skip
-                </label>
-              </div>
-            </>
+            )
           ) : (
             <>
               <div style={{ padding: "18px 16px 20px", color: "#fff", background: PAYMENT_UNLOCK_HEAD_IN, textAlign: "center" }}>
@@ -30703,8 +30387,6 @@ function PaymentUnlock({ receipt, onClose, onViewShareReceipt, onToast }) {
           )}
         </div>
         {pointLine}
-        {/* A way out at every face, including the first: the receipt behind is
-            complete, and this is the part that is for fun. */}
         {face !== "share" ? (
           <button
             type="button"
@@ -39884,7 +39566,7 @@ function PayLaterLiveCards({ live, ccyCode }) {
         const next = ms.next;
         const base = Number(me.factor) > 1 ? `Your limit is ${Math.round(Number(me.factor) * 100)}% of your seeds.` : "Your limit is your own seeds.";
         if (!next) return `${base} This is the top step for now. A late repayment brings it back to 100%.`;
-        if (ms.needsHooman) return `${base} Keep your Hooman Score check-ins going to start stepping up to ${Math.round(next.factor * 100)}% — only that you answer counts, never what you answer.`;
+        if (ms.needsHooman) return `${base} Keep answering the one question after your payments to start stepping up to ${Math.round(next.factor * 100)}% — only that you answer counts, never what you answer.`;
         return `${base} ${Math.round(next.factor * 100)}% after ${next.repaid} repayments${next.early ? `, ${next.early} of them early` : ""}, none late in your last ${next.window}.`;
       })()}</div>
     </div>
@@ -61443,6 +61125,10 @@ var HOOMAN_FACES = [
 // Same table as the server (HOOMAN_SCALE_POINTS): an answer kept on this
 // phone scores exactly what the server would give it.
 var HOOMAN_FACE_POINTS = { 1: 10, 2: 14, 3: 18, 4: 21, 5: 25 };
+// Topics a part needs answered before it shows a score (server: HOOMAN_SETTLED_TOPICS).
+var HOOMAN_SETTLED_TOPICS = 3;
+// Never asked in the second after paying (server: HOOMAN_RECEIPT_NEVER).
+var HOOMAN_NOT_AFTER_PAYING = ["self.mental"];
 
 // Out of 100, in words. Mirrors hoomanWords() on the server.
 function hoomanWordsFor(overall) {
@@ -61667,9 +61353,10 @@ function hoomanAnswerFace(ans) {
 function HoomanPillar({ cat, answers, today, catColor, onBack, onAsk }) {
   const color = catColor(cat.key);
   const score = hoomanPillarScore(answers, cat);
+  const partSettled = cat.items.filter((it) => answers[`${cat.key}.${it.key}`]).length >= HOOMAN_SETTLED_TOPICS;
   const Icon = cat.icon;
   const month = String(today).slice(0, 7);
-  return <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}><div style={{ display: "flex", alignItems: "center", gap: 12, padding: "calc(18px + env(safe-area-inset-top, 0px)) 18px 12px" }}><NavBackButton onClick={onBack} /><span style={{ width: 36, height: 36, borderRadius: 12, background: hexToRgba(color, 0.14), display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={17} color={color} /></span><span style={{ fontSize: 18, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>{cat.label}</span><span style={{ marginLeft: "auto", fontSize: 26, fontWeight: 800, color: score === null ? T.inkFaint : color, fontFamily: T.fontDisplay }}>{score === null ? "—" : score}</span></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "6px 18px 30px", display: "flex", flexDirection: "column", gap: 14 }}><div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, overflow: "hidden" }}>{cat.items.map((item, i) => {
+  return <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}><div style={{ display: "flex", alignItems: "center", gap: 12, padding: "calc(18px + env(safe-area-inset-top, 0px)) 18px 12px" }}><NavBackButton onClick={onBack} /><span style={{ width: 36, height: 36, borderRadius: 12, background: hexToRgba(color, 0.14), display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={17} color={color} /></span><span style={{ fontSize: 18, fontWeight: 800, color: T.ink, fontFamily: T.fontDisplay }}>{cat.label}</span><span style={{ marginLeft: "auto", fontSize: 26, fontWeight: 800, color: score === null || !partSettled ? T.inkFaint : color, fontFamily: T.fontDisplay }}>{score === null || !partSettled ? <span style={{ fontSize: 12, fontWeight: 800 }}>Getting to know you</span> : score}</span></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "6px 18px 30px", display: "flex", flexDirection: "column", gap: 14 }}><div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, overflow: "hidden" }}>{cat.items.map((item, i) => {
     const ans = answers[`${cat.key}.${item.key}`];
     const waits = !!ans && (ans.day === today || cat.monthly && String(ans.day || "").slice(0, 7) === month);
     const ItemIcon = item.icon;
@@ -61677,15 +61364,17 @@ function HoomanPillar({ cat, answers, today, catColor, onBack, onAsk }) {
     const fading = !cat.monthly && days !== null && days >= 25;
     return <button
       key={item.key}
-      onClick={() => !waits && onAsk(cat, item)}
-      disabled={waits}
+      // Nothing is asked from here any more (24 Dec 2026): a topic is asked
+      // behind "Reveal my share" after a payment. The row shows the latest.
+      onClick={() => {}}
+      disabled
       className="v2-row"
       aria-label={`${item.label}${ans ? "" : ", not answered yet"}`}
-      style={{ width: "100%", display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", border: "none", borderTop: i ? `1px solid ${T.line}` : "none", background: "none", textAlign: "left", cursor: waits ? "default" : "pointer", opacity: fading ? 0.6 : 1 }}
-    ><span style={{ width: 34, height: 34, borderRadius: 11, flexShrink: 0, background: T.surfaceAlt, display: "flex", alignItems: "center", justifyContent: "center" }}><ItemIcon size={15} color={T.inkSoft} /></span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 700, color: T.ink }}>{item.label}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkFaint, marginTop: 2 }}>{ans ? hoomanAgeText(ans.day, today, cat.monthly) : "Not answered yet"}</span></span>{ans ? <span aria-hidden="true" style={{ fontSize: 22 }}>{hoomanAnswerFace(ans)}</span> : <span style={{ fontSize: 12.5, fontWeight: 800, color: T.accent, border: `1.5px solid ${T.accent}`, borderRadius: 12, padding: "6px 11px" }}>Answer</span>}</button>;
+      style={{ width: "100%", display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", border: "none", borderTop: i ? `1px solid ${T.line}` : "none", background: "none", textAlign: "left", cursor: "default", opacity: fading ? 0.6 : 1 }}
+    ><span style={{ width: 34, height: 34, borderRadius: 11, flexShrink: 0, background: T.surfaceAlt, display: "flex", alignItems: "center", justifyContent: "center" }}><ItemIcon size={15} color={T.inkSoft} /></span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 700, color: T.ink }}>{item.label}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkFaint, marginTop: 2 }}>{ans ? hoomanAgeText(ans.day, today, cat.monthly) : "Not asked yet"}</span></span>{ans ? <span aria-hidden="true" style={{ fontSize: 22 }}>{hoomanAnswerFace(ans)}</span> : <span style={{ fontSize: 11.5, fontWeight: 700, color: T.inkFaint, textAlign: "right", maxWidth: 120 }}>{HOOMAN_NOT_AFTER_PAYING.includes(`${cat.key}.${item.key}`) ? "Not asked after paying" : "After a payment"}</span>}</button>;
   })}</div><div style={{ fontSize: 12, lineHeight: 1.55, fontWeight: 600, color: T.inkFaint, padding: "0 4px" }}>{cat.monthly
     ? "Finance is asked once a month. Your latest answer counts for two months."
-    : "Each answer counts for 30 days, then fades. Answering more often keeps the score current but can't push it up on its own."}</div></div></div>;
+    : "Each answer counts for 30 days, then fades. Topics are asked after a payment, one at a time, and a topic waits a week before it is asked again."}</div></div></div>;
 }
 
 function HoomanScoreFlow({
@@ -61794,25 +61483,25 @@ function HoomanScoreFlow({
     aria-label="Change colours"
     className="v2-tap"
     style={{ marginLeft: "auto", width: 40, height: 40, borderRadius: "50%", border: "none", padding: 3, background: T.surface, boxShadow: T.shadowCard, cursor: "pointer" }}
-  ><span style={{ display: "block", width: "100%", height: "100%", borderRadius: "50%", background: `conic-gradient(${catColor("self")} 0 25%, ${catColor("community")} 0 50%, ${catColor("environment")} 0 75%, ${catColor("finance")} 0)` }} /></button></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "6px 18px 30px", display: "flex", flexDirection: "column", gap: 14 }}><div style={{ borderRadius: T.radiusXl, background: T.surface, boxShadow: T.shadowCard, padding: "24px 16px 18px", display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}><HoomanScoreRing answers={answers} catColor={catColor} /><span style={{ fontSize: 12, fontWeight: 600, color: T.inkFaint }}>{overall === null ? "Your score appears after your first answer" : `From ${answeredCount} of ${totalCount} check-ins \xB7 last 30 days`}</span></div>{showSupport && <HoomanSupportCard countryIso={countryIso} onDismiss={() => setSupportHidden(true)} />}<div style={{ borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, padding: "14px 16px", display: "flex", alignItems: "center", gap: 12 }}><span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 12, background: hexToRgba(T.accent, 0.1), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 }}>{picks.length ? "☀️" : "✔️"}</span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>{picks.length ? "Today's check-in" : "Done for today"}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkFaint, marginTop: 2 }}>{picks.length ? `${picks.length} question${picks.length === 1 ? "" : "s"} \xB7 about ${picks.length * 5} seconds` : "New questions tomorrow"}{streak > 0 ? ` \xB7 \u{1F525} ${streak} day${streak === 1 ? "" : "s"}` : ""}</span></span>{picks.length > 0 && <button
-    onClick={() => startCheckin()}
-    className="v2-tap"
-    style={{ flexShrink: 0, border: "none", borderRadius: 12, padding: "10px 16px", background: T.accent, color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer" }}
-  >Start</button>}</div><div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>{GH_CATEGORIES.map((cat) => {
+  ><span style={{ display: "block", width: "100%", height: "100%", borderRadius: "50%", background: `conic-gradient(${catColor("self")} 0 25%, ${catColor("community")} 0 50%, ${catColor("environment")} 0 75%, ${catColor("finance")} 0)` }} /></button></div><div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "6px 18px 30px", display: "flex", flexDirection: "column", gap: 14 }}><div data-testid="hooman-intro" style={{ borderRadius: T.radiusXl, background: T.surface, boxShadow: T.shadowCard, padding: "16px 16px 15px", display: "flex", gap: 12, alignItems: "flex-start" }}><span aria-hidden="true" style={{ width: 38, height: 38, flexShrink: 0, borderRadius: 12, background: hexToRgba(T.accent, 0.1), display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 }}>{"\u{1F9FE}"}</span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14.5, fontWeight: 800, color: T.ink }}>Four parts, each counted on its own</span><span style={{ display: "block", fontSize: 12, fontWeight: 600, color: T.inkSoft, marginTop: 4, lineHeight: 1.45 }}>Your answers come from the one question behind "Reveal my share" after you pay. A part shows its score once 3 of its 5 topics are answered.</span></span></div>{showSupport && <HoomanSupportCard countryIso={countryIso} onDismiss={() => setSupportHidden(true)} />}<div data-testid="hooman-parts" style={{ display: "flex", flexDirection: "column", gap: 10 }}>{GH_CATEGORIES.map((cat) => {
     const score = hoomanPillarScore(answers, cat);
     const color = catColor(cat.key);
     const Icon = cat.icon;
-    const fresh = cat.items.filter((it) => answers[`${cat.key}.${it.key}`]).length;
+    const known = cat.items.filter((it) => answers[`${cat.key}.${it.key}`]);
+    const settled = known.length >= HOOMAN_SETTLED_TOPICS && score !== null;
     return <button
       key={cat.key}
+      data-testid={`hooman-part-${cat.key}`}
       onClick={() => {
         setActivePillar(cat.key);
         setScreen("items");
       }}
       className="v2-tap"
-      aria-label={`${cat.label}, ${score === null ? "not scored yet" : `${score} out of 100`}`}
-      style={{ border: "none", textAlign: "left", borderRadius: 22, background: T.surface, boxShadow: T.shadowCard, padding: 14, display: "flex", flexDirection: "column", gap: 8, cursor: "pointer" }}
-    ><span style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}><span style={{ width: 36, height: 36, borderRadius: 12, background: hexToRgba(color, 0.14), display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={17} color={color} /></span><span style={{ fontSize: 26, fontWeight: 800, color: score === null ? T.inkFaint : color, fontFamily: T.fontDisplay }}>{score === null ? "—" : score}</span></span><span style={{ fontSize: 14, fontWeight: 800, color: T.ink }}>{cat.label}</span><span style={{ height: 6, borderRadius: 999, background: T.surfaceAlt, overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${score || 0}%`, borderRadius: 999, background: color }} /></span><span style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint }}>{fresh} of {cat.items.length}{cat.monthly ? " \xB7 monthly" : ""}</span></button>;
+      aria-label={`${cat.label}, ${settled ? `${score} out of 100` : "getting to know you"}, ${known.length} of ${cat.items.length} topics`}
+      style={{ border: "none", textAlign: "left", borderRadius: 20, background: T.surface, boxShadow: T.shadowCard, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10, cursor: "pointer", fontFamily: "inherit" }}
+    ><span style={{ display: "flex", alignItems: "center", gap: 12 }}><span style={{ width: 40, height: 40, flexShrink: 0, borderRadius: 13, background: hexToRgba(color, 0.14), display: "flex", alignItems: "center", justifyContent: "center" }}><Icon size={19} color={color} /></span><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 15.5, fontWeight: 800, color: T.ink }}>{cat.label}</span><span style={{ display: "block", fontSize: 11.5, fontWeight: 600, color: T.inkFaint, marginTop: 2 }}>{known.length ? known.map((it) => it.label).join(" \xB7 ") : cat.monthly ? "Asked once a month" : "Not asked yet"}</span></span>{settled
+      ? <span data-testid={`hooman-part-score-${cat.key}`} style={{ fontSize: 28, fontWeight: 800, color, fontFamily: T.fontDisplay, lineHeight: 1 }}>{score}</span>
+      : <span data-testid={`hooman-part-score-${cat.key}`} style={{ fontSize: 11.5, fontWeight: 800, color: T.inkSoft, textAlign: "right", lineHeight: 1.25, maxWidth: 86 }}>Getting to know you</span>}</span><span style={{ display: "flex", alignItems: "center", gap: 6 }}><span aria-hidden="true" style={{ display: "flex", gap: 5 }}>{cat.items.map((it) => <span key={it.key} title={it.label} style={{ width: 9, height: 9, borderRadius: "50%", background: answers[`${cat.key}.${it.key}`] ? color : T.surfaceAlt, boxShadow: answers[`${cat.key}.${it.key}`] ? "none" : `inset 0 0 0 1.5px ${T.line}` }} />)}</span><span style={{ fontSize: 11, fontWeight: 700, color: T.inkFaint }}>{known.length} of {cat.items.length} topics</span>{settled ? <span style={{ flex: 1, height: 6, marginLeft: 6, borderRadius: 999, background: T.surfaceAlt, overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${score}%`, borderRadius: 999, background: color }} /></span> : null}</span></button>;
   })}</div><div data-testid="hooman-saving" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: "2px 4px", textAlign: "center" }}>{signedIn && <span style={{ fontSize: 11.5, fontWeight: 700, color: T.inkFaint }}>{consented ? "Saved to your account \xB7 only you can see it" : "Answers stay on this phone for now"}</span>}{signedIn && (consented ? <button
     onClick={onAskDelete}
     className="v2-tap"
@@ -68671,8 +68360,13 @@ function SendMoneyScreen({ onClose, sender, prefillReceiver = null, prefillChoic
     // reopened receipt both read this field, and both need to keep saying
     // "simulated" the next time this payment is looked at, not just in the
     // first toast).
+    // hint: what this payment was filed under (My Choices), read by the one
+    // Hooman question behind "Reveal my share" to ask about something that
+    // fits (food → Self · Food). Words only; nothing is kept from it.
+    const hoomanHint = pickedChoice ? String(pickedChoice.name || pickedChoice.label || "") : "";
     const receiptOverrides = Object.assign(
       {},
+      hoomanHint ? { hoomanHint } : null,
       confirmedCashback === null ? null : { cashback: confirmedCashback },
       settledRemotely ? null : { status: "simulated" }
     );
