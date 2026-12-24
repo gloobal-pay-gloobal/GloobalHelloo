@@ -2872,7 +2872,42 @@ function HellooRoot() {
     // GLOOBAL QR over the camera, torch, zoom, a picture from the gallery,
     // the camera permission step. A code opens that person's chat here;
     // the big button under the camera dials instead of sending money.
-    return shell(<GloobalScanScreen onBack={() => setScreen(null)} onDetected={onScanned} galleryRef={scanFileRef} onGalleryFile={onScanFile} bottom={(overVideo) => <ScanSendButton overVideo={overVideo} label="Dial" onClick={() => { setScreen(null); setDial({ value: "", status: "", match: null }); setSheet("dial"); }} />} />);
+    return shell(<GloobalScanScreen onBack={() => setScreen(null)} onDetected={onScanned} galleryRef={scanFileRef} onGalleryFile={onScanFile} bottom={(overVideo) => <ScanSendButton overVideo={overVideo} label="Find someone" icon={<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>} onClick={() => setScreen("find")} />} />);
+  }
+  // ── FIND SOMEONE (24 Dec 2026) ────────────────────────────────────────
+  // Under the scanner's camera. It opened the dial pad, which only dials;
+  // the founder: "it should ask for details like ID and mobile — use our
+  // GLOOBAL search bar … and no need for the Coverage icon". So: GLOOBAL's
+  // home search bar (QuickPayBar), pad open, no globe, by ID, mobile or a
+  // shop's name; the people you talk to come up as you type; finding
+  // someone opens their chat, not Send.
+  if (screen === "find" && typeof QuickPayBar === "function") {
+    const seen = new Set();
+    const people = [];
+    for (const p of [...(contacts || []), ...(chatRows || []).map((c) => c && c.person)]) {
+      if (!p || !p.gloobalId || p.gloobalId === user.symbolId || seen.has(p.gloobalId)) continue;
+      seen.add(p.gloobalId);
+      const c = typeof ALL_COUNTRIES === "object" && p.countryIso ? ALL_COUNTRIES.find((x) => x.iso === p.countryIso) : null;
+      // By GLOOBAL ID only: a Helloo handle is not a GLOOBAL shop name.
+      people.push({ key: p.gloobalId, gloobalId: p.gloobalId, name: p.name || p.gloobalId, handle: "", flag: (c && c.flag) || "" });
+    }
+    return shell(<HellooScreen><div style={{ position: "relative", zIndex: 4 }}><HellooTop left={<NavBackButton onClick={() => setScreen("scan")} />} title="Find someone" subtitle="GLOOBAL ID, mobile number or shop name" /></div><div data-testid="helloo-find" style={{ position: "relative", zIndex: 3, display: "flex", padding: "4px 16px 12px" }}><QuickPayBar
+      myGloobalId={user.symbolId}
+      dialCode={dialCode}
+      countryIso={(homeCountry && homeCountry.iso) || ""}
+      startOpen
+      paidBefore={people}
+      // Message and Pay, both, on every row and on whoever Find finds
+      // (24 Dec 2026, the founder: "keep message and pay both"). Pay opens
+      // their chat with Pay ready, as a scanned pay code does.
+      words={{ find: "Find", known: "People you talk to", act: "Pay", box: "Find someone by GLOOBAL ID, mobile number or shop name" }}
+      // Find closes first, then the chat (or Pay) opens: done in one step,
+      // the Back history Helloo keeps in step with its layers took the
+      // newly opened Pay away again.
+      onMessage={(p) => { setScreen(null); setTimeout(() => openChatWith(p.gloobalId), 350); }}
+      onPayPerson={(payee) => { setScreen(null); setTimeout(() => payGloobalId(payee.gloobalId), 350); }}
+      onPayCreator={({ creator }) => { setScreen(null); setTimeout(() => payGloobalId(creator.symbolId), 350); }}
+    /></div></HellooScreen>);
   }
 
   if (screen === "reach" && myReach) {
