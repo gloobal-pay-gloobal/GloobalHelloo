@@ -6341,7 +6341,7 @@ async function gloobalApiRequestNetwork(method, path, body, options) {
         if (typeof window !== "undefined") {
           // `detail` says which call was refused and why the server says so
           // (requireAuth's `reason`), so a sign-out can be explained.
-          window.dispatchEvent(new CustomEvent(GLOOBAL_SESSION_EXPIRED_EVENT, { detail: { path, reason: (parsed && parsed.reason) || "" } }));
+          window.dispatchEvent(new CustomEvent(GLOOBAL_SESSION_EXPIRED_EVENT, { detail: { path, reason: (parsed && parsed.reason) || "", why: (parsed && parsed.why) || "" } }));
         }
       }
       const message = (parsed && parsed.message) || `Request to ${path} failed with ${res.status}`;
@@ -92029,9 +92029,13 @@ function HellooRoot() {
     // was refused on screen: a sign-out nobody can explain cannot be fixed.
     const expired = (event) => {
       const d = (event && event.detail) || {};
-      const words = d.reason === "replaced" ? "Your GLOOBAL ID was opened in Helloo on another phone or browser, so this one was signed out. One ID works on one device at a time." : d.reason === "revoked" ? "Your PIN was changed, so this phone was signed out." : d.reason === "expired" ? "It has been a while, so this phone was signed out." : d.reason === "no_account" ? "This account was not found on the server." : "The server did not accept this sign-in.";
+      const words = d.reason === "replaced" ? "Your GLOOBAL ID was opened in Helloo on another phone or browser, so this one was signed out. One ID works on one device at a time." : d.reason === "revoked" ? (d.why === "sign_out_others" ? "You chose \u201cSign out other phones\u201d in GLOOBAL, so Helloo here was signed out too." : d.why === "pin_reset" ? "Your PIN was reset, so this phone was signed out." : d.why === "pin_change" ? "Your PIN was changed, so this phone was signed out." : "Your PIN was changed, or other phones were signed out from GLOOBAL, so this phone was signed out.") : d.reason === "expired" ? "It has been a while, so this phone was signed out." : d.reason === "no_account" ? "This account was not found on the server." : "The server did not accept this sign-in.";
       try { if (typeof GLOOBAL_SIGNED_OUT_WHY_KEY === "string") localStorage.removeItem(GLOOBAL_SIGNED_OUT_WHY_KEY); } catch (e) { /* private mode */ }
-      setOutNote(`${words} Sign in again.${d.reason || d.path ? ` (${[d.reason, d.path].filter(Boolean).join(" · ")})` : ""}`);
+      // Plain words only (25 Dec 2026): the reason and the refused call
+      // ("revoked · /api/helloo/photos?as=self") go to the console for
+      // whoever debugs it, not onto the person's screen.
+      try { console.warn("Helloo signed out:", [d.reason, d.why, d.path].filter(Boolean).join(" · ")); } catch (e) { /* ignore */ }
+      setOutNote(`${words} Sign in again.`);
       signOut("Signed out · sign in again");
     };
     window.addEventListener(GLOOBAL_SESSION_EXPIRED_EVENT, expired);
