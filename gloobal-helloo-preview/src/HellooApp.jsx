@@ -16132,51 +16132,24 @@ function GoldenRainField({ active }) {
 
 
 // src/components/inputs/dialPads.jsx
-function SymbolChipRow({ length, value, masked, boxSize = 21, justify = "flex-start", fitWidth = false }) {
-  const chars = value.split("");
+// (26 Dec 2026, the founder: "on Send the 12 boxes' UI is broken") The same
+// look as the sign-in boxes: groups of four, square, filling the width,
+// all inside one thin frame. Before, they were small fixed boxes pushed
+// to the left, with no groups. Each symbol keeps its position colour.
+function SymbolChipRow({ length, value, masked, frame = true }) {
+  const chars = Array.from(String(value || ""));
+  const group = length % 4 === 0 ? 4 : 3;
+  const groups = [];
+  for (let g = 0; g < length; g += group) groups.push(g);
+  const slot = (i) => {
+    const ch = chars[i]; const next = i === chars.length;
+    return <span key={i} data-filled={ch ? "1" : undefined} style={{ flex: "1 1 0", minWidth: 0, aspectRatio: "1 / 1", borderRadius: "30%", display: "flex", alignItems: "center", justifyContent: "center", background: ch ? T.accentSoft : next ? T.surface : T.surfaceSunk || T.surfaceAlt, boxShadow: next ? `inset 0 0 0 2px ${T.accent}` : ch ? `inset 0 0 0 1px ${T.accent}33` : "none", color: ch && !masked ? gloobalReadable(POSITION_COLORS[i % POSITION_COLORS.length], T.accentSoft, 3) : T.ink, fontSize: "min(4.2vw, 16px)", fontWeight: 800, lineHeight: 1, transition: "background 0.15s ease, box-shadow 0.15s ease" }}>{ch ? (masked ? "\u2022" : ch) : null}</span>;
+  };
   return <div
+    data-testid="symbol-chip-row"
     aria-label={`${chars.length} of ${length} entered`}
-    style={{
-      display: "flex",
-      alignItems: "center",
-      gap: 10,
-      width: "100%"
-    }}
-  ><div
-    style={{
-      flex: 1,
-      minWidth: 0,
-      display: "flex",
-      flexWrap: "nowrap",
-      justifyContent: fitWidth ? void 0 : justify,
-      gap: fitWidth ? 4 : boxSize > 21 ? 8 : 3,
-      // Clipped, never scrolled. `overflowX: auto` painted a scrollbar
-      // track under the boxes — the dark horizontal line on the
-      // REFERRAL ID and LOGIN cards. The row is sized to fit its
-      // boxes, so there is nothing to scroll to in the first place.
-      overflowX: "hidden",
-      overflowY: "hidden"
-    }}
-  >{Array.from({ length }).map((_, i) => <span
-    key={i}
-    style={{
-      width: fitWidth ? void 0 : boxSize,
-      flex: fitWidth ? "1 1 0" : void 0,
-      height: fitWidth ? "2.4em" : boxSize * 1.2,
-      minWidth: 0,
-      flexShrink: fitWidth ? 1 : 0,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      fontSize: fitWidth ? "min(4.5vw, 18px)" : boxSize > 21 ? 18 : 13,
-      fontWeight: 800,
-      color: chars[i] && !masked ? gloobalReadable(POSITION_COLORS[i % POSITION_COLORS.length], T.accentSoft, 3) : T.ink,
-      background: chars[i] ? T.accentSoft : T.surfaceAlt,
-      border: "1.5px solid " + (chars[i] ? T.accent : T.line),
-      borderRadius: 9,
-      transition: "border-color 0.15s ease, background 0.15s ease"
-    }}
-  >{chars[i] ? masked ? "\u2022" : chars[i] : ""}</span>)}</div></div>;
+    style={{ width: "100%", boxSizing: "border-box", display: "flex", justifyContent: "center", gap: 8, padding: frame ? "9px 9px" : 0, border: frame ? `1px solid ${T.line}` : "none", borderRadius: 20, background: frame ? T.surface : "transparent" }}
+  >{groups.map((g) => <div key={g} style={{ flex: "1 1 0", minWidth: 0, display: "flex", gap: 4 }}>{Array.from({ length: Math.min(group, length - g) }).map((_, k) => slot(g + k))}</div>)}</div>;
 }
 // `soundWhileTyping`: the sound (ear) button stays hidden until the first
 // symbol is in, and goes again when the box is cleared — the pay pad wants
@@ -62289,7 +62262,6 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
   })) : null;
   const paylaterSending = serverPaylaterRows ? serverPaylaterRows.filter((t) => t.direction === "out") : paylaterHistory.filter((t) => t.direction === "out");
   const paylaterReceiving = serverPaylaterRows ? serverPaylaterRows.filter((t) => t.direction === "in") : paylaterHistory.filter((t) => t.direction === "in");
-  const [showIdTag, setShowIdTag] = useState14(false);
   const [toast, setToast] = useState14(null);
   const [showReceive, setShowReceive] = useState14(false);
   // Earn: the orb at the centre of the four tiles on the personal side
@@ -64316,10 +64288,6 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       setRoleFlipping(false);
     }, 180);
   };
-  const revealGloobalId = () => {
-    setShowIdTag(true);
-    setTimeout(() => setShowIdTag(false), 2500);
-  };
   const showToast2 = (msg) => {
     setToast(msg);
     setTimeout(() => setToast(null), 1800);
@@ -64593,10 +64561,8 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
 
        A Creator keeps their own badge in both: what they are outranks
        which unit they happen to be reading in. */
-  }<button
-    onClick={revealGloobalId}
-    className="v2-tap"
-    aria-label="Show my Gloobal ID"
+  }<span
+    data-testid="card-side-badge"
     style={{
       position: "absolute",
       top: -11,
@@ -64617,10 +64583,9 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       whiteSpace: "nowrap",
       overflow: "hidden",
       textOverflow: "ellipsis",
-      cursor: "pointer",
       zIndex: 1
     }}
-  ><GloobalWordmark suffix={shareRole === "merchant" ? " Creator" : geuLensBadgeSuffix(displayLens, dialCountry.name)} withSymbols /></button><div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 20, gap: 10 }}><span style={{
+  ><GloobalWordmark suffix={shareRole === "merchant" ? " Creator" : geuLensBadgeSuffix(displayLens, dialCountry.name)} withSymbols /></span><div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 20, gap: 10 }}><span style={{
       // One line, always. The figure and its unit are a single fact, and
       // the size above is chosen so they fit as one — so there is nothing
       // left for a wrap to do except break the fact in half.
@@ -64708,21 +64673,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
        the chart is the part of the card worth looking at — flattening
        it to protect a figure that is already hidden takes away the
        reason the card is there. */
-  }<DailySpendingChart weeks={dailySpending.weeks} totals={dailySpending.totals} currencyCode={ccyCode} lens={displayLens} /></div>{showIdTag && <div
-    style={{
-      position: "absolute",
-      top: 66,
-      left: 22,
-      zIndex: 5,
-      background: "rgba(15,12,35,0.94)",
-      backdropFilter: "blur(6px)",
-      color: "#fff",
-      borderRadius: 14,
-      padding: "9px 14px",
-      boxShadow: T.shadowFloat,
-      whiteSpace: "nowrap"
-    }}
-  ><div style={{ fontSize: 9, fontWeight: 800, letterSpacing: 0.6, opacity: 0.7, textTransform: "uppercase" }}><GloobalWordmark suffix=" ID" /></div><div style={{ fontSize: 13, fontWeight: 700, letterSpacing: 0.3, marginTop: 1, fontFamily: T.fontDisplay }}>{gloobalIdTag}</div></div>}</div><div style={{ position: "relative", display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 12, justifyItems: "center" }}>{
+  }<DailySpendingChart weeks={dailySpending.weeks} totals={dailySpending.totals} currencyCode={ccyCode} lens={displayLens} /></div>{/* (26 Dec 2026, the founder: "remove that GLOOBAL ID part") The dark ID peek that sat over the card for 2.5 s after tapping the badge is gone. */}</div><div style={{ position: "relative", display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 12, justifyItems: "center" }}>{
     /* ── THE SHOP, IN THE MIDDLE OF THE FOUR ──────────────────────────
        Creator side only: a small round button at the centre of Send /
        Add Bank / Scanner / Receive that opens your own shop, the way a
@@ -67321,7 +67272,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     }}
   >
                 Current ID
-              </span><SymbolChipRow length={12} value={shareableGloobalId} masked={false} /></div><div style={{ position: "relative", borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, padding: "20px 16px 14px" }}><span
+              </span><SymbolChipRow length={12} value={shareableGloobalId} masked={false} frame={false} /></div><div style={{ position: "relative", borderRadius: T.radiusLg, background: T.surface, boxShadow: T.shadowCard, padding: "20px 16px 14px" }}><span
     style={{
       position: "absolute",
       top: 0,
@@ -67338,7 +67289,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     }}
   >
                 New ID
-              </span><SymbolChipRow length={12} value={newIdBuffer} masked={false} /></div><SymbolDialPad value={newIdBuffer} onChange={setNewIdBuffer} length={12} /><SuggestedIdRow id={suggestedUpdateId} onPick={setNewIdBuffer} /><button
+              </span><SymbolChipRow length={12} value={newIdBuffer} masked={false} frame={false} /></div><SymbolDialPad value={newIdBuffer} onChange={setNewIdBuffer} length={12} /><SuggestedIdRow id={suggestedUpdateId} onPick={setNewIdBuffer} /><button
     onClick={handleRequestSaveNewGloobalId}
     disabled={newIdBuffer.length !== 12}
     className="v2-tap"
