@@ -213,6 +213,12 @@ function HellooRoot() {
   // True right after a PIN sign-in on this open, so it is not asked twice.
   const hellooJustSignedIn = useRefH9(false);
   const [idValue, setIdValue] = useStateH9("");
+  // A new phone for the account (server/lib/trustedDevice.js, 26 Dec 2026):
+  // who is signing in and with which PIN, kept while the code is asked.
+  const devPending = useRefH9(null);
+  const [devCode, setDevCode] = useStateH9("");
+  const [devSentTo, setDevSentTo] = useStateH9("");
+  const [devError, setDevError] = useStateH9("");
   // Sign in by GLOOBAL ID or by mobile number (country code first).
   // How this phone last signed in (GLOOBAL ID or mobile number) is how the
   // sign-in screen opens next time.
@@ -299,7 +305,7 @@ function HellooRoot() {
   const submitPin = (value) => signInWith(signInAs, value);
   // Signing in, with whatever says who: the PIN step's number or ID, or the
   // ID somebody has just made in Helloo (GloobalJoinFlow). True when signed in.
-  const signInWith = async (identifier, value) => {
+  const signInWith = async (identifier, value, deviceCode = "") => {
     if (pinInFlight.current || String(value || "").length !== HELLOO_PIN_LENGTH) return false;
     pinInFlight.current = true;
     setPinBusy(true);
@@ -307,7 +313,10 @@ function HellooRoot() {
     // looking frozen.
     const waking = setTimeout(() => setPinWaking(true), 5000);
     try {
-      const { user: signedIn } = await GloobalApi.login(identifier, value);
+      const { user: signedIn } = await GloobalApi.login(identifier, value, { deviceCode });
+      devPending.current = null;
+      setDevCode("");
+      setDevError("");
       // The token this sign-in just earned. Saving the session drops it when
       // the phone still holds an old session of a DIFFERENT account, which
       // left the person signed in with no token: every request refused.
@@ -321,6 +330,26 @@ function HellooRoot() {
       setStage("back");
       return true;
     } catch (err) {
+      const why = err && err.body && err.body.code;
+      // A new phone: send the code to the account's own number and ask for it.
+      if (why === "new_device" || why === "new_device_code_expired" || why === "new_device_code_locked") {
+        devPending.current = { identifier, pin: value };
+        try {
+          const { sentTo } = await GloobalApi.sendDeviceCode(identifier);
+          setDevSentTo(sentTo || (err.body && err.body.sentTo) || "your number");
+          setDevCode("");
+          setDevError("");
+          setStage("devcode");
+        } catch (sendErr) {
+          setToast((sendErr && sendErr.message) || "Could not send the code. Try again.");
+        }
+        return false;
+      }
+      if (why === "new_device_code_wrong") {
+        setDevCode("");
+        setDevError((err && err.message) || "That code is not right.");
+        return false;
+      }
       setPin("");
       setToast((err && err.message) || "Could not sign in. Try again.");
       return false;
@@ -2446,6 +2475,7 @@ function HellooRoot() {
     if (typeof screen === "string" && screen.startsWith("app:")) { refreshApps(); return setScreen("apps"); }
     if (screen) return setScreen(null);
     if (signedIn && tab !== "chats") return setTab("chats");
+    if (stage === "devcode") { devPending.current = null; setDevCode(""); setPin(""); return setStage("pin"); }
     if (stage === "pin") return setStage("id");
     if (call && call.state !== "ended") { setToast("You're on a call · tap the green bar to go back to it"); return "keep"; }
     return undefined;
@@ -2500,6 +2530,7 @@ function HellooRoot() {
     }
   }} />);
   if (stage === "id") return shell(<HellooIdScreen value={idValue} onChange={setIdValue} mode={idMode} onMode={setIdMode} mobile={idMobile} onMobile={setIdMobile} country={idCountry} onCountry={(c) => { setIdCountry(c); setIdMobile((m) => m.slice(0, gloobalMobileRange(c)[1])); }} status={idValue.length === 12 ? "ready" : ""} note={outNote} onNext={() => { setOutNote(""); setPin(""); setStage("pin"); }} onJoin={() => { setOutNote(""); setStage("join"); }} />);
+  if (stage === "devcode") return shell(<GloobalCodeStep testid="helloo-device-code-step" title="New phone" subtitle={`This phone is new for this GLOOBAL ID. Enter the code sent to ${devSentTo}.`} value={devCode} length={6} onChange={(v) => { setDevError(""); setDevCode(v); }} onSubmit={() => { const p = devPending.current; if (p) signInWith(p.identifier, p.pin, devCode); }} busy={pinBusy} error={devError} onResend={() => { const p = devPending.current; setDevCode(""); if (p) GloobalApi.sendDeviceCode(p.identifier).catch(() => {}); }} onBack={() => { devPending.current = null; setDevCode(""); setDevError(""); setPin(""); setStage("pin"); }} />);
   if (stage === "pin") return shell(<LoginAuthScreen who={idMode === "mobile" ? `${idDial} ${gloobalSpacedPhone(idMobile, idDial)}` : <ColoredGloobalId id={idValue} />} forgotHref={HELLOO_GLOOBAL_SIGNUP} value={pin} length={HELLOO_PIN_LENGTH} onChange={setPin} onSubmit={() => submitPin(pin)} onBack={() => setStage("id")} revealed={pinShown} onToggleReveal={() => setPinShown((v) => !v)} waking={pinWaking} busy={pinBusy} />);
   if (stage === "back" && me) return shell(<HellooWelcomeBack me={me} onDone={() => setStage("app")} />);
   if (!me) return shell(<HellooSplash />);

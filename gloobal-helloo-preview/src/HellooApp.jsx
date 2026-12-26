@@ -7278,6 +7278,25 @@ async function gloobalCareCall(run) {
 var gloobalClientApp = "";
 function gloobalSetClientApp(app) { gloobalClientApp = app === "helloo" ? "helloo" : ""; }
 
+// THIS PHONE'S OWN ID (26 Dec 2026, server/lib/trustedDevice.js). A random
+// id made once per app install and kept across sign-outs (it says "this
+// install", never who). Sent with sign-ins so the server can remember the
+// phones an account uses, and later ask a code only on a phone it has never
+// seen. Not a secret and not a login: on its own it opens nothing.
+var GLOOBAL_DEVICE_ID_KEY = "gloobal.deviceId";
+function gloobalDeviceId() {
+  try {
+    let id = localStorage.getItem(GLOOBAL_DEVICE_ID_KEY);
+    if (!id || !/^[A-Za-z0-9_-]{16,64}$/.test(id)) {
+      const bytes = new Uint8Array(18);
+      (globalThis.crypto || window.crypto).getRandomValues(bytes);
+      id = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      localStorage.setItem(GLOOBAL_DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch (e) { return ""; }
+}
+
 var GloobalApi = {
   baseUrl: GLOOBAL_API_BASE,
   isUnreachable: gloobalApiIsUnreachable,
@@ -7331,7 +7350,7 @@ var GloobalApi = {
   // rejects this with 403 unless a verified registration OTP exists for
   // the number.
   async register(payload) {
-    const result = await gloobalApiClient.post("/api/register-symbol", payload, {
+    const result = await gloobalApiClient.post("/api/register-symbol", Object.assign({}, payload, { deviceId: gloobalDeviceId() }), {
       timeoutMs: GLOOBAL_API_COLD_START_TIMEOUT_MS
     });
     // The account exists from this moment, and the registration OTP that
@@ -7409,7 +7428,7 @@ var GloobalApi = {
   async verifyPin(symbolId, pin) {
     const result = await gloobalApiClient.post(
       "/api/pin/verify",
-      { symbolId, pin },
+      { symbolId, pin, deviceId: gloobalDeviceId() },
       { credentialCheck: true }
     );
     if (!result || !result.verified) throw new Error((result && result.message) || "That PIN wasn't recognized.");
@@ -7444,14 +7463,16 @@ var GloobalApi = {
   // GET /api/users/resolve first to turn the number into a Gloobal ID, which is
   // an unauthenticated phone-number-to-account oracle; that lookup is now a
   // signed-in operation and this route does the resolution itself.
-  async login(identifier, pin) {
+  // `deviceCode`: the code sent to the account's number when the server says
+  // this is a new phone (err.body.code === "new_device", lib/trustedDevice.js).
+  async login(identifier, pin, { deviceCode = "" } = {}) {
     gloobalRateCheck("login");
     try {
       const result = await gloobalApiClient.post(
         "/api/login",
         // Helloo says so (gloobalSetClientApp, called by Helloo): its sign-in
         // lasts 90 days unused instead of GLOOBAL's seven.
-        Object.assign({ symbolId: identifier, secureId: identifier, identifier, pin }, gloobalClientApp ? { app: gloobalClientApp } : {}),
+        Object.assign({ symbolId: identifier, secureId: identifier, identifier, pin, deviceId: gloobalDeviceId() }, deviceCode ? { deviceCode } : {}, gloobalClientApp ? { app: gloobalClientApp } : {}),
         // credentialCheck: a wrong PIN here is a 401 about the PIN, not about
         // any token this device is still holding. Signing in on a device that
         // already had a live session must not destroy that session because
@@ -7473,6 +7494,13 @@ var GloobalApi = {
       }
       throw err;
     }
+  },
+
+  // POST /api/login/device-code — the new-phone code, sent to the account's
+  // own registered number. Returns where it went, masked ("+••••••364").
+  async sendDeviceCode(identifier) {
+    const result = await gloobalApiClient.post("/api/login/device-code", { identifier }, { timeoutMs: GLOOBAL_API_COLD_START_TIMEOUT_MS, credentialCheck: true });
+    return { sentTo: (result && result.sentTo) || "" };
   },
 
   // --- Lookup ----------------------------------------------------------
@@ -42236,7 +42264,7 @@ function GloobalCodeStep({ to, value = "", length = 6, onChange, onSubmit, busy 
 
 // Twelve symbols: choosing a new ID, logging in with one, or saying who
 // invited you.
-function GloobalSymbolStep({ purpose = "create", value = "", length = 12, onChange, onSubmit, busy = false, waking = false, error = "", found = false, preview = null, suggestion = null, onSkip, onBack, help = null, modes = null, footer = null, notice = null, mark, title, subtitle, background, Button = GloobalEntryButton, testid = "gloobal-symbol-step", card }) {
+function GloobalSymbolStep({ purpose = "create", value = "", length = 12, onChange, onSubmit, busy = false, waking = false, error = "", found = false, preview = null, suggestion = null, onSkip, onBack, help = null, modes = null, footer = null, notice = null, locked = false, mark, title, subtitle, background, Button = GloobalEntryButton, testid = "gloobal-symbol-step", card }) {
   const chars = Array.from(String(value || ""));
   const complete = chars.length === length;
   const login = purpose === "login";
@@ -42249,6 +42277,7 @@ function GloobalSymbolStep({ purpose = "create", value = "", length = 12, onChan
     : waking ? <GloobalEntryHint>Waking the server · up to a minute the first time today</GloobalEntryHint>
     : busy ? <GloobalEntryHint>{login ? "Checking…" : referral ? "Checking…" : "Checking it's free…"}</GloobalEntryHint>
     : referral && complete && preview ? (preview.status === "checking" ? <GloobalEntryHint>Checking…</GloobalEntryHint> : preview.status === "found" ? <GloobalEntryHint tone="ok">{preview.name ? `${preview.name} invited you` : "Found on GLOOBAL"}</GloobalEntryHint> : preview.status === "none" ? <GloobalEntryHint tone="bad">No GLOOBAL account uses that ID</GloobalEntryHint> : <GloobalEntryHint>12 symbols</GloobalEntryHint>)
+    : login && locked ? <GloobalEntryHint tone="ok">This phone's GLOOBAL ID · next, your PIN</GloobalEntryHint>
     : login && found ? <GloobalEntryHint tone="ok">Account found · next, your PIN</GloobalEntryHint>
     : complete ? <GloobalEntryHint tone="ok">{login ? "12 symbols · next, your PIN" : referral ? "12 symbols" : "12 symbols · next, who invited you"}</GloobalEntryHint>
     : <GloobalEntryHint>{chars.length ? `${length - chars.length} more` : (purpose === "create" ? "Tap the symbols, or use the one suggested" : "")}</GloobalEntryHint>;
@@ -42265,7 +42294,12 @@ function GloobalSymbolStep({ purpose = "create", value = "", length = 12, onChan
     field={<GloobalSlotsBox value={value} length={length} done={complete && !bad && (!login || found || !error)} bad={bad} testid="gloobal-symbol-slots" label={`${chars.length} of ${length} symbols`} card={card} />}
     hint={hint}
     note={suggestion || notice ? <>{notice}{suggestion}</> : null}
-    pad={<div style={{ flexShrink: 0, display: "flex", justifyContent: "center", width: "100%" }}><SymbolDialPad value={value} onChange={onChange} length={length} soundWhileTyping showDots={false} dotsSlot={dots} /></div>}
+    // LOCKED (26 Dec 2026, the founder): a phone that already holds a
+    // GLOOBAL ID logs in to that ID only. No pad, so the ID cannot be
+    // changed here; "Use another account" (the footer) asks this ID's PIN
+    // first, then signs the phone out properly.
+    pad={locked ? <div data-testid="gloobal-id-locked" style={{ flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 10, width: "100%", padding: "8px 0" }}><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke={T.positive} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg><div style={{ fontSize: 13.5, fontWeight: 600, color: T.inkSoft, textAlign: "center", lineHeight: 1.45, maxWidth: 280 }}>Only this ID can log in on this phone.</div></div>
+      : <div style={{ flexShrink: 0, display: "flex", justifyContent: "center", width: "100%" }}><SymbolDialPad value={value} onChange={onChange} length={length} soundWhileTyping showDots={false} dotsSlot={dots} /></div>}
     button={<Button onClick={go} disabled={!complete || busy || (referral && preview && preview.status === "none")} label={login ? "Log in" : referral ? "Continue" : "Choose"} testid="gloobal-symbol-go">{busy ? "Checking…" : login ? "Log in" : referral ? "Continue" : "Choose"}</Button>}
     footer={referral && onSkip ? <GloobalEntryLink onClick={onSkip} testid="gloobal-referral-skip">Skip for now</GloobalEntryLink> : footer} />;
 }
@@ -78123,7 +78157,11 @@ function GloobalId() {
     settleReferralToBank(amount);
   };
   const handleExecuteTransaction = executeTransaction;
-  const [stage, setStage] = useState19(() => hasSeenPermissionsGate() ? "phone" : "permissions");
+  // "Use another account" signs out, which remounts the app; it leaves a
+  // one-time note so the fresh app opens on a clean login (26 Dec 2026).
+  const [openLoginOnce] = useState19(() => { try { return sessionStorage.getItem("gloobal.openLoginNext") === "1"; } catch (e) { return false; } });
+  useEffect15(() => { try { sessionStorage.removeItem("gloobal.openLoginNext"); } catch (e) { /* private mode */ } }, []);
+  const [stage, setStage] = useState19(() => openLoginOnce ? "secureId" : hasSeenPermissionsGate() ? "phone" : "permissions");
   // Backs the app map's lock state (see the comment on hasEverRegistered
   // above) — mirrored into React state, rather than read straight from
   // localStorage each render, purely so the map's "Dashboard/Bank/Coin…"
@@ -78253,8 +78291,8 @@ function GloobalId() {
   const [phoneNumber, setPhoneNumber] = useState19("");
   const [showPicker, setShowPicker] = useState19(false);
   const [phoneDialOpen, setPhoneDialOpen] = useState19(false);
-  const [showLoginFace, setShowLoginFace] = useState19(false);
-  const [isLoginAttempt, setIsLoginAttempt] = useState19(false);
+  const [showLoginFace, setShowLoginFace] = useState19(() => openLoginOnce);
+  const [isLoginAttempt, setIsLoginAttempt] = useState19(() => openLoginOnce);
   const [loginEntryMode, setLoginEntryMode] = useState19("id");
   const [loginMobileBuffer, setLoginMobileBuffer] = useState19("");
   const [loginMobileCountry, setLoginMobileCountry] = useState19(null);
@@ -78984,6 +79022,15 @@ function GloobalId() {
   // Gloobal ID belongs to somebody. Drives the "Account found" chip and is
   // the gate on advancing to the PIN step.
   const [loginIdResolved, setLoginIdResolved] = useState19(false);
+  // THE ID THIS PHONE HOLDS (26 Dec 2026, the founder: "if we allow editing
+  // the login ID while an ID is already active, it breaks the security").
+  // Set from the remembered session; while set, login is that ID + PIN only
+  // (no other ID, no login by number). Cleared only by a real sign-out.
+  const [lockedLoginId, setLockedLoginId] = useState19("");
+  // A NEW PHONE'S CODE (server/lib/trustedDevice.js): when the server says
+  // this phone is new for the account, the code sent to its number.
+  const [deviceCodeInfo, setDeviceCodeInfo] = useState19(null);
+  const [deviceCode, setDeviceCode] = useState19("");
   // What the PIN step signs in with — a Gloobal ID or a full mobile number,
   // whichever the person entered. Held separately from `secureId` because on
   // the mobile path there is no Gloobal ID to put there yet: the backend
@@ -79087,6 +79134,7 @@ function GloobalId() {
     // it just skips straight to the PIN when submitted.
     if (restored.user.symbolId) setLoginIdResolved(true);
     if (restored.user.symbolId) setLoginIdentifier(restored.user.symbolId);
+    if (restored.user.symbolId) setLockedLoginId(restored.user.symbolId);
     // Name and photo come back with it, so a returning person sees their
     // own account rather than a placeholder while the dashboard loads.
     const storedProfile = loadLocalProfile(restored.user.symbolId);
@@ -79923,6 +79971,15 @@ function GloobalId() {
       flipTo("loginAuth");
       return;
     }
+    if (isLoginAttempt && lockedLoginId) {
+      // The phone's own ID: already a real account, straight to the PIN.
+      if (authBusy) return;
+      setSecureId(lockedLoginId);
+      setLoginIdentifier(lockedLoginId);
+      setAuthError(null);
+      flipTo("loginAuth");
+      return;
+    }
     if (secureId.length !== SECURE_ID_LENGTH || authBusy) return;
     // Login by Gloobal ID: the ID has to resolve to a real account before
     // the PIN step, not after. Sending an unknown ID into /api/login only
@@ -80119,13 +80176,30 @@ function GloobalId() {
     return () => clearTimeout(t);
   }, [authBusy]);
 
-  const handleSubmitLoginAuth = async () => {
+  // "Use another account" on a phone that holds an ID: that ID's PIN first
+  // (checked by the server, the same sheet as every PIN gate), then a real
+  // sign-out, which makes the phone forget the ID; then a clean login.
+  const requestUseAnotherAccount = () => {
+    if (!lockedLoginId) return;
+    setPinFallbackRequest({
+      reason: "To use another account on this phone, enter the PIN of this GLOOBAL ID.",
+      resolve: (ok) => {
+        if (!ok) return;
+        try { sessionStorage.setItem("gloobal.openLoginNext", "1"); } catch (e) { /* private mode */ }
+        handleStartOver({ toLogin: true });
+      }
+    });
+  };
+  const handleSubmitLoginAuth = async (codeArg) => {
+    const code = typeof codeArg === "string" ? codeArg : "";
     if (loginAuthPin.length !== PIN_LENGTH || authBusy) return;
     setAuthBusy(true);
     setAuthError(null);
+    const symbolId = loginIdentifier || (registeredUser && registeredUser.symbolId) || secureId;
     try {
-      const symbolId = loginIdentifier || (registeredUser && registeredUser.symbolId) || secureId;
-      const result = await GloobalApi.login(symbolId, loginAuthPin);
+      const result = await GloobalApi.login(symbolId, loginAuthPin, { deviceCode: code });
+      setDeviceCodeInfo(null);
+      setDeviceCode("");
       setRegisteredUser(result.user);
       // Signing in on a new device: the country picker still holds whatever
       // was guessed at the phone step, and the account's own country is
@@ -80211,6 +80285,27 @@ function GloobalId() {
       setBiometricNotice(null);
       flipTo("loginBiometric");
     } catch (err) {
+      const why = err && err.body && err.body.code;
+      // A new phone for this account (server/lib/trustedDevice.js): send the
+      // code to the account's own number and ask for it. The PIN typed stays
+      // in memory and goes with the code; the server checks the code first.
+      if (why === "new_device" || why === "new_device_code_expired" || why === "new_device_code_locked") {
+        try {
+          const { sentTo } = await GloobalApi.sendDeviceCode(symbolId);
+          setDeviceCodeInfo({ sentTo: sentTo || (err.body && err.body.sentTo) || "your number" });
+          setDeviceCode("");
+          setAuthError(null);
+          flipTo("deviceCode");
+        } catch (sendErr) {
+          setAuthError((sendErr && sendErr.message) || "Could not send the code. Try again.");
+        }
+        return;
+      }
+      if (why === "new_device_code_wrong") {
+        setDeviceCode("");
+        setAuthError(err.message);
+        return;
+      }
       setAuthError(err.message);
     } finally {
       setAuthBusy(false);
@@ -80498,7 +80593,10 @@ function GloobalId() {
       setOwnProfilePhotoPending(previousSymbolId, false);
     }
   };
-  const handleStartOver = () => {
+  const handleStartOver = (opts) => {
+    // `toLogin`: end on a clean login screen instead of the start screen
+    // ("Use another account", 26 Dec 2026).
+    const toLogin = Boolean(opts && opts.toLogin === true);
     // Web Push FIRST, before anything below clears the token.
     //
     // Dropping the server's subscription row is an authenticated call, and
@@ -80552,6 +80650,9 @@ function GloobalId() {
     setPhoneAlreadyRegistered(false);
     setLoginIdResolved(false);
     setLoginIdentifier("");
+    setLockedLoginId("");
+    setDeviceCodeInfo(null);
+    setDeviceCode("");
     setBiometricNotice(null);
     setDocumentedName("");
     setDocType(null);
@@ -80577,6 +80678,12 @@ function GloobalId() {
     setOtp("123456");
     setLoginAuthPin("");
     setLoginBiometricScanning(false);
+    if (toLogin) {
+      setShowLoginFace(true);
+      setIsLoginAttempt(true);
+      flipTo("secureId");
+      return;
+    }
     flipTo("phone");
   };
   return <div
@@ -80681,6 +80788,29 @@ function GloobalId() {
     onEditNumber={() => flipTo("phone")}
     onResend={() => setOtp("")}
     onBack={() => flipTo("phone")}
+  />}{stage === "deviceCode" && deviceCodeInfo && <GloobalCodeStep
+    testid="gloobal-device-code-step"
+    title="New phone"
+    subtitle={<>This phone is new for this <GloobalWordmark suffix=" ID" />. Enter the code sent to {deviceCodeInfo.sentTo}.</>}
+    value={deviceCode}
+    length={6}
+    onChange={(v) => {
+      setAuthError(null);
+      setDeviceCode(v);
+    }}
+    onSubmit={() => handleSubmitLoginAuth(deviceCode)}
+    busy={authBusy}
+    error={authError || ""}
+    onResend={() => {
+      setDeviceCode("");
+      GloobalApi.sendDeviceCode(loginIdentifier || secureId).catch(() => {});
+    }}
+    onBack={() => {
+      setDeviceCodeInfo(null);
+      setDeviceCode("");
+      setLoginAuthPin("");
+      flipTo("loginAuth");
+    }}
   />}{stage === "secureId" && !isLoginAttempt && <GloobalSymbolStep
     purpose="create"
     value={secureId}
@@ -80696,7 +80826,7 @@ function GloobalId() {
     suggestion={<SuggestedIdRow id={suggestedRegId} onPick={setSecureId} />}
     onBack={requestBackFromSecureId}
     help={<HelpCornerButton onClick={() => setHelpSheet("symbols")} label="What the GLOOBAL ID symbols mean" />}
-  />}{stage === "secureId" && isLoginAttempt && loginEntryMode === "mobile" && <GloobalPhoneStep
+  />}{stage === "secureId" && isLoginAttempt && loginEntryMode === "mobile" && !lockedLoginId && <GloobalPhoneStep
     purpose="login"
     country={effectiveLoginCountry}
     onPickCountry={() => setShowLoginPicker(true)}
@@ -80711,11 +80841,13 @@ function GloobalId() {
     modes={loginModes}
     onBack={requestBackFromSecureId}
     footer={loginFooter}
-  />}{stage === "secureId" && isLoginAttempt && loginEntryMode !== "mobile" && <GloobalSymbolStep
+  />}{stage === "secureId" && isLoginAttempt && (loginEntryMode !== "mobile" || lockedLoginId) && <GloobalSymbolStep
     purpose="login"
-    value={secureId}
+    value={lockedLoginId || secureId}
+    locked={Boolean(lockedLoginId)}
     length={SECURE_ID_LENGTH}
     onChange={(v) => {
+      if (lockedLoginId) return;
       setAuthError(null);
       setSecureId(v);
     }}
@@ -80724,10 +80856,10 @@ function GloobalId() {
     waking={authBusy && authSlow}
     error={authError || ""}
     found={loginIdResolved}
-    modes={loginModes}
+    modes={lockedLoginId ? null : loginModes}
     onBack={requestBackFromSecureId}
     help={<HelpCornerButton onClick={() => setHelpSheet("symbols")} label="What the GLOOBAL ID symbols mean" />}
-    footer={loginFooter}
+    footer={lockedLoginId ? <>Not you? <GloobalEntryLink onClick={requestUseAnotherAccount} testid="gloobal-use-another">Use another account</GloobalEntryLink></> : loginFooter}
   />}{stage === "referral" && <GloobalSymbolStep
     purpose="referral"
     value={referralCode}
@@ -81219,7 +81351,7 @@ function GloobalId() {
        own message is surfaced as-is ("PIN must be 4 to 6 digits",
        "Please verify OTP before registration", "Account locked"), since
        it is already more specific than anything generic here. */
-  }{authError && !["phone", "otp", "secureId", "referral"].includes(stage) && <div
+  }{authError && !["phone", "otp", "secureId", "referral", "deviceCode"].includes(stage) && <div
     role="alert"
     onClick={() => setAuthError(null)}
     style={{
@@ -91940,6 +92072,12 @@ function HellooRoot() {
   // True right after a PIN sign-in on this open, so it is not asked twice.
   const hellooJustSignedIn = useRefH9(false);
   const [idValue, setIdValue] = useStateH9("");
+  // A new phone for the account (server/lib/trustedDevice.js, 26 Dec 2026):
+  // who is signing in and with which PIN, kept while the code is asked.
+  const devPending = useRefH9(null);
+  const [devCode, setDevCode] = useStateH9("");
+  const [devSentTo, setDevSentTo] = useStateH9("");
+  const [devError, setDevError] = useStateH9("");
   // Sign in by GLOOBAL ID or by mobile number (country code first).
   // How this phone last signed in (GLOOBAL ID or mobile number) is how the
   // sign-in screen opens next time.
@@ -92026,7 +92164,7 @@ function HellooRoot() {
   const submitPin = (value) => signInWith(signInAs, value);
   // Signing in, with whatever says who: the PIN step's number or ID, or the
   // ID somebody has just made in Helloo (GloobalJoinFlow). True when signed in.
-  const signInWith = async (identifier, value) => {
+  const signInWith = async (identifier, value, deviceCode = "") => {
     if (pinInFlight.current || String(value || "").length !== HELLOO_PIN_LENGTH) return false;
     pinInFlight.current = true;
     setPinBusy(true);
@@ -92034,7 +92172,10 @@ function HellooRoot() {
     // looking frozen.
     const waking = setTimeout(() => setPinWaking(true), 5000);
     try {
-      const { user: signedIn } = await GloobalApi.login(identifier, value);
+      const { user: signedIn } = await GloobalApi.login(identifier, value, { deviceCode });
+      devPending.current = null;
+      setDevCode("");
+      setDevError("");
       // The token this sign-in just earned. Saving the session drops it when
       // the phone still holds an old session of a DIFFERENT account, which
       // left the person signed in with no token: every request refused.
@@ -92048,6 +92189,26 @@ function HellooRoot() {
       setStage("back");
       return true;
     } catch (err) {
+      const why = err && err.body && err.body.code;
+      // A new phone: send the code to the account's own number and ask for it.
+      if (why === "new_device" || why === "new_device_code_expired" || why === "new_device_code_locked") {
+        devPending.current = { identifier, pin: value };
+        try {
+          const { sentTo } = await GloobalApi.sendDeviceCode(identifier);
+          setDevSentTo(sentTo || (err.body && err.body.sentTo) || "your number");
+          setDevCode("");
+          setDevError("");
+          setStage("devcode");
+        } catch (sendErr) {
+          setToast((sendErr && sendErr.message) || "Could not send the code. Try again.");
+        }
+        return false;
+      }
+      if (why === "new_device_code_wrong") {
+        setDevCode("");
+        setDevError((err && err.message) || "That code is not right.");
+        return false;
+      }
       setPin("");
       setToast((err && err.message) || "Could not sign in. Try again.");
       return false;
@@ -94173,6 +94334,7 @@ function HellooRoot() {
     if (typeof screen === "string" && screen.startsWith("app:")) { refreshApps(); return setScreen("apps"); }
     if (screen) return setScreen(null);
     if (signedIn && tab !== "chats") return setTab("chats");
+    if (stage === "devcode") { devPending.current = null; setDevCode(""); setPin(""); return setStage("pin"); }
     if (stage === "pin") return setStage("id");
     if (call && call.state !== "ended") { setToast("You're on a call · tap the green bar to go back to it"); return "keep"; }
     return undefined;
@@ -94227,6 +94389,7 @@ function HellooRoot() {
     }
   }} />);
   if (stage === "id") return shell(<HellooIdScreen value={idValue} onChange={setIdValue} mode={idMode} onMode={setIdMode} mobile={idMobile} onMobile={setIdMobile} country={idCountry} onCountry={(c) => { setIdCountry(c); setIdMobile((m) => m.slice(0, gloobalMobileRange(c)[1])); }} status={idValue.length === 12 ? "ready" : ""} note={outNote} onNext={() => { setOutNote(""); setPin(""); setStage("pin"); }} onJoin={() => { setOutNote(""); setStage("join"); }} />);
+  if (stage === "devcode") return shell(<GloobalCodeStep testid="helloo-device-code-step" title="New phone" subtitle={`This phone is new for this GLOOBAL ID. Enter the code sent to ${devSentTo}.`} value={devCode} length={6} onChange={(v) => { setDevError(""); setDevCode(v); }} onSubmit={() => { const p = devPending.current; if (p) signInWith(p.identifier, p.pin, devCode); }} busy={pinBusy} error={devError} onResend={() => { const p = devPending.current; setDevCode(""); if (p) GloobalApi.sendDeviceCode(p.identifier).catch(() => {}); }} onBack={() => { devPending.current = null; setDevCode(""); setDevError(""); setPin(""); setStage("pin"); }} />);
   if (stage === "pin") return shell(<LoginAuthScreen who={idMode === "mobile" ? `${idDial} ${gloobalSpacedPhone(idMobile, idDial)}` : <ColoredGloobalId id={idValue} />} forgotHref={HELLOO_GLOOBAL_SIGNUP} value={pin} length={HELLOO_PIN_LENGTH} onChange={setPin} onSubmit={() => submitPin(pin)} onBack={() => setStage("id")} revealed={pinShown} onToggleReveal={() => setPinShown((v) => !v)} waking={pinWaking} busy={pinBusy} />);
   if (stage === "back" && me) return shell(<HellooWelcomeBack me={me} onDone={() => setStage("app")} />);
   if (!me) return shell(<HellooSplash />);
