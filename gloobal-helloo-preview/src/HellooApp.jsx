@@ -8467,8 +8467,30 @@ var GloobalApi = {
       return {
         paymentsMade: Number(result.paymentsMade) || 0,
         countries: Number(result.countries) || 0,
-        stamps: Array.isArray(result.stamps) ? result.stamps : []
+        stamps: Array.isArray(result.stamps) ? result.stamps : [],
+        // The server reads at most 2,000 payments; past that the count is
+        // a floor, and the profile says "2000+".
+        capped: Boolean(result.capped)
       };
+    } catch (e) {
+      return null;
+    }
+  },
+
+  // GET /api/transactions/:symbolId?type=sent&ref= (27 Dec 2026) — one
+  // payment this account made, in the same shape as the history list, so
+  // mapServerTransaction and the receipt take it as they take any row. For
+  // a passport stamp older than the rows this phone holds. Null when it
+  // cannot be read.
+  async getSentPayment(symbolId, referenceId) {
+    const ref = String(referenceId || "");
+    if (!symbolId || !ref) return null;
+    try {
+      const result = await gloobalApiClient.get(
+        `/api/transactions/${encodeURIComponent(symbolId)}?type=sent&ref=${encodeURIComponent(ref)}`
+      );
+      const rows = result && Array.isArray(result.transactions) ? result.transactions : [];
+      return rows.find((r) => r && r.referenceId === ref) || null;
     } catch (e) {
       return null;
     }
@@ -40815,6 +40837,9 @@ function ContributorsScreen({ onBack, onJoin }) {
 var IDENTITY_STAMPS_PER_PAGE = 5;
 // 0243: the latest five, one per slot, in boxes up to 140 wide — the right
 // column still ends inside a 360px phone's 324px sheet.
+// Statuses of a payment that did not go through (or not yet), which earn
+// no stamp. The server stamps status 'success' alone.
+var PASSPORT_LOCAL_SKIP = new Set(["simulated", "failed", "pending", "created", "cancelled", "refunded", "reversed"]);
 var PASSPORT_PROFILE_SLOTS = [{ x: 10, y: 8 }, { x: 178, y: 14 }, { x: 22, y: 140 }, { x: 172, y: 146 }, { x: 98, y: 270 }];
 function passportProfileSheetHeight(count) {
   if (count <= 2) return 160;
@@ -41045,7 +41070,10 @@ function PersonalDetailsScreen({
     const stop = gloobalOnFresh(/^\/api\/passport\/[^/]+$/, load);
     return () => { live = false; stop(); };
   }, [gloobalId]);
-  const localSent = useMemo14(() => (Array.isArray(history) ? history : []).filter((t) => t && t.kind !== "share" && t.direction !== "received" && t.status !== "simulated"), [history]);
+  // Only payments that went through, as the server counts them: a failed
+  // payment abroad used to be stamped here for the moment before the
+  // server's list arrived, and then vanish.
+  const localSent = useMemo14(() => (Array.isArray(history) ? history : []).filter((t) => t && t.kind !== "share" && t.direction !== "received" && !PASSPORT_LOCAL_SKIP.has(String(t.status || "").toLowerCase())), [history]);
   const localStamps = useMemo14(() => localSent
     .map((t) => ({ referenceId: t.txnId || null, iso: identityRowIso(t), name: t.creatorHandle || t.personName || t.name || "", amount: Number(t.senderAmount ?? t.amount) || 0, currency: t.senderSideCurrency || t.currency || null, receivedAmount: Number(t.receiverAmount ?? t.amount) || 0, receivedCurrency: t.receiverSideCurrency || null, at: t.occurredAt || null }))
     .filter((x) => x.iso && x.iso !== ownIso)
@@ -41172,16 +41200,23 @@ function PersonalDetailsScreen({
   >{icon(PdStoreIcon, "#DB2777")}<span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 14, fontWeight: 800, color: T.ink }}>{shopHandle ? <span style={{ display: "inline-flex", alignItems: "center", gap: 5, maxWidth: "100%" }}><CreatorHandleText handle={shopHandle} /><GloobalNameBadge symbolId={gloobalId} shop /></span> : "Your shop"}</span><span style={{ display: "block", fontSize: 12, color: T.inkSoft, marginTop: 2 }}>{shopHandle ? "Open your shop" : "Pick a shop name and start selling"}</span></span><ChevronRight7 size={17} color={T.inkFaint} /></button>{
     /* ── THE PASSPORT PAGE ─────────────────────────────────────────── */
   }<div><div
-    style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, marginBottom: 9, padding: "0 2px" }}
-  ><span
-    style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.1, textTransform: "uppercase", color: T.inkFaint }}
+    data-pd-passport-head
+    style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", columnGap: 10, rowGap: 3, marginBottom: 9, padding: "0 2px" }}
+  >{
+    /* Each half stays on one line (27 Dec 2026): on a 360px phone both used
+       to break in two — "WHERE YOUR MONEY / HAS BEEN", "50 STAMPS · 4 /
+       COUNTRIES". When the two don't fit side by side, the count moves
+       under the label whole. */
+  }<span
+    style={{ whiteSpace: "nowrap", fontSize: 10, fontWeight: 800, letterSpacing: 1.1, textTransform: "uppercase", color: T.inkFaint }}
   >
       Where your money has been
     </span><span
-    style={{ fontSize: 10, fontWeight: 700, color: T.inkFaint, fontFamily: "ui-monospace, monospace" }}
+    data-pd-passport-count
+    style={{ whiteSpace: "nowrap", fontSize: 10, fontWeight: 700, color: T.inkFaint, fontFamily: "ui-monospace, monospace" }}
   >{dressedStamps.length === 0
     ? "NO STAMPS YET"
-    : `${dressedStamps.length} ${dressedStamps.length === 1 ? "STAMP" : "STAMPS"} · ${countryCount} ${countryCount === 1 ? "COUNTRY" : "COUNTRIES"}`}</span></div><div
+    : `${dressedStamps.length}${passport && passport.capped ? "+" : ""} ${dressedStamps.length === 1 ? "STAMP" : "STAMPS"} · ${countryCount} ${countryCount === 1 ? "COUNTRY" : "COUNTRIES"}`}</span></div><div
     data-pd-passport
     style={{ position: "relative", height: passportProfileSheetHeight(latestFive.length) + (dressedStamps.length < 3 ? 34 : 0), borderRadius: 20, ...PASSPORT_PAPER, boxShadow: T.shadowCard, overflow: "hidden" }}
   >{dressedStamps.length === 0
@@ -42757,10 +42792,14 @@ function passportDressStamps(stamps) {
   return out;
 }
 
+// "12 DEC 2026", on the phone's own clock. Months written out here rather
+// than asked of the browser: some print September as "SEPT" and some as
+// "SEP", and a stamp should read the same on every phone.
+var PASSPORT_MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 function passportStampDate(at) {
   const d = at ? new Date(at) : null;
   if (!d || Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase();
+  return `${String(d.getDate()).padStart(2, "0")} ${PASSPORT_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 // hh:mm:ss, the second it happened, on the phone's own clock.
 function passportStampTime(at) {
@@ -42783,7 +42822,7 @@ function psStar(cx, cy, R, r, n) { const p = []; for (let k = 0; k < n * 2; k +=
 function PassportStampArt({ shape, name, date, time }) {
   const line = (d, w = 2.4, extra) => <path d={d} fill="none" stroke="currentColor" strokeWidth={w} {...extra} />;
   const t = (txt, x, y, size, weight, ls = 0.4) => <text x={x} y={y} textAnchor="middle" fontSize={size} fontWeight={weight} fill="currentColor" letterSpacing={ls} fontFamily="ui-monospace, Menlo, monospace">{txt}</text>;
-  const body = (cx, top, big = 15, sm = 10.5) => <>{t("GLOOBAL", cx, top, 7, 800, 1.6)}{t(name, cx, top + 18, big, 900)}{t(date, cx, top + 32, sm, 700)}{t(time, cx, top + 45, sm, 800)}</>;
+  const body = (cx, top, big = 15, sm = 10.5) => <>{t("GLOOBAL", cx, top, 7, 800, 1.6)}{t(name, cx, top + 18, passportStampNamePx(name, big), 900)}{t(date, cx, top + 32, sm, 700)}{t(time, cx, top + 45, sm, 800)}</>;
   const emblem = (Icon, x, y, s) => <Icon x={x} y={y} width={s} height={s} color="currentColor" strokeWidth={1.9} />;
   switch (shape) {
     case "plane": return <>{line(psOval(90, 90, 80, 62))}{line(psOval(90, 90, 72, 54), 1)}{line("M28 70 Q90 20 152 70", 1.2, { strokeDasharray: "4 4" })}{emblem(PsPlane, 74, 36, 30)}{body(90, 78)}</>;
@@ -42804,14 +42843,37 @@ function PassportStampArt({ shape, name, date, time }) {
   }
 }
 
-// The name a stamp prints: short enough for the smallest shape.
+// The name a stamp prints (27 Dec 2026, from the founder's "check and
+// test this part properly"). It used to print the full name only up to ten
+// letters and initials past that, which made Saudi Arabia and South Africa
+// both "S.A.", South Korea "S.K.", El Salvador "E.S.", the Czech Republic
+// "C.R." (Costa Rica?) and the Netherlands, Switzerland and the Philippines
+// bare ISO codes. Now: the whole name up to thirteen letters, drawn smaller
+// when it is long (passportStampNamePx); the few longer ones by the short
+// name people already use. U.S., U.K. and U.A.E. are written that way anyway.
+var PASSPORT_STAMP_SHORT = { US: "U.S.", GB: "U.K.", AE: "U.A.E.", CD: "DR CONGO", CG: "CONGO", CZ: "CZECHIA", DO: "DOMINICAN R.", AG: "ANTIGUA", BA: "BOSNIA", CF: "C.A.R.", GQ: "EQ. GUINEA", MH: "MARSHALL IS.", MK: "N. MACEDONIA", PG: "P.N.G.", ST: "SAO TOME", SB: "SOLOMON IS.", KN: "ST KITTS", VC: "ST VINCENT", TT: "TRINIDAD" };
+var PASSPORT_STAMP_NAME_MAX = 13;
 function passportStampName(iso) {
   const code = String(iso || "").toUpperCase();
+  if (PASSPORT_STAMP_SHORT[code]) return PASSPORT_STAMP_SHORT[code];
   const match = typeof COUNTRY_BY_ISO === "object" && COUNTRY_BY_ISO ? COUNTRY_BY_ISO[code] : null;
-  const full = (match && match.name) || code;
-  if (full.length <= 10) return full.toUpperCase();
+  const full = String((match && match.name) || code).replace(/\s*\([^)]*\)/g, "").trim();
+  if (full.length <= PASSPORT_STAMP_NAME_MAX) return full.toUpperCase();
+  // A country added later with a long name and no short one: initials.
   const words = full.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w) && !/^(of|the|and)$/i.test(w));
-  return words.length > 1 ? words.map((w) => w[0].toUpperCase()).join(".") + "." : code;
+  return words.length > 1 ? words.map((w) => w[0].toUpperCase()).join(".") + "." : full.slice(0, PASSPORT_STAMP_NAME_MAX).toUpperCase();
+}
+// The name's size in the stamp's 180-unit square: as designed, unless the
+// name would run wider than the narrowest shape leaves for it (the star's
+// inner ring is 104 units across; 94 keeps a margin), and then smaller, so
+// a long name prints whole
+// instead of spilling over the edge. The stamp face is monospace: a letter
+// is about 0.6 of the size wide, plus the 0.4 letter spacing.
+var PASSPORT_STAMP_NAME_W = 94;
+function passportStampNamePx(name, size) {
+  const n = String(name || "").length;
+  if (!n) return size;
+  return Math.min(size, Math.max(9, (PASSPORT_STAMP_NAME_W / n - 0.4) / 0.6));
 }
 
 // One stamp. The ink filter is the page's own (filterId), so the edges read
@@ -43114,7 +43176,7 @@ function PassportStampsScreen({ stamps, onClose, ownCurrency, canOpenReceipt, on
     onClick={() => onOpenReceipt(p.referenceId)}
     className="v2-tap"
     style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, border: "none", borderRadius: 16, padding: "13px 0", background: T.gradButton, color: "#fff", fontSize: 14, fontWeight: 800, cursor: "pointer" }}
-  ><PsReceiptIcon size={17} />Open receipt</button> : <div style={{ fontSize: 11.5, color: T.inkFaint, textAlign: "center" }}>Older than your recent history — find it in Profile → History.</div>}</div></div>}</div>;
+  ><PsReceiptIcon size={17} />Open receipt</button> : <div style={{ fontSize: 11.5, color: T.inkFaint, textAlign: "center" }}>No receipt for this one yet.</div>}</div></div>}</div>;
 }
 
 
@@ -66799,10 +66861,16 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
     // pick. Only the stand-in until the server's full record arrives.
     history={sendHistory}
     ownCurrency={ccyCode}
-    canOpenReceipt={(ref) => sendHistory.some((t) => t.txnId === ref)}
-    onOpenReceipt={(ref) => {
+    // Every stamp opens its receipt (27 Dec 2026). A stamp older than the
+    // rows this phone holds used to say "find it in History", where it was
+    // not either; the server hands that one payment over by its reference.
+    canOpenReceipt={(ref) => Boolean(ref)}
+    onOpenReceipt={async (ref) => {
       const row = sendHistory.find((t) => t.txnId === ref);
-      if (row) openRowReceipt(row, "sent");
+      if (row) { openRowReceipt(row, "sent"); return; }
+      const raw = GloobalApi.getSentPayment ? await GloobalApi.getSentPayment(personalGloobalId, ref) : null;
+      if (raw) openRowReceipt(mapServerTransaction(raw, personalGloobalId), "sent");
+      else showToast2("Couldn't open that receipt just now. Try again in a moment.");
     }}
     hoomanScore={ghOverallScore() !== null
       ? { complete: true, value: ghOverallScore(), max: 100, tier: hoomanWordsFor(ghOverallScore()) }
