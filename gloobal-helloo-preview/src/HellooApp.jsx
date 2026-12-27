@@ -11407,6 +11407,12 @@ var POSITION_COLORS = [
 // the marks keep turning in step with each other.
 // 1.6 -> 2.2 (21 Dec 2026): the founder found the flips still too quick.
 var FLIP_SLOW = 2.2;
+// How much longer every random flip RESTS between turns (27 Dec 2026, the
+// founder: "flip less often", everywhere). The turn itself keeps FLIP_SLOW;
+// only the waiting between flips is multiplied, so the screen moves half as
+// often. FLIP_WAIT is what every repeating flip timer uses.
+var FLIP_REST = 2;
+var FLIP_WAIT = FLIP_SLOW * FLIP_REST;
 var LOGO_FLIP_COLORS = ["#7C3AED", "#DB2777", "#2563EB", "#059669", "#EA580C", "#0891B2", "#DC2626", "#9333EA"];
 var DIAL_SYMBOLS = ["\u2212", "+", "\xD7", "=", "\u25CB", "\u25A1", "\u25CF", "\u25A0"];
 var DIAL_PAD_SYMBOLS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "\u2212", "+", "\xD7", "=", "\u25CB", "\u25A1", "\u25CF", "\u25A0"];
@@ -12660,7 +12666,7 @@ function GloobalWordmark({ suffix = "", withSymbols = false }) {
         setC1((prev) => randomColor(prev));
         setC2((prev) => randomColor(prev));
       }
-    }, withSymbols ? 900 * FLIP_SLOW : 3e3);
+    }, withSymbols ? 900 * FLIP_WAIT : 3e3 * FLIP_REST);
     return () => clearInterval(interval);
   }, [withSymbols]);
   const dot = (color, symbol, flipped) => withSymbols ? <span style={{ display: "inline-block", perspective: 160, margin: "0 0.03em", verticalAlign: "-0.05em" }}><span
@@ -12763,7 +12769,7 @@ function HoomanMark() {
         next[i] = randomColor(prev[i]);
         return next;
       });
-    }, 900 * FLIP_SLOW);
+    }, 900 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, []);
   const dot = (i, key) => <span
@@ -12823,7 +12829,7 @@ function ZeroPercentMark({ size = 38, color: baseColor }) {
       // three dots something was mid-flip almost continuously and the mark
       // never settled. At 1.8s a dot is at rest for most of its cycle and
       // the movement reads as occasional rather than restless.
-    }, 1800 * FLIP_SLOW);
+    }, 1800 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, []);
   const dot = (i, key) => <span key={key} style={{ display: "inline-block", perspective: 200, margin: "0 0.04em", verticalAlign: "-0.02em" }}><span
@@ -12887,7 +12893,7 @@ function SingleOMark({ before, after }) {
         else setColor((prev) => randomColor(prev));
         return next;
       });
-    }, 1500 * FLIP_SLOW);
+    }, 1500 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, []);
   return <span style={{ textTransform: "uppercase", fontWeight: 800 }}>{before}<span style={{ display: "inline-block", perspective: 200, margin: "0 0.04em", verticalAlign: "-0.1em" }}><span
@@ -13153,7 +13159,7 @@ function GloobalGlobeFlip({ size = 36, kinds = GLOBE_KINDS, interval = 4200, bac
     const timer = setInterval(() => {
       setTurning(true);
       swap = setTimeout(() => { setIndex((i) => (i + 1) % kinds.length); setTurning(false); }, 260 * FLIP_SLOW);
-    }, interval * FLIP_SLOW);
+    }, interval * FLIP_WAIT);
     return () => { clearInterval(timer); clearTimeout(swap); };
   }, [spin, kinds.length, interval]);
   const rot = fixedRot != null ? fixedRot : clock.rot;
@@ -13174,7 +13180,7 @@ function ColoredGloobalId({ id }) {
   useEffect4(() => {
     const interval = setInterval(() => {
       setColorOffset((o) => (o + 1) % POSITION_COLORS.length);
-    }, 2e3 * FLIP_SLOW);
+    }, 2e3 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, []);
   return <span style={{ display: "inline-flex", flexWrap: "wrap", gap: 3 }}>{id.split("").map(
@@ -13242,7 +13248,7 @@ function IdSymbolDots({ id, revealed = true, size = 20, oneLine = false }) {
         return next;
       });
       if (Math.random() < 0.3) setColorOffset((o) => (o + 1) % POSITION_COLORS.length);
-    }, 550 * FLIP_SLOW);
+    }, 550 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, [chars.length]);
   return <span
@@ -13300,7 +13306,7 @@ function ShareRateFlipCircle({ percent, size = 20, staticMode = false }) {
     const interval = setInterval(() => {
       setFlipped((f) => !f);
       setSymbol(DIAL_SYMBOLS[Math.floor(Math.random() * DIAL_SYMBOLS.length)]);
-    }, 1800 * FLIP_SLOW);
+    }, 1800 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, [staticMode]);
   return <span style={{ display: "inline-block", perspective: 200, flexShrink: 0 }}><span
@@ -22654,7 +22660,7 @@ function LivingLogoBoxVisual({
 // The full nine-face pass is now ~31s. That is fine here and nowhere near
 // fine on the splash, which is why the splash still shows one beat and
 // times itself separately.
-var LIVING_LOGO_FACE_MS = 3400 * FLIP_SLOW;
+var LIVING_LOGO_FACE_MS = 3400 * FLIP_WAIT;
 // The mark's corner, in one place.
 //
 // A rounded square — a squircle, the shape an app icon is — everywhere the
@@ -22850,7 +22856,7 @@ function GH2HFlipCircle({ size = 40 }) {
   const [symbolChar, setSymbolChar] = useState9(() => DIAL_SYMBOLS[Math.floor(Math.random() * DIAL_SYMBOLS.length)]);
   useEffect9(() => {
     const isSymbolStep = step % 2 === 1;
-    const duration = (isSymbolStep ? 700 : 1400) * FLIP_SLOW;
+    const duration = (isSymbolStep ? 700 : 1400) * FLIP_WAIT;
     const timer = setTimeout(() => {
       const nextIsSymbolStep = (step + 1) % 2 === 1;
       if (nextIsSymbolStep) {
@@ -22963,7 +22969,7 @@ function FlipSymbolCircle({ size = 34, seed }) {
       // things twitching behind a column of amounts is noise rather than
       // life. At 3.2s each mark is still for most of its cycle and the
       // list settles between flips.
-    }, 3200 * FLIP_SLOW);
+    }, 3200 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, [seeded]);
   return <span style={{ display: "inline-block", perspective: 200, flexShrink: 0 }}><span
@@ -40780,7 +40786,7 @@ function IdentityStamp({ crossing, slot, name }) {
 function PdIdLine({ id }) {
   const [offset, setOffset] = useState52(0);
   useEffect87(() => {
-    const t = setInterval(() => setOffset((o) => (o + 1) % POSITION_COLORS.length), 2e3 * FLIP_SLOW);
+    const t = setInterval(() => setOffset((o) => (o + 1) % POSITION_COLORS.length), 2e3 * FLIP_WAIT);
     return () => clearInterval(t);
   }, []);
   const chars = [...String(id || "")].filter((c) => c !== " ");
@@ -40829,7 +40835,7 @@ function PersonalDetailsScreen({
       const color = gloobalReadable(randomLogoFlipColor(), "#FFFFFF", 3);
       setShortcutFlip({ key, on: true, symbol, color });
       back = setTimeout(() => setShortcutFlip((f) => (f.key === key ? { ...f, on: false } : f)), 1600 * FLIP_SLOW);
-    }, 4200 * FLIP_SLOW);
+    }, 4200 * FLIP_WAIT);
     return () => { clearInterval(tick); if (back) clearTimeout(back); };
   }, []);
   const [showMobile, setShowMobile] = useState52(false);
@@ -62108,7 +62114,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
       setTimeout(() => {
         setButtonFlips((prev) => ({ ...prev, [chosenKey]: { ...prev[chosenKey], flipped: false } }));
       }, 1300 * FLIP_SLOW);
-    }, 15e3);
+    }, 15e3 * FLIP_REST);
     return () => clearInterval(interval);
   }, []);
   const assetRows = useMemo5(
@@ -62383,7 +62389,7 @@ function DashboardScreen({ dialCountry, onLogout, onOpenSend, onPayCreator, onPa
   }, [myShareRate]);
   const [myShareIconFlipped, setMyShareIconFlipped] = useState14(false);
   useEffect12(() => {
-    const interval = setInterval(() => setMyShareIconFlipped((f) => !f), 2500 * FLIP_SLOW);
+    const interval = setInterval(() => setMyShareIconFlipped((f) => !f), 2500 * FLIP_WAIT);
     return () => clearInterval(interval);
   }, []);
   const [showMyShare, setShowMyShare] = useState14(false);
