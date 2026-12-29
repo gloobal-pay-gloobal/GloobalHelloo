@@ -27,6 +27,7 @@ const HELLOO_MODULES = [
   "screens/Calls.jsx",
   "screens/Groups.jsx",
   "screens/PadMe.jsx",
+  "screens/Business.jsx",
   "screens/Reach.jsx",
   "screens/Broadcast.jsx",
   "screens/Money.jsx",

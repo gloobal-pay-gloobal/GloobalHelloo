@@ -45,6 +45,24 @@ function hellooCallsText(calls) {
   return calls.mode === "off" ? "Off" : `${calls.from}–${calls.to}`;
 }
 
+// Business chat (server/lib/hellooBusiness.js). The owner works on the
+// shop's side (?as=, added by hellooHttp); a team member names the shop
+// (?shop=) from their own side.
+function hellooBizPath(path, shop) { return shop ? `${path}${path.indexOf("?") === -1 ? "?" : "&"}shop=${encodeURIComponent(shop)}` : path; }
+var hellooBizApi = {
+  get: (shop) => (shop ? gloobalApiClient.get(hellooBizPath("/api/helloo/business", shop)) : hellooHttp.get("/api/helloo/business")),
+  save: (changes) => hellooHttp.put("/api/helloo/business", changes),
+  newKey: () => hellooHttp.post("/api/helloo/business/key", {}),
+  signingSecret: () => hellooHttp.get("/api/helloo/business/signing-secret"),
+  test: () => hellooHttp.post("/api/helloo/business/test", {}),
+  addTeam: (gloobalId) => hellooHttp.post("/api/helloo/business/team", { gloobalId }),
+  removeTeam: (userId) => gloobalApiClient.delete(hellooAs(`/api/helloo/business/team/${encodeURIComponent(userId)}`)),
+  teams: () => gloobalApiClient.get("/api/helloo/business/teams"),
+  inbox: (state, shop) => { const p = `/api/helloo/business/inbox${state ? `?state=${state}` : ""}`; return shop ? gloobalApiClient.get(hellooBizPath(p, shop)) : hellooHttp.get(p); },
+  chat: (id, shop) => { const p = `/api/helloo/business/chats/${encodeURIComponent(id)}`; return shop ? gloobalApiClient.get(hellooBizPath(p, shop)) : hellooHttp.get(p); },
+  act: (id, what, body, shop) => { const p = `/api/helloo/business/chats/${encodeURIComponent(id)}/${what}`; return shop ? gloobalApiClient.post(hellooBizPath(p, shop), body || {}) : hellooHttp.post(p, body || {}); }
+};
+
 var hellooApi = {
   // Who this account can be here. Asked without a side, so a stale one
   // can never lock the account out of finding its sides again.
@@ -354,6 +372,13 @@ function hellooBubbleFrom(m, meAccountId, theyReadAt, voiceState, names) {
     const quotedMine = m.replyTo.from === meAccountId;
     base.replyTo = { id: m.replyTo.id, who: quotedMine ? "You" : (people && people[m.replyTo.from]) || (names && names.them) || "Them", preview: m.replyTo.preview };
   }
+  // Business chat: who wrote it for the shop — its assistant, or a person
+  // on its team (set only by the server, so it can be trusted).
+  if (m.by && m.by.kind) {
+    const shopName = (names && (names.shop || names.them)) || "The shop";
+    base.byKind = m.by.kind;
+    base.byLabel = mine ? (m.by.kind === "system" ? "Your system" : m.by.name || "Your team") : m.by.kind === "system" ? `${shopName}'s assistant` : `${m.by.name || "Someone"} · ${shopName}`;
+  }
   base.preview = hellooPreviewOf(m);
   base.source = m;
   if (m.paid && m.paid.amount) { base.paidText = hellooMoneyText(m.paid.amount, m.paid.currency); base.earnedText = hellooEarnedText(m.paid.amount, m.paid.currency); }
@@ -428,6 +453,8 @@ function hellooBubbleFrom(m, meAccountId, theyReadAt, voiceState, names) {
       onOpenReceipt: voiceState && voiceState.onOpenReceipt
     });
   }
+  // A shop asking to be paid (Business chat): GLOOBAL's own pay card.
+  if (m.ask && m.ask.amount > 0) return Object.assign(base, { kind: "request", amountText: hellooMoneyText(m.ask.amount, m.ask.currency), note: m.ask.note || "", onPay: voiceState && voiceState.onPayAsk });
   return Object.assign(base, { kind: "text", text: m.text || "" });
 }
 

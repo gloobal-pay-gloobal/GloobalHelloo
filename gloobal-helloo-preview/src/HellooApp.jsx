@@ -565,7 +565,7 @@ import {
   Forward as HlForward, ArrowRight as HlArrowRight, Star as HlStar, Trash2 as HlTrash, Pin as HlPinIcon, BellOff as HlBellOff,
   Archive as HlArchive, Timer as HlTimer, Flag as HlFlag, Download as HlDownload, Share2 as HlShare,
   Smartphone as HlMobile, Sparkles as HlSpark, Lock as HlLock, Wallet as HlWallet, IndianRupee as HlRupee,
-  Hash as HlHash, Keyboard as HlKeyboard, Fingerprint as HlFinger, ChevronDown as HlDown, Send as HlSend, UserPlus as HlUserPlus, Pencil as HlPencil, Globe2 as HlGlobe, Briefcase as HlBriefcase, Smile as HlSmile, FileText as HlFileText, Pause as HlPause, RefreshCw as HlRetry, Grip as HlGrip, Info as HlInfo, BadgeCheck as HlVerified, Clapperboard as HlSocial, Coins as HlEarn
+  Hash as HlHash, Keyboard as HlKeyboard, Fingerprint as HlFinger, ChevronDown as HlDown, Send as HlSend, UserPlus as HlUserPlus, Pencil as HlPencil, Globe2 as HlGlobe, Briefcase as HlBriefcase, Smile as HlSmile, FileText as HlFileText, Pause as HlPause, RefreshCw as HlRetry, Grip as HlGrip, Info as HlInfo, BadgeCheck as HlVerified, Clapperboard as HlSocial, Coins as HlEarn, Bot as HlBot
 } from "lucide-react";
 import { useState as useStateH2, useEffect as useEffectH2, useRef as useRefH14 } from "react";
 import { useState as useStateH41 } from "react";
@@ -575,6 +575,8 @@ import { useState as useStateH12, useRef as useRefH12, useEffect as useEffectH12
 import { useState as useStateH50 } from "react";
 import { Megaphone as HlMegaphone, Crown as HlCrown, UserMinus as HlUserMinus } from "lucide-react";
 import { useState as useStateH13, useEffect as useEffectH13, useRef as useRefH13 } from "react";
+import { useState as useStateHB, useEffect as useEffectHB, useRef as useRefHB } from "react";
+import { Bot as HbBot, Webhook as HbHook, KeyRound as HbKey, Code2 as HbCode, Hand as HbHand, Inbox as HbInbox, StickyNote as HbNote, Plug as HbPlug, RotateCcw as HbGiveBack, CircleDot as HbDot } from "lucide-react";
 import { useState as useStateH5 } from "react";
 import { useState as useStateH42 } from "react";
 import { useState as useStateH6 } from "react";
@@ -84140,7 +84142,7 @@ function HellooReceiptCard({ m, person }) {
 // filled in; when their payment lands, this card turns Paid by itself.
 function HellooRequestCard({ m, person }) {
   const mine = m.from === "me";
-  return <div data-helloo-card="request" style={{ width: 250, borderRadius: 18, overflow: "hidden", background: T.surface, boxShadow: T.shadowCard, border: `1px solid ${T.line}` }}><div style={{ padding: "12px 14px 8px" }}><div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 800, letterSpacing: 0.8, textTransform: "uppercase", color: T.inkFaint }}><HlRupee size={13} />{mine ? "Your request" : `${hellooName(person).split(" ")[0]} requests`}</div><div style={{ fontSize: 24, fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink, marginTop: 6, letterSpacing: -0.4 }}>{m.amountText}</div>{m.note && <div style={{ fontSize: 12, color: T.inkSoft, marginTop: 2 }}>{m.note}</div>}</div>{m.paid ? <div style={{ margin: "0 12px 12px", display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 800, color: HT.free, background: HT.freeSoft, borderRadius: 999, padding: "5px 10px" }}><HlCheck size={13} />Paid {m.paidWhen ? `· ${m.paidWhen}` : ""}</div> : mine ? <div style={{ margin: "0 12px 12px", fontSize: 11.5, fontWeight: 700, color: T.inkFaint }}>Waiting · they'll see this in Helloo and on GLOOBAL</div> : <div style={{ padding: "0 12px 12px" }}><button className="v2-tap" style={{ width: "100%", minHeight: 40, borderRadius: 999, border: "none", background: T.gradButton, color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>Pay on GLOOBAL</button></div>}</div>;
+  return <div data-helloo-card="request" style={{ width: 250, borderRadius: 18, overflow: "hidden", background: T.surface, boxShadow: T.shadowCard, border: `1px solid ${T.line}` }}><div style={{ padding: "12px 14px 8px" }}><div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 800, letterSpacing: 0.8, textTransform: "uppercase", color: T.inkFaint }}><HlRupee size={13} />{mine ? "Your request" : `${hellooName(person).split(" ")[0]} requests`}</div><div style={{ fontSize: 24, fontWeight: 800, fontFamily: T.fontDisplay, color: T.ink, marginTop: 6, letterSpacing: -0.4 }}>{m.amountText}</div>{m.note && <div style={{ fontSize: 12, color: T.inkSoft, marginTop: 2 }}>{m.note}</div>}</div>{m.paid ? <div style={{ margin: "0 12px 12px", display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 800, color: HT.free, background: HT.freeSoft, borderRadius: 999, padding: "5px 10px" }}><HlCheck size={13} />Paid {m.paidWhen ? `· ${m.paidWhen}` : ""}</div> : mine ? <div style={{ margin: "0 12px 12px", fontSize: 11.5, fontWeight: 700, color: T.inkFaint }}>Waiting · they'll see this in Helloo and on GLOOBAL</div> : <div style={{ padding: "0 12px 12px" }}><button className="v2-tap" data-testid="helloo-pay-ask" onClick={m.onPay} style={{ width: "100%", minHeight: 40, borderRadius: 999, border: "none", background: T.gradButton, color: "#fff", fontSize: 13.5, fontWeight: 800, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>Pay on GLOOBAL</button></div>}</div>;
 }
 
 function hellooGroupCalls(list) {
@@ -84195,7 +84197,7 @@ function HellooBubble({ m, person, prevSame }) {
     return <div data-helloo-msg={m.from} style={{ alignSelf: mine ? "flex-end" : "flex-start", display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start", marginTop: prevSame ? 6 : 12 }}><button onClick={() => { try { window.dispatchEvent(new CustomEvent("helloo:open-collection", { detail: shelf[1] })); } catch (e) { /* old browser */ } }} data-testid="helloo-collection-msg" aria-label={`${title}. Open collection`} className="v2-tap" style={{ width: 230, maxWidth: "72vw", padding: "12px 13px", border: `1px solid ${T.line}`, borderRadius: 18, background: T.surface, boxShadow: T.shadowCard, cursor: "pointer", textAlign: "left", fontFamily: T.fontBody, display: "flex", alignItems: "center", gap: 11 }}><span style={{ width: 44, height: 44, borderRadius: 13, background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><SxSave size={21} color={T.accent} /></span><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 14.5, color: T.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</b><span style={{ display: "block", fontSize: 12, color: T.inkSoft, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sub}</span><span style={{ display: "block", fontSize: 12, fontWeight: 800, color: T.accent, marginTop: 3 }}>Open collection</span></span></button><span style={{ fontSize: 10, color: T.inkFaint, marginTop: 3 }}>{hellooClockSec(m.at)}</span></div>;
   }
   const card = m.kind === "receipt" ? <HellooReceiptCard m={m} person={person} /> : m.kind === "request" ? <HellooRequestCard m={m} person={person} /> : m.kind === "order" ? <HellooOrderCard m={m} person={person} /> : m.kind === "split" ? <HellooSplitCard m={m} /> : m.kind === "refund" ? <HellooRefundCard m={m} person={person} /> : m.kind === "offer" ? <HellooOfferCard m={m} person={person} /> : m.kind === "letter" ? <HellooLetterCard m={m} person={person} /> : m.kind === "game" ? <HellooGameCard m={m} person={person} /> : null;
-  return <div data-helloo-msg={m.from} style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "82%", display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start", marginTop: prevSame ? 2 : 8 }}>{card ? <>{card}<span style={{ fontSize: 10, color: T.inkFaint, marginTop: 3 }}>{hellooClockSec(m.at)}</span></> : <span style={{ padding: m.kind === "photo" ? 2 : "9px 12px", borderRadius: mine ? `${HT.bubbleRadius ?? 18}px ${HT.bubbleRadius ?? 18}px ${HT.bubbleTail ?? 5}px ${HT.bubbleRadius ?? 18}px` : `${HT.bubbleRadius ?? 18}px ${HT.bubbleRadius ?? 18}px ${HT.bubbleRadius ?? 18}px ${HT.bubbleTail ?? 5}px`, border: mine ? "none" : (HT.bubbleBorder || "none"), background: mine ? HT.bubbleMe : HT.bubbleThem, color: mine ? (HT.bubbleMeInk || "#fff") : T.ink, boxShadow: mine ? (HT.bubbleMeShadow || "none") : (HT.cardShadow ?? T.shadowCard), fontSize: 14.5, lineHeight: 1.4, overflowWrap: "anywhere", position: "relative" }}>{m.paidText && <span style={{ display: "block" }}><HellooPaidBadge amountText={m.paidText} earnedText={m.earnedText} mine={mine} /></span>}{who}{quote}{m.kind === "voice" ? <HellooVoiceNote m={m} mine={mine} /> : m.kind === "photo" ? <span style={{ display: "block" }}><button onClick={m.onOpen} aria-label="Open photo" style={{ display: "block", padding: 0, border: "none", background: "none", cursor: m.onOpen ? "zoom-in" : "default", position: "relative" }}>{!mine && m.watchId ? <HellooWatchMark id={m.watchId} small /> : null}{m.src ? <img src={m.src} alt={m.text || "Photo"} style={{ filter: hellooFx(m.fx), display: "block", width: 230, height: m.width && m.height ? Math.round(230 * Math.min(1.4, Math.max(0.6, m.height / m.width))) : 172, objectFit: "cover", borderRadius: HELLOO_MEDIA_RADIUS }} /> : <span style={{ display: "block", width: 230, height: m.width && m.height ? Math.round(230 * Math.min(1.4, Math.max(0.6, m.height / m.width))) : 172, borderRadius: HELLOO_MEDIA_RADIUS, background: `linear-gradient(135deg, ${hellooHue(String(m.id))}33, ${hellooHue(String(m.id) + "x")}66)` }} />}</button>{m.text ? <span style={{ display: "block", padding: "6px 8px 14px" }}>{m.text}</span> : null}</span> : m.text}<span style={{ display: m.kind === "photo" ? "inline-flex" : "flex", justifyContent: "flex-end", alignItems: "center", fontSize: 10, color: mine ? "rgba(255,255,255,0.75)" : T.inkFaint, marginTop: m.kind === "photo" ? 0 : 3, position: m.kind === "photo" ? "absolute" : "static", right: 10, bottom: 8 }}>{hellooClockSec(m.at)}{mine && <HellooTick read={m.read} delivered={m.delivered} seenAt={m.seenAt} />}</span></span>}{m.kind === "photo" ? <HellooSnapFoot m={m} /> : null}</div>;
+  return <div data-helloo-msg={m.from} style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "82%", display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start", marginTop: prevSame ? 2 : 8 }}>{card ? <>{card}<span style={{ fontSize: 10, color: T.inkFaint, marginTop: 3 }}>{hellooClockSec(m.at)}</span></> : <span style={{ padding: m.kind === "photo" ? 2 : "9px 12px", borderRadius: mine ? `${HT.bubbleRadius ?? 18}px ${HT.bubbleRadius ?? 18}px ${HT.bubbleTail ?? 5}px ${HT.bubbleRadius ?? 18}px` : `${HT.bubbleRadius ?? 18}px ${HT.bubbleRadius ?? 18}px ${HT.bubbleRadius ?? 18}px ${HT.bubbleTail ?? 5}px`, border: mine ? "none" : (HT.bubbleBorder || "none"), background: mine ? HT.bubbleMe : HT.bubbleThem, color: mine ? (HT.bubbleMeInk || "#fff") : T.ink, boxShadow: mine ? (HT.bubbleMeShadow || "none") : (HT.cardShadow ?? T.shadowCard), fontSize: 14.5, lineHeight: 1.4, overflowWrap: "anywhere", position: "relative" }}>{m.paidText && <span style={{ display: "block" }}><HellooPaidBadge amountText={m.paidText} earnedText={m.earnedText} mine={mine} /></span>}{who}{quote}{m.kind === "voice" ? <HellooVoiceNote m={m} mine={mine} /> : m.kind === "photo" ? <span style={{ display: "block" }}><button onClick={m.onOpen} aria-label="Open photo" style={{ display: "block", padding: 0, border: "none", background: "none", cursor: m.onOpen ? "zoom-in" : "default", position: "relative" }}>{!mine && m.watchId ? <HellooWatchMark id={m.watchId} small /> : null}{m.src ? <img src={m.src} alt={m.text || "Photo"} style={{ filter: hellooFx(m.fx), display: "block", width: 230, height: m.width && m.height ? Math.round(230 * Math.min(1.4, Math.max(0.6, m.height / m.width))) : 172, objectFit: "cover", borderRadius: HELLOO_MEDIA_RADIUS }} /> : <span style={{ display: "block", width: 230, height: m.width && m.height ? Math.round(230 * Math.min(1.4, Math.max(0.6, m.height / m.width))) : 172, borderRadius: HELLOO_MEDIA_RADIUS, background: `linear-gradient(135deg, ${hellooHue(String(m.id))}33, ${hellooHue(String(m.id) + "x")}66)` }} />}</button>{m.text ? <span style={{ display: "block", padding: "6px 8px 14px" }}>{m.text}</span> : null}</span> : m.text}<span style={{ display: m.kind === "photo" ? "inline-flex" : "flex", justifyContent: "flex-end", alignItems: "center", fontSize: 10, color: mine ? "rgba(255,255,255,0.75)" : T.inkFaint, marginTop: m.kind === "photo" ? 0 : 3, position: m.kind === "photo" ? "absolute" : "static", right: 10, bottom: 8 }}>{hellooClockSec(m.at)}{mine && <HellooTick read={m.read} delivered={m.delivered} seenAt={m.seenAt} />}</span></span>}{m.kind === "photo" ? <HellooSnapFoot m={m} /> : null}{m.byLabel ? <span data-helloo-by={m.byKind} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 3, padding: "0 4px", fontSize: 10.5, fontWeight: 800, color: m.byKind === "system" ? "#0E7490" : T.accent }}>{m.byKind === "system" ? <HlBot size={11} /> : <HlUser size={11} />}{m.byLabel}</span> : null}</div>;
 }
 
 function HellooThreadScreen({ onGames, onSnap, onSticker, onPaySticker, me, chat, onBack, onCall, onVideo, onMore, onFindDate, dateOn = false, onPay, onAttach, onMenu, draft = "", onDraft, onSend, typing = false, ownerView = false, quickReplies = [], strip = null, paidPrice = 0, mode = "personal", onMode, onWriteLetter, recording = null, onMic, onCancelRecording, hasOlder = false, onLoadOlder, onMessageHold, replyTo = null, onCancelReply, composerNote = null, onOpenPerson, paidCurrency, shopOpenLine = "", history = null, children }) {
@@ -84215,7 +84217,7 @@ function HellooThreadScreen({ onGames, onSnap, onSticker, onPaySticker, me, chat
   const shopMenu = Boolean(p.handle && !ownerView && onMenu);
   const railN = recording || composerNote || mode === "pro" ? 0 : [shopMenu, onSnap, onPay].filter(Boolean).length;
   const sub = typing ? "typing…" : p.online ? `Online · ${p.city || p.country}` : p.lastSeen ? `Last seen ${p.lastSeen}` : p.city || p.country;
-  return <HellooScreen><div style={{ display: "flex", alignItems: "center", gap: 8, padding: "calc(10px + env(safe-area-inset-top, 0px)) 6px 8px 14px", background: HT.chatBg || HT.wash, flexShrink: 0 }}><HellooAvatar person={p} size={42} online={p.online} /><button onClick={onOpenPerson || onMore} className="v2-tap" style={{ flex: 1, minWidth: 0, border: "none", background: "none", textAlign: "left", padding: 0, cursor: "pointer", fontFamily: T.fontBody }}><span style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, flex: "0 1 auto" }}><span style={{ minWidth: 0, display: "block", fontSize: 15.5, fontWeight: 800, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.handle ? <CreatorHandleText handle={p.handle} icon={false} /> : p.name}</span>{!p.group ? <HellooBadge tier={p.badge || 1} size={15} /> : null}</span><span style={{ display: "block", fontSize: 11.5, color: typing ? T.accent : T.inkSoft, marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sub}</span></button>{onMode && <HellooModeSwitch mode={mode} onChange={onMode} />}{(() => { const hb = (Icon, label, fn, color, tid) => <button type="button" onClick={fn} aria-label={label} title={label} data-testid={tid} className="v2-tap" style={{ width: 42, height: 42, border: "none", background: "none", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0, padding: 0 }}><Icon size={23} strokeWidth={2.1} color={color} /></button>; return <span style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>{onVideo ? hb(HlVideo, "Video call", onVideo, T.ink, "thread-video") : null}{onCall ? hb(HlPhone, "Voice call", onCall, T.ink, "thread-call") : null}{hb(HlMore, "More", onMore, T.ink, "thread-more")}</span>; })()}</div><div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: `8px 14px ${railN > 0 ? railN * 36 + (railN - 1) * 8 + 18 : 12}px`, display: "flex", flexDirection: "column", background: HT.chatBg || HT.wash }}>{strip}{history}{hasOlder && <button onClick={onLoadOlder} className="v2-tap" style={{ alignSelf: "center", border: "none", borderRadius: 999, background: T.surface, color: T.accent, fontSize: 12, fontWeight: 800, padding: "6px 14px", margin: "4px 0 8px", cursor: "pointer", fontFamily: T.fontBody, boxShadow: T.shadowCard }}>Earlier messages</button>}{shown.map((m, i) => { const bubble = <HellooBubble key={m.id || i} m={m} person={p} prevSame={i > 0 && shown[i - 1].from === m.from && !["day", "system", "call"].includes(shown[i - 1].kind) && !["day", "system", "call"].includes(m.kind)} />; return onMessageHold && !["day", "system"].includes(m.kind) && !m.pending ? <HellooHold key={m.id || i} onHold={() => onMessageHold(m)} align={m.from === "me" ? "flex-end" : "flex-start"}>{bubble}</HellooHold> : bubble; })}</div>{(p.handle && !ownerView && onMenu && shopOpenLine) && <div style={{ display: "flex", gap: 8, padding: `8px ${railN > 0 ? 58 : 12}px 0 12px`, background: HT.chatBg || HT.wash, flexShrink: 0 }}>{shopOpenLine ? <HellooChip>{shopOpenLine}</HellooChip> : null}</div>}{composerNote ? <div style={{ padding: "12px 16px calc(14px + env(safe-area-inset-bottom, 0px))", borderTop: `1px solid ${T.line}`, background: T.surface, flexShrink: 0 }}>{composerNote}</div> : mode === "pro" ? <HellooProComposer person={p} onWrite={onWriteLetter} /> : <>{replyTo && <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px 0", background: T.surface, borderTop: `1px solid ${T.line}`, flexShrink: 0 }}><HlReply size={16} color={T.accent} /><span style={{ flex: 1, minWidth: 0, borderLeft: `3px solid ${T.accent}`, paddingLeft: 9 }}><span style={{ display: "block", fontSize: 12, fontWeight: 800, color: T.accent }}>Replying to {replyTo.who}</span><span style={{ display: "block", fontSize: 12.5, color: T.inkSoft, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{replyTo.preview}</span></span><button onClick={onCancelReply} aria-label="Cancel reply" style={{ width: 30, height: 30, border: "none", borderRadius: "50%", background: T.surfaceAlt, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><HlX size={15} color={T.inkSoft} /></button></div>}{paidPrice > 0 && <HellooPaidComposerBar price={paidPrice} currency={paidCurrency || me.currency} />}{ownerView && quickReplies.length > 0 && <div style={{ display: "flex", gap: 8, padding: `8px ${railN > 0 ? 58 : 12}px 0 12px`, overflowX: "auto", scrollbarWidth: "none", background: HT.chatBg || HT.wash, flexShrink: 0 }}>{quickReplies.map((q) => <HellooChip key={q}>{q}</HellooChip>)}</div>}<div style={{ position: "relative", padding: "8px 10px calc(10px + env(safe-area-inset-bottom, 0px))", background: HT.chatBg || HT.wash, flexShrink: 0 }}>{(() => {
+  return <HellooScreen><div style={{ display: "flex", alignItems: "center", gap: 8, padding: "calc(10px + env(safe-area-inset-top, 0px)) 6px 8px 14px", background: HT.chatBg || HT.wash, flexShrink: 0 }}><HellooAvatar person={p} size={42} online={p.online} /><button onClick={onOpenPerson || onMore} className="v2-tap" style={{ flex: 1, minWidth: 0, border: "none", background: "none", textAlign: "left", padding: 0, cursor: "pointer", fontFamily: T.fontBody }}><span style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, flex: "0 1 auto" }}><span style={{ minWidth: 0, display: "block", fontSize: 15.5, fontWeight: 800, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.handle ? <CreatorHandleText handle={p.handle} icon={false} /> : p.name}</span>{!p.group ? <HellooBadge tier={p.badge || 1} size={15} /> : null}</span><span style={{ display: "block", fontSize: 11.5, color: typing ? T.accent : T.inkSoft, marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sub}</span></button>{onMode && <HellooModeSwitch mode={mode} onChange={onMode} />}{(() => { const hb = (Icon, label, fn, color, tid) => <button type="button" onClick={fn} aria-label={label} title={label} data-testid={tid} className="v2-tap" style={{ width: 42, height: 42, border: "none", background: "none", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0, padding: 0 }}><Icon size={23} strokeWidth={2.1} color={color} /></button>; return <span style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>{onVideo ? hb(HlVideo, "Video call", onVideo, T.ink, "thread-video") : null}{onCall ? hb(HlPhone, "Voice call", onCall, T.ink, "thread-call") : null}{hb(HlMore, "More", onMore, T.ink, "thread-more")}</span>; })()}</div><div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: `8px 14px ${railN > 0 ? railN * 36 + (railN - 1) * 8 + 18 : 12}px`, display: "flex", flexDirection: "column", background: HT.chatBg || HT.wash }}>{strip}{history}{hasOlder && <button onClick={onLoadOlder} className="v2-tap" style={{ alignSelf: "center", border: "none", borderRadius: 999, background: T.surface, color: T.accent, fontSize: 12, fontWeight: 800, padding: "6px 14px", margin: "4px 0 8px", cursor: "pointer", fontFamily: T.fontBody, boxShadow: T.shadowCard }}>Earlier messages</button>}{shown.map((m, i) => { const bubble = <HellooBubble key={m.id || i} m={m} person={p} prevSame={i > 0 && shown[i - 1].from === m.from && !["day", "system", "call"].includes(shown[i - 1].kind) && !["day", "system", "call"].includes(m.kind)} />; return onMessageHold && !["day", "system"].includes(m.kind) && !m.pending ? <HellooHold key={m.id || i} onHold={() => onMessageHold(m)} align={m.from === "me" ? "flex-end" : "flex-start"}>{bubble}</HellooHold> : bubble; })}</div>{(p.handle && !ownerView && onMenu && shopOpenLine) && <div style={{ display: "flex", gap: 8, padding: `8px ${railN > 0 ? 58 : 12}px 0 12px`, background: HT.chatBg || HT.wash, flexShrink: 0 }}>{shopOpenLine ? <HellooChip>{shopOpenLine}</HellooChip> : null}</div>}{composerNote ? <div style={{ padding: "12px 16px calc(14px + env(safe-area-inset-bottom, 0px))", borderTop: `1px solid ${T.line}`, background: T.surface, flexShrink: 0 }}>{composerNote}</div> : mode === "pro" ? <HellooProComposer person={p} onWrite={onWriteLetter} /> : <>{replyTo && <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px 0", background: T.surface, borderTop: `1px solid ${T.line}`, flexShrink: 0 }}><HlReply size={16} color={T.accent} /><span style={{ flex: 1, minWidth: 0, borderLeft: `3px solid ${T.accent}`, paddingLeft: 9 }}><span style={{ display: "block", fontSize: 12, fontWeight: 800, color: T.accent }}>Replying to {replyTo.who}</span><span style={{ display: "block", fontSize: 12.5, color: T.inkSoft, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{replyTo.preview}</span></span><button onClick={onCancelReply} aria-label="Cancel reply" style={{ width: 30, height: 30, border: "none", borderRadius: "50%", background: T.surfaceAlt, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><HlX size={15} color={T.inkSoft} /></button></div>}{paidPrice > 0 && <HellooPaidComposerBar price={paidPrice} currency={paidCurrency || me.currency} />}{(ownerView || quickReplies.some((q) => typeof q !== "string")) && quickReplies.length > 0 && <div style={{ display: "flex", gap: 8, padding: `8px ${railN > 0 ? 58 : 12}px 0 12px`, overflowX: "auto", scrollbarWidth: "none", background: HT.chatBg || HT.wash, flexShrink: 0 }}>{quickReplies.map((q) => (typeof q === "string" ? <HellooChip key={q}>{q}</HellooChip> : <span key={q.label} data-testid={q.testid}><HellooChip onClick={q.onClick}>{q.label}</HellooChip></span>))}</div>}<div style={{ position: "relative", padding: "8px 10px calc(10px + env(safe-area-inset-bottom, 0px))", background: HT.chatBg || HT.wash, flexShrink: 0 }}>{(() => {
     // The bar: + (photos and files) on the left, the text, and voice or
     // send on the right. Stickers, camera and pay stand beside it in a
     // column, like the side buttons on Helloo's home.
@@ -85444,6 +85446,317 @@ function HellooNotificationsPanel({ push = "off", onTurnOn, showText = null, onS
     </HellooCard>
     <div style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, color: T.inkSoft, margin: "14px 4px 0", lineHeight: 1.45 }}><HlLock size={13} color={T.inkFaint} style={{ flexShrink: 0, marginTop: 2 }} /><span>Private chats never notify. A call from one still rings, as “Helloo”, without a name or picture.</span></div>
   </div>;
+}
+
+
+// ───── helloo: screens/Business.jsx ─────
+// frontend/screens/Business.jsx
+//
+// BUSINESS CHAT — the two-way Helloo Business API (29 Dec 2026; server:
+// gloobalv3 server/lib/hellooBusiness.js). The founder: "Can we build our own
+// two way Helloo business API, keep them [OpenBSP] as reference."
+//
+// From Me → Business chat (on a shop's side), the owner chooses who answers
+// the shop's chats (the team, the shop's own system first, or the system
+// only), connects that system (a key, a web address for new messages, what
+// to send, every delivery listed), adds a team by GLOOBAL ID, and works the
+// shop inbox: chats waiting for a person, taken, answered, given back.
+// A team member opens the same inbox from their own Me (Shop inbox).
+//
+// GLOOBAL's rules are the server's, and the screens say them: no customer's
+// number, ever; the system replies only where the customer started; the
+// assistant is always labelled; a person's reply carries their first name.
+
+var HB_SYSTEM = "#0E7490";
+var HB_WAIT = "#D97706";
+var HB_MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+var HB_HUES = ["#DB2777", "#2563EB", "#16A34A", "#7C3AED", "#EA580C", "#0891B2", "#B45309"];
+var HB_MODE_TEXT = { people: "You and your team", first: "Your system first, then your team", only: "Your system only" };
+var HB_REASON = { asked: "Asked to talk to someone", money: "About money — a refund or a payment", no_answer: "Your system left them unanswered", system: "Your system handed it over" };
+var HB_EVENT_TEXT = { "message.received": "message.received", "payment.received": "payment.received", "chat.handed_over": "chat.handed_over", "chat.taken": "chat.taken", "chat.given_back": "chat.given_back", ping: "ping (test)" };
+
+function hbHue(s) { let h = 0; for (const ch of String(s || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return HB_HUES[h % HB_HUES.length]; }
+function hbClock(at) { if (!at) return ""; const d = new Date(at); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; }
+function hbAgo(at) { if (!at) return ""; const m = Math.max(0, Math.round((Date.now() - new Date(at).getTime()) / 60000)); return m < 1 ? "now" : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; }
+function hbErr(e) { return (e && e.message) || "Couldn't do that just now."; }
+
+function HbPage({ title, subtitle, onBack, right, children, testid, foot, bodyRef }) {
+  return <div data-testid={testid} style={{ position: "absolute", inset: 0, zIndex: 70 }}><HellooScreen><HellooTop left={<NavBackButton onClick={onBack} />} title={title} subtitle={subtitle} right={right} /><div ref={bodyRef} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "2px 16px 28px", display: "flex", flexDirection: "column", gap: 14 }}>{children}</div>{foot}</HellooScreen></div>;
+}
+function HbLabel({ children }) {
+  return <div style={{ fontSize: 11, fontWeight: 800, color: T.inkSoft, textTransform: "uppercase", letterSpacing: 0.8, margin: "4px 4px -6px" }}>{children}</div>;
+}
+function HbNoteText({ Icon = HlLock, children }) {
+  return <div style={{ display: "flex", gap: 9, alignItems: "flex-start", padding: "2px 6px", fontSize: 12, lineHeight: 1.5, color: T.inkSoft }}><Icon size={15} color={T.inkFaint} style={{ flexShrink: 0, marginTop: 2 }} /><span>{children}</span></div>;
+}
+function HbProblem({ text }) {
+  return text ? <div role="alert" style={{ padding: "9px 12px", borderRadius: 12, background: T.negativeSoft, color: T.negative, fontSize: 12.5, fontWeight: 700, lineHeight: 1.4 }}>{text}</div> : null;
+}
+function HbLoading() {
+  return <div style={{ padding: 30, textAlign: "center", color: T.inkSoft, fontSize: 13, fontWeight: 700 }}>Loading…</div>;
+}
+// Who is answering a chat: the shop's system, nobody yet, or a person.
+function HbTag({ state, by }) {
+  const t = state === "waiting" ? { c: HB_WAIT, Icon: HbHand, text: "Waiting for a person" } : state === "person" ? { c: T.accent, Icon: HlUser, text: by || "A person" } : { c: HB_SYSTEM, Icon: HbBot, text: "Your system" };
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 8px", borderRadius: 999, background: t.c + "18", color: t.c, fontSize: 10.5, fontWeight: 800, whiteSpace: "nowrap" }}><t.Icon size={11} />{t.text}</span>;
+}
+function HbAvatar({ name, size = 42 }) {
+  return <span style={{ width: size, height: size, borderRadius: "50%", flexShrink: 0, background: hbHue(name), color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: size * 0.4, fontFamily: T.fontDisplay }}>{String(name || "?").charAt(0).toUpperCase()}</span>;
+}
+function HbCodeCard({ title, children }) {
+  return <HellooCard style={{ padding: 14 }}><div style={{ fontSize: 13.5, fontWeight: 800, color: T.ink, marginBottom: 9 }}>{title}</div><pre style={{ margin: 0, padding: 12, borderRadius: 14, background: "#0F172A", color: "#E2E8F0", fontFamily: HB_MONO, fontSize: 10.5, lineHeight: 1.55, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{children}</pre></HellooCard>;
+}
+function HbField({ value, onChange, placeholder, mono = false, testid, Icon }) {
+  return <label style={{ display: "flex", alignItems: "center", gap: 8, background: T.surfaceAlt, borderRadius: 12, padding: "0 12px", minWidth: 0 }}>{Icon ? <Icon size={14} color={T.inkSoft} style={{ flexShrink: 0 }} /> : null}<input data-testid={testid} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoCapitalize="off" autoCorrect="off" spellCheck={false} style={{ flex: 1, minWidth: 0, height: 42, border: "none", background: "none", outline: "none", fontFamily: mono ? HB_MONO : T.fontBody, fontSize: mono ? 11.5 : 14, color: T.ink }} /></label>;
+}
+function hbConnected(b) { return Boolean(b && b.key && b.webhookUrl); }
+
+// ── 1. THE SHOP'S BUSINESS CHAT ──────────────────────────────────────────
+function HbHome({ b, go, onClose }) {
+  const stat = (n, label) => <div style={{ flex: 1, minWidth: 0, background: "rgba(255,255,255,0.14)", borderRadius: 14, padding: "9px 10px" }}><div style={{ fontSize: 19, fontWeight: 800, fontFamily: T.fontDisplay }}>{n}</div><div style={{ fontSize: 10.5, fontWeight: 700, color: "rgba(255,255,255,0.8)", lineHeight: 1.3 }}>{label}</div></div>;
+  const on = hbConnected(b);
+  const pill = !b.key ? "Not connected" : !b.webhookUrl ? "Add web address" : b.lastDelivery && !b.lastDelivery.ok ? "Last delivery failed" : "Connected";
+  return <HbPage testid="biz-home" title="Business chat" subtitle={b.shop.name} onBack={onClose}>
+    <div style={{ position: "relative", borderRadius: 24, background: T.gradWallet, color: "#fff", padding: 16, overflow: "hidden", boxShadow: "0 14px 30px rgba(40,20,80,0.25)", flexShrink: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 10.5, fontWeight: 800, letterSpacing: 1.1, textTransform: "uppercase", color: "rgba(255,255,255,0.78)" }}><span>Answering now</span><span data-testid="biz-connected" style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "rgba(255,255,255,0.18)", padding: "3px 8px", borderRadius: 999, letterSpacing: 0.3 }}><span style={{ width: 7, height: 7, borderRadius: "50%", background: on && pill === "Connected" ? "#4ADE80" : "#FBBF24" }} />{pill}</span></div>
+      <div data-testid="biz-mode-now" style={{ fontSize: 20, fontWeight: 800, fontFamily: T.fontDisplay, marginTop: 8, lineHeight: 1.25 }}>{HB_MODE_TEXT[b.mode] || HB_MODE_TEXT.people}</div>
+      <div style={{ display: "flex", gap: 8, marginTop: 14 }}>{stat(String(b.stats.chatsToday), "chats today")}{stat(String(b.stats.bySystemToday), "replies by your system")}{stat(String(b.stats.waiting), "waiting for a person")}</div>
+    </div>
+    <HellooCard>
+      <HellooRow first Icon={HbBot} color={HB_SYSTEM} title="Who answers" value={b.mode === "first" ? "System first" : b.mode === "only" ? "System only" : "You and team"} onPress={() => go("answer")} />
+      <HellooRow Icon={HbPlug} color="#16A34A" title="Your system" value={on ? "Connected" : b.key ? "Add web address" : "Not set up"} onPress={() => go("connect")} />
+      <HellooRow Icon={HlUsers} color="#7C3AED" title="Team" value={b.team.length ? `${b.team.length} ${b.team.length === 1 ? "person" : "people"}` : "Just you"} onPress={() => go("team")} />
+      <HellooRow Icon={HbInbox} color={HB_WAIT} title="Shop inbox" value={b.stats.waiting ? `${b.stats.waiting} waiting` : ""} onPress={() => go("inbox")} />
+    </HellooCard>
+    <HellooCard><HellooRow first Icon={HbCode} color="#0F172A" title="API guide" value="For your developer or AI" onPress={() => go("docs")} /></HellooCard>
+    <HbNoteText>Your system sees a customer's Helloo name and their messages — never their number. It can only reply in chats a customer started with {b.shop.name}.</HbNoteText>
+  </HbPage>;
+}
+
+// ── 2. WHO ANSWERS ───────────────────────────────────────────────────────
+function HbAnswer({ b, onSave, onBack, go }) {
+  const [problem, setProblem] = useStateHB("");
+  const save = (changes) => { setProblem(""); onSave(changes).catch((e) => setProblem(hbErr(e))); };
+  const choice = (key, Icon, color, title, note) => { const on = b.mode === key; return <button key={key} type="button" data-testid={`biz-mode-${key}`} aria-pressed={on} onClick={() => save({ mode: key })} className="v2-tap" style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, textAlign: "left", padding: 14, borderRadius: 18, border: on ? `2px solid ${T.accent}` : `1px solid ${T.line}`, background: on ? T.accentSoft : T.surface, cursor: "pointer", fontFamily: T.fontBody }}><span style={{ width: 40, height: 40, borderRadius: 13, background: color + "1A", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icon size={19} color={color} /></span><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 14, color: T.ink }}>{title}</b><span style={{ display: "block", fontSize: 12, color: T.inkSoft, marginTop: 2, lineHeight: 1.4 }}>{note}</span></span><span style={{ width: 20, height: 20, borderRadius: "50%", border: `2px solid ${on ? T.accent : T.line}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{on ? <span style={{ width: 10, height: 10, borderRadius: "50%", background: T.accent }} /> : null}</span></button>; };
+  const h = b.handover;
+  return <HbPage testid="biz-answer" title="Who answers" subtitle={b.shop.name} onBack={onBack}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+      {choice("people", HlUsers, "#7C3AED", "You and your team", "Every chat is answered in Helloo, as now.")}
+      {choice("first", HbBot, HB_SYSTEM, "Your system first", "Your server or AI answers. A person takes over when it's needed.")}
+      {choice("only", HbCode, "#0F172A", "Your system only", "For order updates and receipts. Nobody answers by hand.")}
+    </div>
+    <HbProblem text={problem} />
+    {problem && !b.key ? <HellooSecondary Icon={HbKey} onClick={() => go("connect")}>Connect your system</HellooSecondary> : null}
+    <HbLabel>Hand over to a person when</HbLabel>
+    <HellooCard>
+      <HellooToggleRow first testid="biz-rule-ask" Icon={HbHand} color={HB_WAIT} title="The customer asks for one" note="“talk to someone”, “human”, in Hindi too" on={h.ask} onChange={(v) => save({ handover: { ask: v } })} />
+      <HellooToggleRow Icon={HlRetry} color="#DC2626" title="Your system can't answer" note="They write three times with no reply" on={h.stuck} onChange={(v) => save({ handover: { stuck: v } })} />
+      <HellooToggleRow Icon={HlWallet} color="#16A34A" title="Money is involved" note="A refund, a wrong payment, a dispute" on={h.money} onChange={(v) => save({ handover: { money: v } })} />
+    </HellooCard>
+    <HbLabel>What customers see</HbLabel>
+    <HellooCard style={{ padding: 14 }}>
+      <div style={{ maxWidth: "82%", background: T.surfaceAlt, borderRadius: "18px 18px 18px 6px", padding: "9px 12px", fontSize: 13.5, color: T.ink, lineHeight: 1.4 }}>Yes! It's ready now. Shall I add one?</div>
+      <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 6, fontSize: 11, fontWeight: 800, color: HB_SYSTEM }}><HbBot size={13} />{b.shop.name}'s assistant</div>
+      <div style={{ fontSize: 11.5, color: T.inkSoft, marginTop: 10, lineHeight: 1.45 }}>Always shown. People always know when it isn't a person, and can ask for one.</div>
+    </HellooCard>
+  </HbPage>;
+}
+
+// ── 3. CONNECT YOUR SYSTEM ──────────────────────────────────────────────
+function HbConnect({ b, onSave, onReload, onBack, go, onToast }) {
+  const [url, setUrl] = useStateHB(b.webhookUrl || "");
+  const [fresh, setFresh] = useStateHB(null);
+  const [signing, setSigning] = useStateHB("");
+  const [busy, setBusy] = useStateHB("");
+  const [test, setTest] = useStateHB(null);
+  const [problem, setProblem] = useStateHB("");
+  const copy = (text, what) => { try { navigator.clipboard.writeText(text); if (onToast) onToast(`${what} copied`); } catch (e) { /* the text is on screen */ } };
+  const run = (what, fn) => { setBusy(what); setProblem(""); return fn().catch((e) => setProblem(hbErr(e))).finally(() => setBusy("")); };
+  const makeKey = () => run("key", () => hellooBizApi.newKey().then((r) => { setFresh(r.key); return onReload(); }));
+  const box = (children, testid) => <div data-testid={testid} style={{ display: "flex", alignItems: "center", gap: 8, background: T.surfaceAlt, borderRadius: 12, padding: "10px 12px", fontFamily: HB_MONO, fontSize: 11.5, color: T.ink, minWidth: 0 }}>{children}</div>;
+  const copyBtn = (text, what) => <button type="button" aria-label={`Copy ${what}`} onClick={() => copy(text, what)} style={{ border: "none", background: "none", padding: 0, cursor: "pointer", color: T.accent, flexShrink: 0 }}><HlCopy size={15} /></button>;
+  const log = (d) => { const ok = d.status === "ok"; const failed = d.status === "failed"; return <div key={d.id} data-testid="biz-delivery" style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", borderTop: `1px solid ${T.line}`, fontSize: 12 }}><span style={{ color: T.inkFaint, fontWeight: 700, width: 38 }}>{hbClock(d.at)}</span><span style={{ flex: 1, minWidth: 0, fontFamily: HB_MONO, fontSize: 11, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{HB_EVENT_TEXT[d.event] || d.event}</span><span style={{ padding: "2px 7px", borderRadius: 999, fontSize: 10.5, fontWeight: 800, background: ok ? T.positiveSoft : T.negativeSoft, color: ok ? T.positive : T.negative }}>{d.code || "—"}</span>{ok && d.tries > 1 ? <span style={{ fontSize: 10.5, fontWeight: 700, color: T.positive }}>retried ✓</span> : !ok && !failed ? <span style={{ fontSize: 10.5, fontWeight: 700, color: HB_WAIT }}>trying again</span> : failed ? <span style={{ fontSize: 10.5, fontWeight: 700, color: T.negative }}>gave up</span> : null}</div>; };
+  return <HbPage testid="biz-connect" title="Connect your system" subtitle={b.shop.name} onBack={onBack}>
+    <HbProblem text={problem} />
+    <HbLabel>Your key</HbLabel>
+    <HellooCard style={{ padding: 14, display: "flex", flexDirection: "column", gap: 9 }}>
+      {fresh ? <>
+        <div style={{ padding: "9px 11px", borderRadius: 12, background: "#FEF3C7", color: "#78350F", fontSize: 12, fontWeight: 700, lineHeight: 1.4 }}>Copy these now and keep them on your server. The secret is not shown again.</div>
+        <div style={{ fontSize: 11.5, fontWeight: 700, color: T.inkSoft }}>Secret key</div>
+        {box(<><span data-testid="biz-secret" style={{ flex: 1, minWidth: 0, wordBreak: "break-all" }}>{fresh.secret}</span>{copyBtn(fresh.secret, "Secret key")}</>)}
+        <div style={{ fontSize: 11.5, fontWeight: 700, color: T.inkSoft }}>Signing secret</div>
+        {box(<><span style={{ flex: 1, minWidth: 0, wordBreak: "break-all" }}>{fresh.signingSecret}</span>{copyBtn(fresh.signingSecret, "Signing secret")}</>)}
+      </> : b.key ? <>
+        <div style={{ fontSize: 11.5, fontWeight: 700, color: T.inkSoft }}>Shop ID</div>
+        {box(<><span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{b.key.id}</span>{copyBtn(b.key.id, "Shop ID")}</>, "biz-key-id")}
+        <div style={{ fontSize: 11.5, fontWeight: 700, color: T.inkSoft }}>Secret key</div>
+        {box(<><span style={{ flex: 1, letterSpacing: 2 }}>••••••••••••••••</span><span style={{ fontFamily: T.fontBody, fontSize: 10.5, fontWeight: 700, color: T.inkFaint }}>shown once</span></>)}
+        <div style={{ fontSize: 11.5, fontWeight: 700, color: T.inkSoft }}>Signing secret</div>
+        {signing ? box(<><span style={{ flex: 1, minWidth: 0, wordBreak: "break-all" }}>{signing}</span>{copyBtn(signing, "Signing secret")}</>) : <button type="button" onClick={() => run("sign", () => hellooBizApi.signingSecret().then((r) => setSigning(r.signingSecret || "")))} style={{ alignSelf: "flex-start", border: "none", background: "none", padding: 0, color: T.accent, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>Show signing secret</button>}
+      </> : <div style={{ fontSize: 12.5, color: T.inkSoft, lineHeight: 1.45 }}>Your system signs in to Helloo with a key. Make one, and keep it on your server — never in an app or a web page.</div>}
+      <HellooSecondary Icon={HbKey} onClick={() => { if (b.key && !fresh && typeof window !== "undefined" && window.confirm && !window.confirm("Make a new key? The old one stops working at once.")) return; makeKey(); }}>{busy === "key" ? "Making…" : b.key ? "Make a new key" : "Make your key"}</HellooSecondary>
+    </HellooCard>
+    <HbLabel>Where Helloo sends new messages</HbLabel>
+    <HellooCard style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+      <HbField testid="biz-webhook" Icon={HbHook} value={url} onChange={setUrl} placeholder="https://your-server.com/helloo" mono />
+      <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ flex: 1 }}><HellooSecondary onClick={() => run("url", () => onSave({ webhookUrl: url.trim() }).then(() => onToast && onToast(url.trim() ? "Web address saved" : "Web address removed")))}>{busy === "url" ? "Saving…" : "Save"}</HellooSecondary></div>
+        <div style={{ flex: 1 }}><HellooPrimary Icon={HlSend} disabled={!b.webhookUrl || !b.key || busy === "test"} onClick={() => run("test", () => hellooBizApi.test().then((r) => { setTest(r.test); return onReload(); }))}>{busy === "test" ? "Sending…" : "Send test"}</HellooPrimary></div>
+      </div>
+      <div data-testid="biz-test-result" style={{ fontSize: 12, fontWeight: 700, lineHeight: 1.35, color: test ? (test.ok ? T.positive : T.negative) : T.inkSoft }}>{test ? (test.ok ? `✓ Your system answered ${test.code} in ${test.ms} ms` : `✗ ${test.code ? `Your system answered ${test.code}` : test.error || "No answer"}`) : b.lastDelivery ? `Last delivery ${b.lastDelivery.ok ? "✓" : "✗"} ${hbAgo(b.lastDelivery.at)} ago` : "Nothing sent yet"}</div>
+      <div style={{ fontSize: 11.5, color: T.inkSoft, lineHeight: 1.45 }}>Every delivery is signed with your signing secret (X-Helloo-Signature), so your system knows it came from Helloo. A failed one is tried again for a day.</div>
+    </HellooCard>
+    <HbLabel>Send me</HbLabel>
+    <HellooCard>
+      <HellooToggleRow first Icon={HlChat} title="New messages" note="Text, photos, voice notes" on={b.events.message} onChange={(v) => onSave({ events: { message: v } })} />
+      <HellooToggleRow Icon={HlWallet} color="#16A34A" title="Payments in the chat" note="With the GLOOBAL reference" on={b.events.payment} onChange={(v) => onSave({ events: { payment: v } })} />
+      <HellooToggleRow Icon={HbHand} color={HB_WAIT} title="Handed over and taken" note="When a person takes a chat, or gives it back" on={b.events.handover} onChange={(v) => onSave({ events: { handover: v } })} />
+    </HellooCard>
+    <HbLabel>Recent deliveries</HbLabel>
+    <HellooCard>
+      {(b.deliveries || []).length ? <><div style={{ padding: "11px 14px 6px", fontSize: 12, fontWeight: 800, color: T.ink }}>Latest</div>{b.deliveries.map(log)}</> : <div style={{ padding: 14, fontSize: 12.5, color: T.inkSoft }}>Nothing sent yet.</div>}
+    </HellooCard>
+    <HellooCard><HellooRow first Icon={HbCode} color="#0F172A" title="API guide" value="Examples" onPress={() => go("docs")} /></HellooCard>
+  </HbPage>;
+}
+
+// ── 4. TEAM ─────────────────────────────────────────────────────────────
+function HbTeam({ b, onChange, onBack, onToast }) {
+  const [id, setId] = useStateHB("");
+  const [busy, setBusy] = useStateHB(false);
+  const [problem, setProblem] = useStateHB("");
+  const add = () => { if (!id.trim()) return; setBusy(true); setProblem(""); hellooBizApi.addTeam(id.trim()).then((r) => { onChange(r.business); setId(""); if (onToast) onToast("Added to your team"); }).catch((e) => setProblem(hbErr(e))).finally(() => setBusy(false)); };
+  const remove = (p) => hellooBizApi.removeTeam(p.id).then((r) => onChange(r.business)).catch((e) => setProblem(hbErr(e)));
+  const row = (name, role, note, you, onRemove, key) => <div key={key || name} data-testid="biz-team-row" style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderTop: you ? "none" : `1px solid ${T.line}` }}><HbAvatar name={name} size={40} /><div style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 14, color: T.ink }}>{name}</b><span style={{ display: "block", fontSize: 11.5, color: T.inkSoft, marginTop: 2 }}>{note}</span></div><span style={{ padding: "4px 9px", borderRadius: 999, background: you ? T.accentSoft : T.surfaceAlt, color: you ? T.accent : T.inkSoft, fontSize: 11, fontWeight: 800 }}>{role}</span>{onRemove ? <button type="button" aria-label={`Remove ${name}`} onClick={onRemove} style={{ border: "none", background: "none", padding: 4, cursor: "pointer", color: T.inkFaint }}><HlX size={16} /></button> : null}</div>;
+  return <HbPage testid="biz-team" title="Team" subtitle={b.shop.name} onBack={onBack}>
+    <HellooCard>
+      {row("You", "Owner", "Everything, and the keys", true)}
+      {b.team.map((p) => row(p.name, "Answers", "Answers chats in the shop inbox", false, () => remove(p), p.id))}
+    </HellooCard>
+    <HbLabel>Add someone</HbLabel>
+    <HellooCard style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+      <HbField testid="biz-team-id" value={id} onChange={setId} placeholder="Their GLOOBAL ID" mono />
+      <HellooPrimary Icon={HlUserPlus} disabled={!id.trim() || busy} onClick={add}>{busy ? "Adding…" : "Add to team"}</HellooPrimary>
+      <HbProblem text={problem} />
+    </HellooCard>
+    <HbNoteText Icon={HlInfo}>Customers see the shop's name with the first name of whoever answers — “Priya · {b.shop.name}”. Your team works on their own phones from Me → Shop inbox, and never sees a customer's number either.</HbNoteText>
+  </HbPage>;
+}
+
+// ── 5. THE SHOP INBOX ───────────────────────────────────────────────────
+function HbInboxPage({ shopName, teamShop, mode, onBack, onOpen }) {
+  const [tab, setTab] = useStateHB("waiting");
+  const [chats, setChats] = useStateHB(null);
+  const [all, setAll] = useStateHB([]);
+  const [problem, setProblem] = useStateHB("");
+  useEffectHB(() => { let live = true; hellooBizApi.inbox("", teamShop).then((r) => { if (live) setAll(r.chats || []); }).catch(() => {}); return () => { live = false; }; }, [teamShop]);
+  useEffectHB(() => { let live = true; setChats(null); setProblem(""); hellooBizApi.inbox(tab === "all" ? "" : tab, teamShop).then((r) => { if (live) setChats(r.chats || []); }).catch((e) => { if (live) { setChats([]); setProblem(hbErr(e)); } }); return () => { live = false; }; }, [tab, teamShop]);
+  const count = (k) => all.filter((c) => c.handler === k).length;
+  return <HbPage testid="biz-inbox" title="Shop inbox" subtitle={shopName} onBack={onBack}>
+    <div style={{ display: "flex", gap: 7, overflowX: "auto", margin: "0 -16px", padding: "0 16px 2px", flexShrink: 0 }}>
+      <HellooChip on={tab === "waiting"} count={count("waiting")} onClick={() => setTab("waiting")}>Waiting</HellooChip>
+      {mode !== "people" ? <HellooChip on={tab === "system"} count={count("system")} onClick={() => setTab("system")}>Your system</HellooChip> : null}
+      <HellooChip on={tab === "person"} count={count("person")} onClick={() => setTab("person")}>Taken</HellooChip>
+      <HellooChip on={tab === "all"} onClick={() => setTab("all")}>All</HellooChip>
+    </div>
+    <HbProblem text={problem} />
+    {chats === null ? <HbLoading /> : chats.length ? <HellooCard>{chats.map((c, i) => <button key={c.chat} type="button" data-testid="biz-chat-row" onClick={() => onOpen(c)} className="v2-tap" style={{ width: "100%", display: "flex", gap: 12, alignItems: "flex-start", padding: "12px 14px", border: "none", borderTop: i ? `1px solid ${T.line}` : "none", background: "none", textAlign: "left", cursor: "pointer", fontFamily: T.fontBody }}><HbAvatar name={c.customer.name} /><span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "flex", alignItems: "baseline", gap: 8 }}><b style={{ flex: 1, minWidth: 0, fontSize: 14, color: T.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.customer.name}</b><span style={{ fontSize: 11, fontWeight: 700, color: c.handler === "waiting" ? HB_WAIT : T.inkFaint }}>{hbClock(c.last.at)}</span></span><span style={{ display: "block", fontSize: 12.5, color: T.inkSoft, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.last.fromShop ? "You: " : ""}{c.last.text}</span><span style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>{mode === "people" && c.handler === "system" ? null : <HbTag state={c.handler} by={c.person} />}{c.handler === "waiting" && c.since ? <span style={{ fontSize: 10.5, fontWeight: 700, color: HB_WAIT }}>{hbAgo(c.since)}</span> : null}</span></span></button>)}</HellooCard> : <div data-testid="biz-inbox-empty" style={{ padding: "26px 10px", textAlign: "center", fontSize: 13, color: T.inkSoft, lineHeight: 1.5 }}>{tab === "waiting" ? "Nobody is waiting for a person." : "No chats here yet."}</div>}
+    <HbNoteText Icon={HbHand}>“Waiting” chats were handed over by your system — the customer asked for a person, or it couldn't answer. Whoever takes one first answers it.</HbNoteText>
+  </HbPage>;
+}
+
+// ── 6. ONE CHAT, AS THE SHOP SEES IT ────────────────────────────────────
+function HbThread({ row, shopName, teamShop, onBack, onToast }) {
+  const [data, setData] = useStateHB(null);
+  const [text, setText] = useStateHB("");
+  const [noting, setNoting] = useStateHB(false);
+  const [busy, setBusy] = useStateHB(false);
+  const [problem, setProblem] = useStateHB("");
+  const end = useRefHB(null);
+  const load = () => hellooBizApi.chat(row.chat, teamShop).then((r) => setData(r)).catch((e) => setProblem(hbErr(e)));
+  useEffectHB(() => { load(); const t = setInterval(load, 8000); return () => clearInterval(t); }, [row.chat]);
+  useEffectHB(() => { if (end.current) end.current.scrollIntoView({ block: "end" }); }, [data && data.messages.length, data && data.notes.length]);
+  const act = (what, body) => { setBusy(true); setProblem(""); return hellooBizApi.act(row.chat, what, body, teamShop).then(() => load()).catch((e) => setProblem(hbErr(e))).finally(() => setBusy(false)); };
+  const send = () => { const t = text.trim(); if (!t) return; act(noting ? "note" : "reply", { text: t }).then(() => { setText(""); if (noting) { setNoting(false); if (onToast) onToast("Note added for your team"); } }); };
+  const c = data && data.chat;
+  const mine = Boolean(data && data.mine);
+  const canWrite = mine || noting;
+  const them = (m) => <div key={m.id} style={{ alignSelf: "flex-start", maxWidth: "80%" }}><div style={{ background: T.surface, boxShadow: T.shadowCard, borderRadius: "18px 18px 18px 6px", padding: "9px 12px", fontSize: 13.5, color: T.ink, lineHeight: 1.4 }}>{m.kind === "payment" && m.payment ? `Paid ${m.payment.amount} ${m.payment.currency}` : m.text || (m.kind === "voice" ? "Voice note" : m.kind === "photo" ? "Photo" : m.kind)}</div><div style={{ fontSize: 10.5, color: T.inkFaint, marginTop: 3, paddingLeft: 4 }}>{hbClock(m.at)}</div></div>;
+  const us = (m) => { const sys = m.by && m.by.kind === "system"; return <div key={m.id} style={{ alignSelf: "flex-end", maxWidth: "80%" }}><div style={{ background: sys ? HB_SYSTEM + "16" : T.gradButton, color: sys ? T.ink : "#fff", border: sys ? `1px solid ${HB_SYSTEM}33` : "none", borderRadius: "18px 18px 6px 18px", padding: "9px 12px", fontSize: 13.5, lineHeight: 1.4 }}>{m.ask ? <b style={{ display: "block" }}>Pay {m.ask.amount} {m.ask.currency}</b> : null}{m.ask ? m.ask.note : m.text}</div><div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 4, fontSize: 10.5, fontWeight: 700, color: sys ? HB_SYSTEM : T.inkSoft, marginTop: 3, paddingRight: 4 }}>{sys ? <><HbBot size={11} />Your system</> : m.by && m.by.name ? m.by.name : "The shop"} · {hbClock(m.at)}</div></div>; };
+  const foot = <div style={{ flexShrink: 0, padding: "8px 12px calc(10px + env(safe-area-inset-bottom, 0px))", borderTop: `1px solid ${T.line}`, background: T.bg, display: "flex", gap: 8, alignItems: "center" }}><button type="button" aria-label={noting ? "Back to replying" : "Note to your team"} aria-pressed={noting} onClick={() => setNoting(!noting)} style={{ width: 40, height: 40, borderRadius: "50%", border: noting ? "2px solid #B45309" : "none", background: "#FEF3C7", color: "#B45309", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, cursor: "pointer" }}><HbNote size={17} /></button><input data-testid="biz-reply-input" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") send(); }} disabled={!canWrite || busy} placeholder={noting ? "Note to your team…" : mine ? `Reply as ${shopName}…` : "Take over to reply"} style={{ flex: 1, minWidth: 0, height: 42, borderRadius: 21, border: `1px solid ${noting ? "#EAB308" : T.line}`, background: canWrite ? (noting ? "#FEFCE8" : T.surface) : T.surfaceAlt, padding: "0 14px", fontSize: 14, fontFamily: T.fontBody, color: T.ink, outline: "none" }} /><button type="button" aria-label="Send" onClick={send} disabled={!canWrite || busy || !text.trim()} style={{ width: 42, height: 42, borderRadius: "50%", border: "none", background: canWrite && text.trim() ? T.gradButton : T.gradButtonDisabled, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, cursor: canWrite ? "pointer" : "default" }}><HlSend size={17} /></button></div>;
+  const banner = !c ? null : mine
+    ? <div data-testid="biz-mine" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 16, background: T.accentSoft, flexShrink: 0, position: "sticky", top: 0, zIndex: 2, boxShadow: "0 6px 16px rgba(0,0,0,0.08)" }}><HlUser size={18} color={T.accent} style={{ flexShrink: 0 }} /><span style={{ flex: 1, fontSize: 12.5, fontWeight: 700, color: T.ink, lineHeight: 1.35 }}>You're answering. Your system is paused in this chat.</span><button type="button" data-testid="biz-give-back" disabled={busy} onClick={() => act("give-back")} style={{ display: "inline-flex", alignItems: "center", gap: 5, border: "none", borderRadius: 999, background: T.surface, color: HB_SYSTEM, padding: "7px 10px", fontSize: 11.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody, whiteSpace: "nowrap" }}><HbGiveBack size={13} />Give back</button></div>
+    : c.handler === "person" ? <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 16, background: T.surfaceAlt, flexShrink: 0, position: "sticky", top: 0, zIndex: 2 }}><HlUser size={18} color={T.inkSoft} style={{ flexShrink: 0 }} /><span style={{ flex: 1, fontSize: 12.5, fontWeight: 700, color: T.ink }}>{c.person} is answering this chat.</span></div>
+    : <div data-testid={c.handler === "waiting" ? "biz-waiting" : "biz-system"} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 16, background: c.handler === "waiting" ? "#FEF3C7" : HB_SYSTEM + "14", flexShrink: 0, position: "sticky", top: 0, zIndex: 2, boxShadow: "0 6px 16px rgba(0,0,0,0.08)" }}>{c.handler === "waiting" ? <HbHand size={18} color={HB_WAIT} style={{ flexShrink: 0 }} /> : <HbBot size={18} color={HB_SYSTEM} style={{ flexShrink: 0 }} />}<span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 700, color: c.handler === "waiting" ? "#78350F" : T.ink, lineHeight: 1.35 }}>{c.handler === "waiting" ? `Waiting for a person · ${hbAgo(c.since)}` : "Your system is answering"}<span style={{ display: "block", fontWeight: 600, color: c.handler === "waiting" ? "#92400E" : T.inkSoft }}>{c.handler === "waiting" ? HB_REASON[c.reason] || "Handed to your team" : "Take over to answer yourself"}</span></span><button type="button" data-testid="biz-take-over" disabled={busy} onClick={() => act("take")} style={{ border: "none", borderRadius: 999, background: T.gradButton, color: "#fff", padding: "9px 13px", fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody, whiteSpace: "nowrap" }}>Take over</button></div>;
+  return <HbPage testid="biz-thread" title={(c && c.customer.name) || row.customer.name} subtitle={`Customer · messaged ${shopName}`} onBack={onBack} foot={foot}>
+    {banner}
+    <HbProblem text={problem} />
+    {!data ? <HbLoading /> : <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 2 }}>
+      {data.messages.map((m) => (m.from === "shop" ? us(m) : them(m)))}
+      {data.notes.map((n, i) => <div key={`n${i}`} data-testid="biz-note" style={{ alignSelf: "stretch", display: "flex", gap: 8, padding: "9px 11px", borderRadius: 14, background: "#FEF9C3", border: "1px dashed #EAB308", fontSize: 12, color: "#713F12", lineHeight: 1.4 }}><HbNote size={14} style={{ flexShrink: 0, marginTop: 2 }} /><span><b>Note · only your team sees this</b> · {n.name}<br />{n.text}</span></div>)}
+      <div ref={end} />
+    </div>}
+  </HbPage>;
+}
+
+// ── 7. THE API GUIDE ────────────────────────────────────────────────────
+function HbDocs({ b, onBack }) {
+  const api = (typeof GLOOBAL_API_BASE === "string" && GLOOBAL_API_BASE) || "https://gloobal-pay.onrender.com";
+  const key = (b && b.key && b.key.id) || "hb_live_…";
+  const tool = (t) => <span key={t} style={{ padding: "5px 9px", borderRadius: 999, background: T.surfaceAlt, fontFamily: HB_MONO, fontSize: 11, color: T.ink }}>{t}</span>;
+  return <HbPage testid="biz-docs" title="API guide" subtitle="Helloo Business API · v1" onBack={onBack}>
+    <HbNoteText Icon={HbDot}>Two ways: Helloo sends every new message to your web address, and your system replies with your key.</HbNoteText>
+    <HbCodeCard title="1 · Your web address receives">{`POST https://your-server.com/helloo
+X-Helloo-Signature: t=…,v1=…
+
+{ "event": "message.received",
+  "data": {
+    "chat": "6772…",
+    "customer": { "id": "cu_8f2a…",
+                  "name": "Ananya Rao" },
+    "handler": "system",
+    "message": { "text": "Is the veg thali
+                  available?" } } }`}</HbCodeCard>
+    <HbCodeCard title="2 · Your system replies">{`POST ${api}/api/business/v1/messages
+Authorization: Bearer ${key}.<secret>
+
+{ "chat": "6772…",
+  "text": "Yes! Ready now." }`}</HbCodeCard>
+    <HbCodeCard title="3 · Ask to be paid, hand over">{`POST /api/business/v1/payments
+{ "chat": "6772…", "amount": 360,
+  "note": "2 veg thalis" }
+
+POST /api/business/v1/chats/6772…/handover
+{ "reason": "refund" }`}</HbCodeCard>
+    <HbCodeCard title="4 · Check it came from Helloo">{`v1 = HMAC_SHA256(signing secret,
+                 t + "." + raw body)`}</HbCodeCard>
+    <HellooCard style={{ padding: 14 }}><div style={{ fontSize: 13.5, fontWeight: 800, color: T.ink }}>5 · Connect an AI agent</div><div style={{ fontSize: 12, color: T.inkSoft, margin: "4px 0 10px", lineHeight: 1.45 }}>Any AI that speaks MCP can work your inbox at <span style={{ fontFamily: HB_MONO }}>/api/business/mcp</span> with your key, using these tools:</div><div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{["list_chats", "read_chat", "send_message", "request_payment", "hand_over", "read_menu"].map(tool)}</div></HellooCard>
+    <HbNoteText>The rules the API keeps: no customer's number, ever · replies only in chats a customer started · the assistant is always labelled · nothing can be written while a person has the chat.</HbNoteText>
+  </HbPage>;
+}
+
+// The whole flow, from Me → Business chat (the owner, on a shop's side), or
+// Me → Shop inbox (a team member, `teamShop` = { id, name }).
+function HellooBusinessChat({ shop, teamShop = null, onClose, onToast }) {
+  const shopName = teamShop ? teamShop.name : (shop && shop.name) || "Your shop";
+  const [page, setPage] = useStateHB(teamShop ? "inbox" : "home");
+  const [b, setB] = useStateHB(null);
+  const [problem, setProblem] = useStateHB("");
+  const [row, setRow] = useStateHB(null);
+  const reload = () => hellooBizApi.get(teamShop ? teamShop.id : "").then((r) => setB(r.business)).catch((e) => setProblem(hbErr(e)));
+  useEffectHB(() => { reload(); }, []);
+  const save = (changes) => hellooBizApi.save(changes).then((r) => setB(r.business));
+  const home = teamShop ? null : "home";
+  const back = () => { if (page === "thread") { setPage("inbox"); reload(); } else if (page === home || (teamShop && page === "inbox")) onClose(); else setPage(home || "inbox"); };
+  useHellooBackLayer(true, back);
+  if (!b) return <HbPage testid="biz-loading" title={teamShop ? "Shop inbox" : "Business chat"} subtitle={shopName} onBack={onClose}>{problem ? <HbProblem text={problem} /> : <HbLoading />}</HbPage>;
+  if (page === "thread" && row) return <HbThread row={row} shopName={shopName} teamShop={teamShop ? teamShop.id : ""} onBack={back} onToast={onToast} />;
+  if (page === "inbox") return <HbInboxPage shopName={shopName} teamShop={teamShop ? teamShop.id : ""} mode={b.mode} onBack={back} onOpen={(c) => { setRow(c); setPage("thread"); }} />;
+  if (page === "answer") return <HbAnswer b={b} onSave={save} onBack={back} go={setPage} />;
+  if (page === "connect") return <HbConnect b={b} onSave={save} onReload={reload} onBack={back} go={setPage} onToast={onToast} />;
+  if (page === "team") return <HbTeam b={b} onChange={setB} onBack={back} onToast={onToast} />;
+  if (page === "docs") return <HbDocs b={b} onBack={back} />;
+  return <HbHome b={b} go={setPage} onClose={onClose} />;
 }
 
 
@@ -91620,6 +91933,24 @@ function hellooCallsText(calls) {
   return calls.mode === "off" ? "Off" : `${calls.from}–${calls.to}`;
 }
 
+// Business chat (server/lib/hellooBusiness.js). The owner works on the
+// shop's side (?as=, added by hellooHttp); a team member names the shop
+// (?shop=) from their own side.
+function hellooBizPath(path, shop) { return shop ? `${path}${path.indexOf("?") === -1 ? "?" : "&"}shop=${encodeURIComponent(shop)}` : path; }
+var hellooBizApi = {
+  get: (shop) => (shop ? gloobalApiClient.get(hellooBizPath("/api/helloo/business", shop)) : hellooHttp.get("/api/helloo/business")),
+  save: (changes) => hellooHttp.put("/api/helloo/business", changes),
+  newKey: () => hellooHttp.post("/api/helloo/business/key", {}),
+  signingSecret: () => hellooHttp.get("/api/helloo/business/signing-secret"),
+  test: () => hellooHttp.post("/api/helloo/business/test", {}),
+  addTeam: (gloobalId) => hellooHttp.post("/api/helloo/business/team", { gloobalId }),
+  removeTeam: (userId) => gloobalApiClient.delete(hellooAs(`/api/helloo/business/team/${encodeURIComponent(userId)}`)),
+  teams: () => gloobalApiClient.get("/api/helloo/business/teams"),
+  inbox: (state, shop) => { const p = `/api/helloo/business/inbox${state ? `?state=${state}` : ""}`; return shop ? gloobalApiClient.get(hellooBizPath(p, shop)) : hellooHttp.get(p); },
+  chat: (id, shop) => { const p = `/api/helloo/business/chats/${encodeURIComponent(id)}`; return shop ? gloobalApiClient.get(hellooBizPath(p, shop)) : hellooHttp.get(p); },
+  act: (id, what, body, shop) => { const p = `/api/helloo/business/chats/${encodeURIComponent(id)}/${what}`; return shop ? gloobalApiClient.post(hellooBizPath(p, shop), body || {}) : hellooHttp.post(p, body || {}); }
+};
+
 var hellooApi = {
   // Who this account can be here. Asked without a side, so a stale one
   // can never lock the account out of finding its sides again.
@@ -91929,6 +92260,13 @@ function hellooBubbleFrom(m, meAccountId, theyReadAt, voiceState, names) {
     const quotedMine = m.replyTo.from === meAccountId;
     base.replyTo = { id: m.replyTo.id, who: quotedMine ? "You" : (people && people[m.replyTo.from]) || (names && names.them) || "Them", preview: m.replyTo.preview };
   }
+  // Business chat: who wrote it for the shop — its assistant, or a person
+  // on its team (set only by the server, so it can be trusted).
+  if (m.by && m.by.kind) {
+    const shopName = (names && (names.shop || names.them)) || "The shop";
+    base.byKind = m.by.kind;
+    base.byLabel = mine ? (m.by.kind === "system" ? "Your system" : m.by.name || "Your team") : m.by.kind === "system" ? `${shopName}'s assistant` : `${m.by.name || "Someone"} · ${shopName}`;
+  }
   base.preview = hellooPreviewOf(m);
   base.source = m;
   if (m.paid && m.paid.amount) { base.paidText = hellooMoneyText(m.paid.amount, m.paid.currency); base.earnedText = hellooEarnedText(m.paid.amount, m.paid.currency); }
@@ -92003,6 +92341,8 @@ function hellooBubbleFrom(m, meAccountId, theyReadAt, voiceState, names) {
       onOpenReceipt: voiceState && voiceState.onOpenReceipt
     });
   }
+  // A shop asking to be paid (Business chat): GLOOBAL's own pay card.
+  if (m.ask && m.ask.amount > 0) return Object.assign(base, { kind: "request", amountText: hellooMoneyText(m.ask.amount, m.ask.currency), note: m.ask.note || "", onPay: voiceState && voiceState.onPayAsk });
   return Object.assign(base, { kind: "text", text: m.text || "" });
 }
 
@@ -92762,6 +93102,8 @@ function HellooRoot() {
   const [waOpen, setWaOpen] = useStateH9(false);
   // Who this account can be here: itself, and each shop it runs.
   const [faces, setFaces] = useStateH9(null);
+  // Shops whose team this person is on (Business chat): Me → Shop inbox.
+  const [bizTeams, setBizTeams] = useStateH9([]);
   useEffectH9(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(""), 2600); return () => clearTimeout(t); }, [toast]);
   useEffectH9(() => {
     if (stage !== "splash" && stage !== "splash-in") return undefined;
@@ -93070,6 +93412,8 @@ function HellooRoot() {
   const [openId, setOpenId] = useStateH9(null);
   const [screen, setScreen] = useStateH9(null);
   const [sheet, setSheet] = useStateH9(null);
+  // Is this person on a shop's team? Asked each time Me opens (Business chat).
+  useEffectH9(() => { if (screen !== "me" || !user) return undefined; let live = true; hellooBizApi.teams().then((r) => { if (live) setBizTeams((r && r.shops) || []); }).catch(() => {}); return () => { live = false; }; }, [screen, user]);
   // Games in a chat (screens/Games.jsx): the tic-tac-toe message open as a
   // board, a move on its way, and Phal Kaat open.
   const [gameOpen, setGameOpen] = useStateH9(null);
@@ -95112,6 +95456,7 @@ function HellooRoot() {
     const bubbles = hellooThreadBubbles(msgs, meId, serverChat && serverChat.theyReadAt, (m) => {
       if (m.kind === "call") return { onCallBack: () => startCall(person, Boolean(m.call && m.call.video)) };
       if (m.kind === "payment" && m.payment && m.payment.referenceId) return { onOpenReceipt: () => openGloobalReceipt(m.payment.referenceId) };
+      if (m.ask && m.ask.amount > 0) return { onPayAsk: () => { setPay({ amount: String(m.ask.amount), note: m.ask.note || "", busy: false, error: "" }); setSheet("pay"); } };
       if (m.kind === "game" && m.id) {
         const type = m.game && m.game.type;
         if (type === "fruit") return { onPlay: () => setPhalOpen(true) };
@@ -95136,11 +95481,15 @@ function HellooRoot() {
         return { busy: snapBusy === m.id, onOpen: m.id || src ? guard(() => openSnap(m, meta, src)) : undefined };
       }
       return null;
-    }, groupMeta ? { them: firstName, people: groupNames, intro: groupMeta.kind === "announce" ? "Announcements · only admins post · nobody pays here" : "Group · nobody pays to message here" } : { them: firstName });
+    }, groupMeta ? { them: firstName, people: groupNames, intro: groupMeta.kind === "announce" ? "Announcements · only admins post · nobody pays here" : "Group · nobody pays to message here" } : { them: firstName, shop: person.kind === "shop" || person.side === "shop" ? hellooName(person) : "" });
     const failed = allMsgs.filter((m) => m.failed).length;
     const strip = failed ? <button onClick={() => retryFailed(openId)} className="v2-tap" style={{ alignSelf: "center", display: "inline-flex", alignItems: "center", gap: 6, border: "none", borderRadius: 999, background: T.negative, color: "#fff", fontSize: 12, fontWeight: 800, padding: "6px 13px", margin: "4px 0 8px", cursor: "pointer", fontFamily: T.fontBody }}><HlRetry size={13} />{failed} not sent · Retry</button> : (thread && !thread.loaded ? <div style={{ alignSelf: "center", fontSize: 12, fontWeight: 700, color: T.inkFaint, margin: "10px 0" }}>Loading…</div> : null);
     const draft = drafts[openId] || "";
     const reply = replyTo && replyTo.chatId === openId ? replyTo : null;
+    // A shop's assistant answered last (Business chat): one tap asks for a
+    // person — the words the shop's handover listens for.
+    const lastTheirs = (msgs || []).slice().reverse().find((m) => m.from !== meId && m.kind !== "note");
+    const bizQuick = lastTheirs && lastTheirs.by && lastTheirs.by.kind === "system" ? [{ label: "Talk to a person", testid: "helloo-ask-person", onClick: () => deliver(openId, { kind: "text", text: "Talk to a person" }) }] : [];
     const sendText = () => {
       const text = draft.trim();
       if (!text) return;
@@ -95212,7 +95561,7 @@ function HellooRoot() {
     if (watchAsk) return shell(<><HellooScreen style={{ background: HT.chatBg || HT.wash }} /><HellooWatchWarning me={me} onClose={() => setWatchAsk(null)} onAgree={() => { const go = watchAsk.go; hellooWatchAgree(meId); setWatchAsk(null); go(); }} /></>);
     if (waOpen && waInfo) return shell(<HellooWaHistoryScreen chatId={openId} person={person} onBack={() => setWaOpen(false)} onRemoved={() => { try { localStorage.removeItem("helloo.wa." + openId); } catch (e) { /* fine */ } setWaInfo(null); setWaOpen(false); setToast("WhatsApp history removed from this phone"); }} />);
     if (snapCam) return shell(<HellooSnapCamera person={person} onClose={() => setSnapCam(false)} onSend={sendSnap} onToast={setToast} />);
-    return shell(<HellooThreadScreen onGames={() => setSheet("games")} history={waInfo ? <HellooWaHistoryRow info={waInfo} onOpen={() => setWaOpen(true)} /> : null} onSnap={() => setSnapCam(true)} onSticker={(id, mine) => deliver(openId, Object.assign({ kind: "sticker", stickerId: id }, id === "mine" && mine ? { mine } : {}))} onPaySticker={(id) => { const st = HELLOO_STICKERS[id] || {}; const amt = hellooStickerAmount(id); setPay({ amount: amt ? String(amt) : "", note: st.words || "", busy: false, error: "", sticker: id }); setSheet("pay"); }} me={me} chat={{ id: openId, person, messages: bubbles }} onFindDate={() => setSheet("find-date")} dateOn={Boolean(chatPeriod && chatPeriod !== "all")} strip={<>{chatPeriod && chatPeriod !== "all" ? <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px", background: HT.barBg || T.surface, borderBottom: `1px solid ${T.line}` }}><HellooPeriodPill value={chatPeriod} onOpen={() => setSheet("find-date")} onClear={() => setChatPeriod(null)} />{msgs.length === 0 ? <span data-testid="helloo-period-empty" style={{ fontSize: 12.5, color: T.inkSoft }}>Nothing {hellooPeriodWords(chatPeriod)} in this chat.</span> : <span style={{ fontSize: 12, color: T.inkFaint, fontWeight: 700 }}>{msgs.length} {msgs.length === 1 ? "message" : "messages"}</span>}</div> : null}{paidStrip}{strip}</>} paidPrice={rule && !rule.free && !rule.closed ? rule.price : 0} paidCurrency={rule && rule.currency} typing={Boolean(typing[openId]) && !iBlocked} draft={draft} onDraft={(v) => onDraftChange(openId, v)} onSend={sendText} recording={recording} onMic={recording ? stopAndSend : startRecording} onCancelRecording={cancelRecording} hasOlder={Boolean(thread && thread.more)} onLoadOlder={() => loadThread(openId, true)} onPay={person.gloobalId ? () => { setPay({ amount: "", note: "", busy: false, error: "" }); setSheet("pay"); } : undefined} onAttach={() => setSheet("attach")} onMenu={person.handle && person.gloobalId && !iBlocked ? () => openMenu(person) : undefined} onMore={() => setSheet("menu")} onOpenPerson={() => (groupMeta ? openGroupInfo(openId) : setScreen("contact"))} onCall={!iBlocked && person.gloobalId ? () => startCall(person, false) : undefined} onVideo={!iBlocked && person.gloobalId ? () => startCall(person, true) : undefined} onMessageHold={(m) => setHeld(m)} replyTo={reply} onCancelReply={() => setReplyTo(null)} composerNote={note} onBack={closeThread}>
+    return shell(<HellooThreadScreen quickReplies={bizQuick} onGames={() => setSheet("games")} history={waInfo ? <HellooWaHistoryRow info={waInfo} onOpen={() => setWaOpen(true)} /> : null} onSnap={() => setSnapCam(true)} onSticker={(id, mine) => deliver(openId, Object.assign({ kind: "sticker", stickerId: id }, id === "mine" && mine ? { mine } : {}))} onPaySticker={(id) => { const st = HELLOO_STICKERS[id] || {}; const amt = hellooStickerAmount(id); setPay({ amount: amt ? String(amt) : "", note: st.words || "", busy: false, error: "", sticker: id }); setSheet("pay"); }} me={me} chat={{ id: openId, person, messages: bubbles }} onFindDate={() => setSheet("find-date")} dateOn={Boolean(chatPeriod && chatPeriod !== "all")} strip={<>{chatPeriod && chatPeriod !== "all" ? <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px", background: HT.barBg || T.surface, borderBottom: `1px solid ${T.line}` }}><HellooPeriodPill value={chatPeriod} onOpen={() => setSheet("find-date")} onClear={() => setChatPeriod(null)} />{msgs.length === 0 ? <span data-testid="helloo-period-empty" style={{ fontSize: 12.5, color: T.inkSoft }}>Nothing {hellooPeriodWords(chatPeriod)} in this chat.</span> : <span style={{ fontSize: 12, color: T.inkFaint, fontWeight: 700 }}>{msgs.length} {msgs.length === 1 ? "message" : "messages"}</span>}</div> : null}{paidStrip}{strip}</>} paidPrice={rule && !rule.free && !rule.closed ? rule.price : 0} paidCurrency={rule && rule.currency} typing={Boolean(typing[openId]) && !iBlocked} draft={draft} onDraft={(v) => onDraftChange(openId, v)} onSend={sendText} recording={recording} onMic={recording ? stopAndSend : startRecording} onCancelRecording={cancelRecording} hasOlder={Boolean(thread && thread.more)} onLoadOlder={() => loadThread(openId, true)} onPay={person.gloobalId ? () => { setPay({ amount: "", note: "", busy: false, error: "" }); setSheet("pay"); } : undefined} onAttach={() => setSheet("attach")} onMenu={person.handle && person.gloobalId && !iBlocked ? () => openMenu(person) : undefined} onMore={() => setSheet("menu")} onOpenPerson={() => (groupMeta ? openGroupInfo(openId) : setScreen("contact"))} onCall={!iBlocked && person.gloobalId ? () => startCall(person, false) : undefined} onVideo={!iBlocked && person.gloobalId ? () => startCall(person, true) : undefined} onMessageHold={(m) => setHeld(m)} replyTo={reply} onCancelReply={() => setReplyTo(null)} composerNote={note} onBack={closeThread}>
       {sheet === "pay" && <HellooPaySheet sticker={pay.sticker || ""} person={person} me={me} amount={pay.amount} onAmount={(a) => setPay((p) => Object.assign({}, p, { amount: a.replace(/^0+/, ""), error: "" }))} note={pay.note} onNote={(n) => setPay((p) => Object.assign({}, p, { note: n }))} choiceId={pay.choiceId || null} onChoice={(id) => setPay((p) => Object.assign({}, p, { choiceId: id }))} busy={pay.busy} error={pay.error} funding={payFunding(person, pay.amount, true)} blockPay={payBlocked} onClose={() => { if (!pay.busy) setSheet(null); }} onSend={() => startPay(person, openId)} />}
       {sheet === "shopmenu" && <HellooShopMenuSheet shop={person} items={menu.items} basket={menu.basket} onAdd={(it) => menuBump(it, 1)} onRemove={(it) => menuBump(it, -1)} totalText={hellooMoneyText(menuTotal, menuCurrency)} note={menu.note} onNote={(v) => setMenu((m) => Object.assign({}, m, { note: v }))} busy={menu.busy} error={menu.error} loadError={menu.loadError} paidAlready={Boolean(menu.paidRef)} funding={menu.paidRef ? null : payFunding(person, menuTotal, menuCurrency === me.currency)} blockPay={!menu.paidRef && payBlocked} onPay={async () => { if (menu.paidRef) { orderNow(person, openId, ""); return; } if (!(await hellooLocationOk())) { setMenu((m) => Object.assign({}, m, { error: HELLOO_LOCATION_NEEDED })); return; } setOrderPinOpen(true); }} onClose={() => { if (!menu.busy) setSheet(null); }} />}
       <PayPinModal open={orderPinOpen} onClose={() => setOrderPinOpen(false)} amountLabel={hellooMoneyText(menuTotal, menuCurrency)} onVerified={(pinValue) => orderNow(person, openId, pinValue)} />
@@ -95341,7 +95690,7 @@ function HellooRoot() {
   // Something new on another side: say so, with the way over.
   const otherFresh = hellooFaceNow.as ? (faces || []).filter((f) => f.as !== hellooFaceNow.as && f.fresh > 0) : [];
   const faceBanner = otherFresh.map((f) => <button key={f.as} data-testid="helloo-face-banner" onClick={() => switchFace(f.as)} className="v2-tap" style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, marginBottom: 10, padding: "10px 14px", borderRadius: 16, border: "none", background: T.accentSoft, color: T.ink, fontSize: 12.5, fontWeight: 700, cursor: "pointer", textAlign: "left", fontFamily: T.fontBody }}>{f.kind === "shop" ? <HlStore size={15} color={T.accent} /> : <HlUser size={15} color={T.accent} />}<span style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{f.kind === "shop" ? f.name : "Personal"} · {f.fresh} new</span><span style={{ color: T.accent, fontWeight: 800 }}>Switch</span></button>);
-  const faceSheets = <>{sheet === "face-card" && faces && faces.length > 1 && <HellooFaceCard faces={faces} current={hellooFaceNow.as} photos={photos} onClose={() => setSheet(null)} onProfile={(f) => { if (f.as === hellooFaceNow.as) { setSheet(null); setScreen("me"); } else { try { sessionStorage.setItem("helloo.openMe", "1"); } catch (e) { /* private window */ } switchFace(f.as); } }} onPick={(f) => { if (f.as === hellooFaceNow.as) setSheet(null); else switchFace(f.as); }} />}{sheet === "face" && faces && faces.length > 1 && <HellooFaceSheet faces={faces} current={hellooFaceNow.as} onClose={() => setSheet(null)} onPick={(f) => { if (f.as === hellooFaceNow.as) setSheet(null); else switchFace(f.as); }} />}{sheet === "shop-calls" && activeFace && activeFace.kind === "shop" && <HellooShopCallsSheet calls={activeFace.calls} shopName={activeFace.name} onClose={() => setSheet(null)} onSave={async (calls) => { try { await hellooApi.saveCalls(Object.assign({}, calls, { tz: -new Date().getTimezoneOffset() })); await refreshFaces(); setSheet(null); setToast(calls.mode === "off" ? "Calls off · people message the shop" : calls.mode === "hours" ? `Calls ${calls.from}–${calls.to}` : "Calls on at any time"); } catch (err) { setToast(err.message); } }} />}</>;
+  const faceSheets = <>{sheet === "biz" && activeFace && activeFace.kind === "shop" && <HellooBusinessChat shop={activeFace} onClose={() => setSheet(null)} onToast={setToast} />}{sheet && sheet.bizTeam && <HellooBusinessChat teamShop={sheet.bizTeam} onClose={() => setSheet(null)} onToast={setToast} />}{sheet === "face-card" && faces && faces.length > 1 && <HellooFaceCard faces={faces} current={hellooFaceNow.as} photos={photos} onClose={() => setSheet(null)} onProfile={(f) => { if (f.as === hellooFaceNow.as) { setSheet(null); setScreen("me"); } else { try { sessionStorage.setItem("helloo.openMe", "1"); } catch (e) { /* private window */ } switchFace(f.as); } }} onPick={(f) => { if (f.as === hellooFaceNow.as) setSheet(null); else switchFace(f.as); }} />}{sheet === "face" && faces && faces.length > 1 && <HellooFaceSheet faces={faces} current={hellooFaceNow.as} onClose={() => setSheet(null)} onPick={(f) => { if (f.as === hellooFaceNow.as) setSheet(null); else switchFace(f.as); }} />}{sheet === "shop-calls" && activeFace && activeFace.kind === "shop" && <HellooShopCallsSheet calls={activeFace.calls} shopName={activeFace.name} onClose={() => setSheet(null)} onSave={async (calls) => { try { await hellooApi.saveCalls(Object.assign({}, calls, { tz: -new Date().getTimezoneOffset() })); await refreshFaces(); setSheet(null); setToast(calls.mode === "off" ? "Calls off · people message the shop" : calls.mode === "hours" ? `Calls ${calls.from}–${calls.to}` : "Calls on at any time"); } catch (err) { setToast(err.message); } }} />}</>;
   const contactPick = (p) => openChatWith(p.accountId);
   const empty = chatRows === null
     ? <HellooCard style={{ padding: "22px 16px", textAlign: "center", fontSize: 13, color: T.inkFaint, fontWeight: 700 }}>Loading your chats…</HellooCard>
@@ -95353,15 +95702,17 @@ function HellooRoot() {
 
   const reachValue = !myReach ? "" : (myReach.people.closed && myReach.business.closed) ? "Requests only" : [myReach.people, myReach.business].map((g) => (g.closed ? "Requests only" : g.price ? hellooMoneyText(g.price, myReach.currency) : "Free")).join(" · ");
   const isIos = typeof navigator !== "undefined" && /iphone|ipad|ipod/i.test(navigator.userAgent);
-  const meRows = ((faces || []).length > 1 ? [[HlUsers, "Using Helloo as", activeFace ? (activeFace.kind === "shop" ? activeFace.name : "Personal") : "Choose", "#7C3AED"]] : []).concat(activeFace && activeFace.kind === "shop" ? [[HlPhone, "Shop calls", hellooCallsText(activeFace.calls), HT.free], [HlUser, "On my personal profile", activeFace.show ? "Shown" : "Not shown", "#7C3AED"]] : []).concat([
+  const meRows = ((faces || []).length > 1 ? [[HlUsers, "Using Helloo as", activeFace ? (activeFace.kind === "shop" ? activeFace.name : "Personal") : "Choose", "#7C3AED"]] : []).concat(activeFace && activeFace.kind === "shop" ? [[HlBriefcase, "Business chat", "Set up", "#0E7490"], [HlPhone, "Shop calls", hellooCallsText(activeFace.calls), HT.free], [HlUser, "On my personal profile", activeFace.show ? "Shown" : "Not shown", "#7C3AED"]] : []).concat([
     [HlRupee, "Who can reach me", reachValue, HT.free],
     [HlShield, "Privacy", !myReach ? "" : myReach.hideLastSeen ? "Online status hidden" : "Online status shown", "#2563EB"],
     [HlBell, "Notifications", push === "on" ? "On" : push === "blocked" ? "Blocked" : push === "unsupported" ? "Not on this browser" : "Off", "#EA580C"],
     [HlPalette, "Colours", "", "#9333EA"],
     [HlBan, "Blocked people", blocked ? String(blocked.length) : "", "#DC2626"]
-  ]).concat(activeFace && activeFace.kind === "shop" ? [] : [[HlSchoolCap, "GLOOBAL School", "Question Centre for your children", "#16A34A"]]).concat(!standalone && (installEvent || isIos) ? [[HlDownload, "Install Helloo", "Home screen app", "#2563EB"]] : []);
+  ]).concat(activeFace && activeFace.kind === "shop" ? [] : [[HlSchoolCap, "GLOOBAL School", "Question Centre for your children", "#16A34A"]]).concat(activeFace && activeFace.kind === "shop" ? [] : bizTeams.map((x) => [HlBriefcase, bizTeams.length === 1 ? "Shop inbox" : `Shop inbox · ${x.name}`, bizTeams.length === 1 ? x.name : "", "#D97706"])).concat(!standalone && (installEvent || isIos) ? [[HlDownload, "Install Helloo", "Home screen app", "#2563EB"]] : []);
   const onMeRow = (title) => {
+    if (title === "Shop inbox" || title.indexOf("Shop inbox · ") === 0) { const s = bizTeams.length === 1 ? bizTeams[0] : bizTeams.find((x) => title === `Shop inbox · ${x.name}`); if (s) setSheet({ bizTeam: s }); return; }
     if (title === "Using Helloo as") { refreshFaces(); setSheet("face-card"); return; }
+    if (title === "Business chat") { setSheet("biz"); return; }
     if (title === "Shop calls") { setSheet("shop-calls"); return; }
     if (title === "On my personal profile") {
       const show = !activeFace.show;
