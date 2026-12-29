@@ -6336,6 +6336,11 @@ async function gloobalApiRequestNetwork(method, path, body, options) {
       // announce a sign-out: signed in, and thrown out the same moment.
       // So the session ends only if the refused token is still the one held.
       const refusedIsCurrent = !opts.bearer && (typeof gloobalAuthToken !== "function" || gloobalAuthToken() === authToken);
+      // The refused token is dead whichever token is held now: it, and any
+      // older one, can never be used on this phone again (sessionStore.js,
+      // A TOKEN THE SERVER HAS REFUSED NEVER COMES BACK). Marked after
+      // refusedIsCurrent is read: once marked, it no longer reads as held.
+      if (tokenRejected && authToken && !opts.bearer && typeof gloobalTokenMarkDead === "function") gloobalTokenMarkDead(authToken);
       if (tokenRejected && authToken && refusedIsCurrent && typeof gloobalAuthTokenClear === "function") {
         gloobalAuthTokenClear();
         if (typeof gloobalLocalCopyClear === "function") gloobalLocalCopyClear();
@@ -6608,14 +6613,56 @@ function gloobalTokenClaims(token) {
 function gloobalSignedOutAt() {
   try { return Number(window.localStorage.getItem(GLOOBAL_SIGNED_OUT_KEY)) || 0; } catch (e) { return 0; }
 }
+// ── A TOKEN THE SERVER HAS REFUSED NEVER COMES BACK ────────────────────
+//
+// (29 Dec 2026) Helloo on the founder's phone said "signed out, sign in
+// again" every time it was opened, for days. The server's log showed why:
+// each time, the SAME sign-in from 22 Dec — refused on 25, 26, 27 and 29
+// Dec, after a PIN change on 24 Dec had ended it. Signing out removed it,
+// and something on the phone put it back before the next opening (Helloo's
+// one-time move from its old storage name was one way; a copy of the app
+// left open is another). Whatever puts it back, a token the server has
+// refused is dead, and so is every token issued before it: the newest
+// refused token's issue time is kept on this phone, and a stored session
+// issued at or before it is read as signed out. Issue times are the
+// server's own clock on both sides, so a phone's wrong clock cannot make a
+// fresh sign-in look dead. A new sign-in is always issued later, so it is
+// never caught by this.
+var GLOOBAL_DEAD_TOKEN_KEY = "gloobal.deadTokenIat";
+function gloobalDeadTokenIat() {
+  try { return Number(window.localStorage.getItem(GLOOBAL_DEAD_TOKEN_KEY)) || 0; } catch (e) { return 0; }
+}
+function gloobalTokenIsDead(token) {
+  const dead = gloobalDeadTokenIat();
+  if (!dead || !token) return false;
+  const claims = gloobalTokenClaims(token);
+  const iat = Number(claims && claims.iat) || 0;
+  return iat > 0 && iat <= dead;
+}
+// The server refused this token (httpClient.js, a 401 that says the token
+// itself is no use).
+function gloobalTokenMarkDead(token) {
+  const claims = gloobalTokenClaims(token);
+  const iat = Number(claims && claims.iat) || 0;
+  if (!iat || iat <= gloobalDeadTokenIat()) return;
+  try { window.localStorage.setItem(GLOOBAL_DEAD_TOKEN_KEY, String(iat)); } catch (e) { /* private mode: this page still drops it */ }
+}
 function gloobalSessionReadRaw() {
   let parsed = null;
   try {
     const raw = window.localStorage.getItem(GLOOBAL_SESSION_KEY);
     parsed = raw ? JSON.parse(raw) : null;
   } catch (e) {
-    return gloobalHeldSession;
+    return gloobalHeldSession && !gloobalTokenIsDead(gloobalHeldSession.token) ? gloobalHeldSession : null;
   }
+  // A refused sign-in put back by anything: keep who it was (the locked
+  // login screen shows that ID), drop the token, and write that down so
+  // it is not found again.
+  if (parsed && parsed.token && gloobalTokenIsDead(parsed.token)) {
+    parsed = Object.assign({}, parsed, { token: null });
+    try { window.localStorage.setItem(GLOOBAL_SESSION_KEY, JSON.stringify(parsed)); } catch (e) { /* read as tokenless all the same */ }
+  }
+  if (gloobalHeldSession && gloobalTokenIsDead(gloobalHeldSession.token)) gloobalHeldSession = null;
   const held = gloobalHeldSession;
   const heldClaims = held && held.token ? gloobalTokenClaims(held.token) : null;
   const stored = parsed && parsed.token;
@@ -82845,16 +82892,33 @@ function GloobalArtifactRoot() {
 // keeps its sign-in under a name no older copy knows, so nothing they do
 // can reach it. A sign-in that is still good under the old name is moved
 // across once, so nobody already signed in is signed out by this.
+//
+// ONCE, and the old name is then emptied (29 Dec 2026). The move used to run
+// on every opening with nothing under the new name — which is exactly the
+// state signing out leaves. So a sign-in still sitting under the old name
+// came back each time Helloo was opened after a sign-out: refused by the
+// server, signed out, put back next time, for days (the founder's phone,
+// 25–29 Dec: one sign-in from 22 Dec, ended by a PIN change on the 24th,
+// refused at every opening). Now the move is done at most once per phone,
+// never brings back a token the server has refused (sessionStore.js), and
+// the old name is cleared at every opening, since nothing in Helloo reads
+// it any more.
 (function hellooOwnSessionKey() {
   var NEW_KEY = "helloo.session.v2";
+  var MOVED_KEY = "helloo.session.moved";
   var OLD_KEY = GLOOBAL_SESSION_KEY;
   try {
-    if (!window.localStorage.getItem(NEW_KEY)) {
-      var old = JSON.parse(window.localStorage.getItem(OLD_KEY) || "null");
-      if (old && old.token && typeof gloobalAuthTokenLooksLive === "function" && gloobalAuthTokenLooksLive(old.token)) {
-        window.localStorage.setItem(NEW_KEY, JSON.stringify(old));
+    if (!window.localStorage.getItem(MOVED_KEY)) {
+      if (!window.localStorage.getItem(NEW_KEY)) {
+        var old = JSON.parse(window.localStorage.getItem(OLD_KEY) || "null");
+        var dead = old && old.token && typeof gloobalTokenIsDead === "function" && gloobalTokenIsDead(old.token);
+        if (old && old.token && !dead && typeof gloobalAuthTokenLooksLive === "function" && gloobalAuthTokenLooksLive(old.token)) {
+          window.localStorage.setItem(NEW_KEY, JSON.stringify(old));
+        }
       }
+      window.localStorage.setItem(MOVED_KEY, "1");
     }
+    window.localStorage.removeItem(OLD_KEY);
   } catch (e) { /* storage off: nothing to move */ }
   GLOOBAL_SESSION_KEY = NEW_KEY;
 })();

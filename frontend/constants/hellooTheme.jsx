@@ -8,16 +8,33 @@
 // keeps its sign-in under a name no older copy knows, so nothing they do
 // can reach it. A sign-in that is still good under the old name is moved
 // across once, so nobody already signed in is signed out by this.
+//
+// ONCE, and the old name is then emptied (29 Dec 2026). The move used to run
+// on every opening with nothing under the new name — which is exactly the
+// state signing out leaves. So a sign-in still sitting under the old name
+// came back each time Helloo was opened after a sign-out: refused by the
+// server, signed out, put back next time, for days (the founder's phone,
+// 25–29 Dec: one sign-in from 22 Dec, ended by a PIN change on the 24th,
+// refused at every opening). Now the move is done at most once per phone,
+// never brings back a token the server has refused (sessionStore.js), and
+// the old name is cleared at every opening, since nothing in Helloo reads
+// it any more.
 (function hellooOwnSessionKey() {
   var NEW_KEY = "helloo.session.v2";
+  var MOVED_KEY = "helloo.session.moved";
   var OLD_KEY = GLOOBAL_SESSION_KEY;
   try {
-    if (!window.localStorage.getItem(NEW_KEY)) {
-      var old = JSON.parse(window.localStorage.getItem(OLD_KEY) || "null");
-      if (old && old.token && typeof gloobalAuthTokenLooksLive === "function" && gloobalAuthTokenLooksLive(old.token)) {
-        window.localStorage.setItem(NEW_KEY, JSON.stringify(old));
+    if (!window.localStorage.getItem(MOVED_KEY)) {
+      if (!window.localStorage.getItem(NEW_KEY)) {
+        var old = JSON.parse(window.localStorage.getItem(OLD_KEY) || "null");
+        var dead = old && old.token && typeof gloobalTokenIsDead === "function" && gloobalTokenIsDead(old.token);
+        if (old && old.token && !dead && typeof gloobalAuthTokenLooksLive === "function" && gloobalAuthTokenLooksLive(old.token)) {
+          window.localStorage.setItem(NEW_KEY, JSON.stringify(old));
+        }
       }
+      window.localStorage.setItem(MOVED_KEY, "1");
     }
+    window.localStorage.removeItem(OLD_KEY);
   } catch (e) { /* storage off: nothing to move */ }
   GLOOBAL_SESSION_KEY = NEW_KEY;
 })();
