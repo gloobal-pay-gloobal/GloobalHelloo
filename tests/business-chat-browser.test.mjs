@@ -61,12 +61,13 @@ function stand() {
   return s;
 }
 
-async function open({ side = "shop", team = [], customer = false } = {}) {
+async function open({ side = "shop", team = [], customer = false, fail = "" } = {}) {
   browser = browser || await chromium.launch();
-  const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 780 }, deviceScaleFactor: SHOTS ? 2 : 1, serviceWorkers: "block", locale: "en-GB" });
+  const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: Number(process.env.VW) || 360, height: Number(process.env.VH) || 780 }, deviceScaleFactor: SHOTS ? 2 : 1, serviceWorkers: "block", locale: "en-GB" });
   await installApi(context);
   if (context.routeWebSocket) await context.routeWebSocket(/\/api\/helloo\/live/, (ws) => { ws.onMessage(() => {}); });
   const s = stand();
+  s.fail = fail;
   const shopPerson = { accountId: "acc-shop", gloobalId: "GL-RASOI", name: "Rasoi Ghar", handle: "rasoi.ghar", countryIso: "IN", side: "shop", kind: "shop", badge: 1 };
   const now = new Date().toISOString();
   const custMsgs = [
@@ -82,6 +83,7 @@ async function open({ side = "shop", team = [], customer = false } = {}) {
     const j = (o, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(Object.assign({ success: status < 300 }, o)) });
     if (p.startsWith("/api/helloo/business")) s.calls.push({ method, path: p, query: u.search, body });
     if (p === "/api/helloo/business/teams") return j({ shops: team });
+    if (s.fail && p.startsWith(s.fail)) return j({ message: "Could not do that right now." }, 500);
     if (p === "/api/helloo/business" && method === "GET") return j({ business: u.searchParams.get("shop") ? Object.assign({}, s.business, { owner: false, key: undefined, deliveries: undefined, webhookUrl: undefined }) : s.business });
     if (p === "/api/helloo/business" && method === "PUT") {
       if ((body.mode === "first" || body.mode === "only") && !s.business.key) return j({ code: "no_key", message: "Make a key for your system first." }, 400);
@@ -182,6 +184,18 @@ test("the owner sets up Business chat: who answers, a key shown once, the web ad
   await shot(page, "5-team");
   await back(page);
   await shot(page, "1b-home-connected");
+
+  // A new key replaces the one the shop's system uses: asked in Helloo's own sheet first.
+  await page.getByText("Your system", { exact: true }).first().click();
+  const keysBefore = s.calls.filter((c) => c.path === "/api/helloo/business/key").length;
+  await page.getByRole("button", { name: "Make a new key" }).click();
+  const ask = page.getByRole("dialog", { name: "Make a new key" });
+  await ask.waitFor();
+  assert.match(await ask.innerText(), /stops working at once/);
+  await shot(page, "3b-new-key-ask");
+  await ask.getByRole("button", { name: "Keep this one" }).click();
+  await ask.waitFor({ state: "detached" });
+  assert.equal(s.calls.filter((c) => c.path === "/api/helloo/business/key").length, keysBefore, "kept: no new key");
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -261,4 +275,26 @@ test("a person's reply carries their first name and the shop's", async () => {
   await shot(page, "10-customer-person");
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+test("a screen that doesn't load says so, and tries again", async () => {
+  const { context, page, errors, s } = await open({ fail: "/api/helloo/business" });
+  await page.getByText("Business chat").first().waitFor({ timeout: 25000 });
+  await page.getByText("Business chat").first().click();
+  await page.getByText("Business chat didn't load: Could not do that right now.").waitFor();
+  s.fail = "";
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByTestId("biz-home").waitFor();
+  await context.close();
+  const two = await open({ fail: "/api/helloo/business/inbox" });
+  await two.page.getByText("Business chat").first().waitFor({ timeout: 25000 });
+  await two.page.getByText("Business chat").first().click();
+  await two.page.getByText("Shop inbox").first().click();
+  await two.page.getByText(/The inbox didn't load/).first().waitFor();
+  assert.equal(await two.page.getByText("Nobody is waiting for a person.").count(), 0, "an error is not an empty inbox");
+  two.s.fail = "";
+  await two.page.getByRole("button", { name: "Try again" }).click();
+  await two.page.getByTestId("biz-chat-row").first().waitFor();
+  assert.deepEqual(errors.concat(two.errors), []);
+  await two.context.close();
 });
