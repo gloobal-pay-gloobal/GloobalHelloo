@@ -218,6 +218,8 @@ function HellooIdScreen({ value, onChange, status, onBack, onNext, mode = "id", 
   const common = {
     testid: "helloo-signin",
     purpose: "login",
+    // (30 Dec 2026) Helloo signs in with fingerprint / face, never the PIN.
+    nextHint: "Next, your fingerprint or face",
     // (26 Nov) No app mark on sign-in or on making an ID; the header is
     // HELLOO, not "Sign in" — the button already says Log in.
     mark: null,
@@ -249,8 +251,109 @@ function HellooJoin({ country, digits, onCancel, onLoginInstead, onDone }) {
   </HellooScreen>;
 }
 
-// The PIN step is GLOOBAL's own sign-in screen (LoginAuthScreen) with its
-// PinSignInNote: who is signing in and where to reset a forgotten PIN.
+// ── Fingerprint / face, no PIN (30 Dec 2026) ───────────────────────────
+//
+// Founder: Helloo's sign-in is the phone's fingerprint or face only. The
+// check is GLOOBAL's own passkey (server lib/passkeySignin.js): the one
+// turned on in GLOOBAL, which Helloo may use as GLOOBAL's related site. A
+// phone without it is sent to GLOOBAL to turn it on (?open=security).
+var HELLOO_GLOOBAL_SECURITY = "https://gloobalv3.netlify.app/?open=security";
+
+// The options are fetched first, so a tap goes straight to the phone's
+// prompt (iPhones allow the prompt only right after a tap). → { options } |
+// { code, text }
+async function hellooPasskeyOptions(identifier) {
+  if (typeof gloobalWebAuthnAvailable === "function" && !gloobalWebAuthnAvailable()) return { code: "unsupported", text: "This browser can't use fingerprint or face here. Open Helloo in Chrome or Safari." };
+  try {
+    return { options: await GloobalApi.passkeySigninOptions(identifier) };
+  } catch (e) {
+    if (typeof gloobalApiIsUnreachable === "function" && gloobalApiIsUnreachable(e)) return { code: "offline", text: "Couldn't reach GLOOBAL. Check your internet and try again." };
+    const b = (e && e.body) || {};
+    return { code: b.code || "error", text: b.message || (e && e.message) || "Couldn't start. Try again." };
+  }
+}
+// The phone's prompt, then GLOOBAL checks it. → { user } | { code, text }
+async function hellooPasskeyAnswer(identifier, options) {
+  let credential = null;
+  try {
+    credential = await navigator.credentials.get({ publicKey: gloobalDecodeRequestOptions(options) });
+  } catch (e) {
+    if (e && e.name === "NotAllowedError") return { code: "cancelled", text: "Not finished. Try again — or, on a new phone, turn on fingerprint for it in GLOOBAL." };
+    return { code: "error", text: typeof gloobalBiometricErrorText === "function" ? gloobalBiometricErrorText(e) : "That didn't work. Try again." };
+  }
+  if (!credential) return { code: "cancelled", text: "Not finished. Try again." };
+  try {
+    return await GloobalApi.passkeySigninVerify(identifier, gloobalEncodeAuthenticationCredential(credential));
+  } catch (e) {
+    const b = (e && e.body) || {};
+    return { code: b.code || "error", text: b.message || (e && e.message) || "Couldn't sign in. Try again." };
+  }
+}
+
+function HellooFingerprintStep({ who, identifier, onBack, onSignedIn, onJoin }) {
+  // getting · ready · asking · done · stopped
+  const [state, setState] = useStateH2("getting");
+  const [err, setErr] = useStateH2(null);
+  const [waking, setWaking] = useStateH2(false);
+  const opts = useRefH14(null);
+  const first = useRefH14(true);
+  const live = useRefH14(true);
+  useEffectH2(() => () => { live.current = false; }, []);
+  const get = async () => {
+    setState("getting");
+    const t = setTimeout(() => { if (live.current) setWaking(true); }, 5000);
+    const r = await hellooPasskeyOptions(identifier);
+    clearTimeout(t);
+    if (!live.current) return null;
+    setWaking(false);
+    if (r.options) { opts.current = r.options; setState("ready"); return r.options; }
+    opts.current = null; setErr(r); setState("stopped");
+    return null;
+  };
+  const ask = async () => {
+    const o = opts.current || await get();
+    if (!o || !live.current) return;
+    opts.current = null; // one use: each try needs fresh options
+    setErr(null); setState("asking");
+    const r = await hellooPasskeyAnswer(identifier, o);
+    if (!live.current) return;
+    if (r && r.user) { setState("done"); onSignedIn(r.user); return; }
+    setErr(r);
+    // Ready for the next tap, unless there is nothing to try again.
+    if (r && (r.code === "no_passkey" || r.code === "no_account")) { setState("stopped"); return; }
+    const again = await get();
+    if (again && live.current) { setErr(r); setState("ready"); }
+  };
+  // Asks once on arrival; a dismissed prompt is not asked again by itself.
+  useEffectH2(() => { (async () => { const o = await get(); if (o && first.current && live.current) { first.current = false; ask(); } })(); }, []);
+  const code = err && err.code;
+  const needGloobal = code === "no_passkey" || code === "other_passkey" || code === "cancelled";
+  const busy = state === "getting" || state === "asking" || state === "done";
+  const line = state === "done" ? "Signed in" : state === "asking" ? "Touch the sensor or look at the phone" : state === "getting" ? (waking ? "Waking GLOOBAL up — this can take half a minute…" : "Getting ready…") : "Use your fingerprint or face";
+  return <HellooScreen><div data-testid="helloo-finger-step" style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", alignItems: "center", padding: "calc(14px + env(safe-area-inset-top, 0px)) 22px calc(22px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box" }}>
+    <div style={{ alignSelf: "stretch", display: "flex", alignItems: "center" }}><NavBackButton onClick={onBack} /></div>
+    <div style={{ fontSize: 26, letterSpacing: 0.5, marginTop: 8, color: T.ink }}><HellooWordmark /></div>
+    <div data-testid="helloo-finger-who" style={{ marginTop: 14, fontSize: 15, fontWeight: 800, color: T.ink, textAlign: "center" }}>{who}</div>
+    <button type="button" data-testid="helloo-finger-go" onClick={ask} disabled={busy || code === "no_account" || code === "unsupported"} aria-label="Sign in with fingerprint or face" className="v2-tap" style={{ marginTop: 34, width: 132, height: 132, borderRadius: "50%", border: "none", background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", cursor: busy ? "default" : "pointer", boxShadow: state === "asking" ? `0 0 0 10px ${T.accentSoft}` : "none", transition: "box-shadow .3s" }}><HlFinger size={64} color={T.accent} strokeWidth={1.6} /></button>
+    <div data-testid="helloo-finger-line" role="status" style={{ marginTop: 18, fontSize: 16, fontWeight: 800, color: T.ink, textAlign: "center" }}>{line}</div>
+    <div style={{ marginTop: 6, fontSize: 12.5, color: T.inkSoft, textAlign: "center", lineHeight: 1.45, maxWidth: 300 }}>The fingerprint or face you turned on in GLOOBAL. No PIN here, and nothing is kept by Helloo.</div>
+    {err && state !== "asking" ? <div data-testid="helloo-finger-error" role="alert" style={{ marginTop: 18, width: "100%", maxWidth: 360, boxSizing: "border-box", borderRadius: 16, padding: "12px 14px", background: code === "cancelled" || code === "refused" ? "#FEF3C7" : T.surface, boxShadow: HT.cardShadow ?? T.shadowCard, color: "#1A1530", fontSize: 13, lineHeight: 1.45, textAlign: "center" }}>
+      <div style={{ fontWeight: 800 }}>{code === "no_passkey" ? "Turn on fingerprint in GLOOBAL first" : code === "no_account" ? "No GLOOBAL ID has this number or ID" : code === "other_passkey" ? "This phone's fingerprint isn't the one on your GLOOBAL ID" : err.text}</div>
+      {code === "no_passkey" ? <div style={{ marginTop: 4, color: T.inkSoft }}>In GLOOBAL: Profile → Security &amp; App Lock → Fingerprint / Face ID → Turn on. Then come back and sign in here.</div> : null}
+      {code === "other_passkey" ? <div style={{ marginTop: 4, color: T.inkSoft }}>On a new phone: in GLOOBAL, Profile → Security &amp; App Lock, remove the old one, then turn it on for this phone.</div> : null}
+    </div> : null}
+    <div style={{ flex: 1, minHeight: 18 }} />
+    <div style={{ width: "100%", maxWidth: 360, display: "flex", flexDirection: "column", gap: 10 }}>
+      {err && code !== "no_passkey" && code !== "no_account" && code !== "unsupported" ? <div data-testid="helloo-finger-again"><HellooPrimary onClick={ask} disabled={busy} Icon={HlFinger}>Try again</HellooPrimary></div> : null}
+      {needGloobal ? <div data-testid="helloo-finger-gloobal">{code === "no_passkey" ? <HellooPrimary onClick={() => { try { window.open(HELLOO_GLOOBAL_SECURITY, "_blank", "noopener"); } catch (e) { /* fine */ } }} Icon={HlFinger}>Turn it on in GLOOBAL</HellooPrimary> : <HellooSecondary onClick={() => { try { window.open(HELLOO_GLOOBAL_SECURITY, "_blank", "noopener"); } catch (e) { /* fine */ } }}>New phone? Turn it on in GLOOBAL</HellooSecondary>}</div> : null}
+      {code === "no_passkey" ? <div data-testid="helloo-finger-retry"><HellooSecondary onClick={() => { setErr(null); get().then((o) => { if (o) ask(); }); }}>I've turned it on — try again</HellooSecondary></div> : null}
+      {code === "no_account" && onJoin ? <div data-testid="helloo-finger-join"><HellooPrimary onClick={onJoin}>Create your free GLOOBAL ID</HellooPrimary></div> : null}
+    </div>
+  </div></HellooScreen>;
+}
+
+// (Until 30 Dec 2026 the sign-in step was GLOOBAL's PIN screen,
+// LoginAuthScreen. The PIN is still made when an ID is created here.)
 
 function HellooWelcomeBack({ me, onDone }) {
   useEffectH2(() => { const t = setTimeout(() => onDone && onDone(), 1400); return () => clearTimeout(t); }, []);

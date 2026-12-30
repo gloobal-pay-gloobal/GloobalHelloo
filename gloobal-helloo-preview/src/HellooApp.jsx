@@ -7755,6 +7755,22 @@ var GloobalApi = {
     return gloobalApiClient.post("/api/passkey/auth/options", { symbolId }, { timeoutMs: GLOOBAL_API_COLD_START_TIMEOUT_MS });
   },
 
+  // POST /api/passkey/signin/options|verify — signing in with the phone's
+  // fingerprint / face alone, no PIN (Helloo's way in, 30 Dec 2026; server
+  // lib/passkeySignin.js). The passkey is the one turned on in GLOOBAL.
+  async passkeySigninOptions(identifier) {
+    return gloobalApiClient.post("/api/passkey/signin/options", { identifier }, { timeoutMs: GLOOBAL_API_COLD_START_TIMEOUT_MS, credentialCheck: true });
+  },
+  async passkeySigninVerify(identifier, response) {
+    const result = await gloobalApiClient.post(
+      "/api/passkey/signin/verify",
+      Object.assign({ identifier, response, deviceId: gloobalDeviceId() }, gloobalClientApp ? { app: gloobalClientApp } : {}),
+      { timeoutMs: GLOOBAL_API_COLD_START_TIMEOUT_MS, credentialCheck: true }
+    );
+    if (result && result.token) gloobalAuthTokenSave(result.token);
+    return { user: (result && result.user) || { symbolId: identifier } };
+  },
+
   // POST /api/passkey/auth/verify → { verified, user }
   async passkeyAuthVerify(symbolId, response) {
     const result = await gloobalApiClient.post("/api/passkey/auth/verify", { symbolId, response });
@@ -42504,7 +42520,7 @@ function GloobalLoginHead() {
 }
 
 // The mobile number: the first step of making an ID, and one way to log in.
-function GloobalPhoneStep({ purpose = "create", mark, title, subtitle, background, Button = GloobalEntryButton, country, onPickCountry, digits = "", onDigits, onSubmit, busy = false, waking = false, error = "", taken = false, onLoginInstead, modes = null, onBack, footer = null, notice = null, testid = "gloobal-phone-step", lineTestid = "gloobal-phone-line", countryTestid = "gloobal-phone-country", card }) {
+function GloobalPhoneStep({ purpose = "create", mark, title, subtitle, background, Button = GloobalEntryButton, country, onPickCountry, digits = "", onDigits, onSubmit, busy = false, waking = false, error = "", taken = false, onLoginInstead, modes = null, onBack, footer = null, notice = null, testid = "gloobal-phone-step", lineTestid = "gloobal-phone-line", countryTestid = "gloobal-phone-country", card, nextHint = "" }) {
   const d = String(digits || "").replace(/\D/g, "");
   const dialCode = (country && country.dialCode) || "+91";
   const [least, most] = gloobalMobileRange(country);
@@ -42516,7 +42532,7 @@ function GloobalPhoneStep({ purpose = "create", mark, title, subtitle, backgroun
     : error ? <GloobalEntryHint tone="bad">{error}</GloobalEntryHint>
     : waking ? <GloobalEntryHint>Waking the server · up to a minute the first time today</GloobalEntryHint>
     : busy ? <GloobalEntryHint>{login ? "Checking…" : "Sending the code…"}</GloobalEntryHint>
-    : complete ? <GloobalEntryHint tone="ok">{login ? "Next, your PIN" : "Next, a code to this number"}</GloobalEntryHint>
+    : complete ? <GloobalEntryHint tone="ok">{login ? (nextHint || "Next, your PIN") : "Next, a code to this number"}</GloobalEntryHint>
     : <GloobalEntryHint>{d.length ? (least === most ? `${least - d.length} more` : "Keep going") : ""}</GloobalEntryHint>;
   return <GloobalEntryScreen testid={testid} mark={title ? mark : null} background={background} onBack={onBack}
     title={title || <GloobalLoginHead />}
@@ -43280,6 +43296,18 @@ function GloobalPasskeyRow({ symbolId, onRemoved }) {
     return () => { live = false; };
   }, [symbolId]);
   const close = () => { setAsking(false); setPin(""); setError(""); setBusy(false); };
+  // Turning it on from here (30 Dec 2026): Helloo signs in with this
+  // fingerprint / face alone, and sends people here to turn it on.
+  const [turning, setTurning] = useStatePk(false);
+  const turnOn = async () => {
+    if (turning) return;
+    setTurning(true);
+    setNote("");
+    const r = typeof gloobalEnrolBiometric === "function" ? await gloobalEnrolBiometric(symbolId) : { ok: false, reason: "Try again." };
+    setTurning(false);
+    if (r && r.ok) { setStatus({ has: true, addedAt: new Date().toISOString() }); setNote("On. Helloo can now sign you in with your fingerprint or face."); return; }
+    setNote((r && r.reason) || "It didn't turn on. Try again.");
+  };
   const requestClose = useBackClose(asking, close);
   const submit = async () => {
     if (pin.length !== 6 || busy) return;
@@ -43305,7 +43333,7 @@ function GloobalPasskeyRow({ symbolId, onRemoved }) {
       ? "Couldn't check right now."
       : has
         ? `On for this account${gloobalPasskeyDate(status.addedAt) ? ` · added ${gloobalPasskeyDate(status.addedAt)}` : ""}`
-        : "Off. You can turn it on the next time you sign in with your PIN.";
+        : "Off. Turn it on to sign in to Helloo with your fingerprint or face.";
   return <div data-testid="security-passkey" style={{ padding: "15px 18px", borderTop: `1px solid ${T.line}` }}>
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
       <span style={{ minWidth: 0 }}>
@@ -43318,7 +43346,14 @@ function GloobalPasskeyRow({ symbolId, onRemoved }) {
         onClick={() => { setNote(""); setAsking(true); }}
         className="v2-tap"
         style={{ flexShrink: 0, height: 34, padding: "0 14px", borderRadius: 12, border: `1.5px solid ${T.line}`, background: T.surface, color: T.ink, fontSize: 12.5, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}
-      >Remove</button> : null}
+      >Remove</button> : status && !status.unknown ? <button
+        type="button"
+        data-testid="security-passkey-on"
+        onClick={turnOn}
+        disabled={turning}
+        className="v2-tap"
+        style={{ flexShrink: 0, height: 34, padding: "0 14px", borderRadius: 12, border: "none", background: T.accent, color: "#fff", fontSize: 12.5, fontWeight: 800, cursor: turning ? "default" : "pointer", opacity: turning ? 0.7 : 1, fontFamily: T.fontBody }}
+      >{turning ? "Turning on…" : "Turn on"}</button> : null}
     </div>
     {note ? <div data-testid="security-passkey-note" style={{ fontSize: 11.5, fontWeight: 600, color: T.inkSoft, marginTop: 8, lineHeight: 1.45 }}>{note}</div> : null}
     {has ? <div style={{ fontSize: 11, fontWeight: 600, color: T.inkFaint, marginTop: 8, lineHeight: 1.45 }}>If you didn't turn this on yourself, remove it and change your PIN.</div> : null}
@@ -77810,6 +77845,18 @@ function readRentFromUrl() {
   }
 }
 
+// ?open=security — Helloo's "Turn on fingerprint in GLOOBAL" (30 Dec 2026)
+// lands on Profile → Security & App Lock, where it is turned on.
+function readOpenFromUrl() {
+  if (typeof window === "undefined") return "";
+  try {
+    const raw = new URLSearchParams(window.location.search).get("open");
+    return raw === "security" ? raw : "";
+  } catch (e) {
+    return "";
+  }
+}
+
 function readSharedTxnFromUrl() {
   if (typeof window === "undefined") return "";
   try {
@@ -79080,6 +79127,21 @@ function GloobalId() {
       // The screen still opens.
     }
   }, [signinReq]);
+  // ?open=security (from Helloo's sign-in): Security & App Lock.
+  const openLinkRef = useRef29(readOpenFromUrl());
+  useEffect15(() => {
+    if (stage !== "dashboard" || !openLinkRef.current) return;
+    const target = openLinkRef.current;
+    openLinkRef.current = "";
+    setDashboardDeepLink(target);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("open");
+      window.history.replaceState({}, "", url.toString());
+    } catch (e) {
+      // Security still opens.
+    }
+  }, [stage]);
   // A rent request link (?rent=) opens Rent on that request (0239).
   const rentLinkRef = useRef29(readRentFromUrl());
   useEffect15(() => {
@@ -83955,6 +84017,8 @@ function HellooIdScreen({ value, onChange, status, onBack, onNext, mode = "id", 
   const common = {
     testid: "helloo-signin",
     purpose: "login",
+    // (30 Dec 2026) Helloo signs in with fingerprint / face, never the PIN.
+    nextHint: "Next, your fingerprint or face",
     // (26 Nov) No app mark on sign-in or on making an ID; the header is
     // HELLOO, not "Sign in" — the button already says Log in.
     mark: null,
@@ -83986,8 +84050,109 @@ function HellooJoin({ country, digits, onCancel, onLoginInstead, onDone }) {
   </HellooScreen>;
 }
 
-// The PIN step is GLOOBAL's own sign-in screen (LoginAuthScreen) with its
-// PinSignInNote: who is signing in and where to reset a forgotten PIN.
+// ── Fingerprint / face, no PIN (30 Dec 2026) ───────────────────────────
+//
+// Founder: Helloo's sign-in is the phone's fingerprint or face only. The
+// check is GLOOBAL's own passkey (server lib/passkeySignin.js): the one
+// turned on in GLOOBAL, which Helloo may use as GLOOBAL's related site. A
+// phone without it is sent to GLOOBAL to turn it on (?open=security).
+var HELLOO_GLOOBAL_SECURITY = "https://gloobalv3.netlify.app/?open=security";
+
+// The options are fetched first, so a tap goes straight to the phone's
+// prompt (iPhones allow the prompt only right after a tap). → { options } |
+// { code, text }
+async function hellooPasskeyOptions(identifier) {
+  if (typeof gloobalWebAuthnAvailable === "function" && !gloobalWebAuthnAvailable()) return { code: "unsupported", text: "This browser can't use fingerprint or face here. Open Helloo in Chrome or Safari." };
+  try {
+    return { options: await GloobalApi.passkeySigninOptions(identifier) };
+  } catch (e) {
+    if (typeof gloobalApiIsUnreachable === "function" && gloobalApiIsUnreachable(e)) return { code: "offline", text: "Couldn't reach GLOOBAL. Check your internet and try again." };
+    const b = (e && e.body) || {};
+    return { code: b.code || "error", text: b.message || (e && e.message) || "Couldn't start. Try again." };
+  }
+}
+// The phone's prompt, then GLOOBAL checks it. → { user } | { code, text }
+async function hellooPasskeyAnswer(identifier, options) {
+  let credential = null;
+  try {
+    credential = await navigator.credentials.get({ publicKey: gloobalDecodeRequestOptions(options) });
+  } catch (e) {
+    if (e && e.name === "NotAllowedError") return { code: "cancelled", text: "Not finished. Try again — or, on a new phone, turn on fingerprint for it in GLOOBAL." };
+    return { code: "error", text: typeof gloobalBiometricErrorText === "function" ? gloobalBiometricErrorText(e) : "That didn't work. Try again." };
+  }
+  if (!credential) return { code: "cancelled", text: "Not finished. Try again." };
+  try {
+    return await GloobalApi.passkeySigninVerify(identifier, gloobalEncodeAuthenticationCredential(credential));
+  } catch (e) {
+    const b = (e && e.body) || {};
+    return { code: b.code || "error", text: b.message || (e && e.message) || "Couldn't sign in. Try again." };
+  }
+}
+
+function HellooFingerprintStep({ who, identifier, onBack, onSignedIn, onJoin }) {
+  // getting · ready · asking · done · stopped
+  const [state, setState] = useStateH2("getting");
+  const [err, setErr] = useStateH2(null);
+  const [waking, setWaking] = useStateH2(false);
+  const opts = useRefH14(null);
+  const first = useRefH14(true);
+  const live = useRefH14(true);
+  useEffectH2(() => () => { live.current = false; }, []);
+  const get = async () => {
+    setState("getting");
+    const t = setTimeout(() => { if (live.current) setWaking(true); }, 5000);
+    const r = await hellooPasskeyOptions(identifier);
+    clearTimeout(t);
+    if (!live.current) return null;
+    setWaking(false);
+    if (r.options) { opts.current = r.options; setState("ready"); return r.options; }
+    opts.current = null; setErr(r); setState("stopped");
+    return null;
+  };
+  const ask = async () => {
+    const o = opts.current || await get();
+    if (!o || !live.current) return;
+    opts.current = null; // one use: each try needs fresh options
+    setErr(null); setState("asking");
+    const r = await hellooPasskeyAnswer(identifier, o);
+    if (!live.current) return;
+    if (r && r.user) { setState("done"); onSignedIn(r.user); return; }
+    setErr(r);
+    // Ready for the next tap, unless there is nothing to try again.
+    if (r && (r.code === "no_passkey" || r.code === "no_account")) { setState("stopped"); return; }
+    const again = await get();
+    if (again && live.current) { setErr(r); setState("ready"); }
+  };
+  // Asks once on arrival; a dismissed prompt is not asked again by itself.
+  useEffectH2(() => { (async () => { const o = await get(); if (o && first.current && live.current) { first.current = false; ask(); } })(); }, []);
+  const code = err && err.code;
+  const needGloobal = code === "no_passkey" || code === "other_passkey" || code === "cancelled";
+  const busy = state === "getting" || state === "asking" || state === "done";
+  const line = state === "done" ? "Signed in" : state === "asking" ? "Touch the sensor or look at the phone" : state === "getting" ? (waking ? "Waking GLOOBAL up — this can take half a minute…" : "Getting ready…") : "Use your fingerprint or face";
+  return <HellooScreen><div data-testid="helloo-finger-step" style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", alignItems: "center", padding: "calc(14px + env(safe-area-inset-top, 0px)) 22px calc(22px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box" }}>
+    <div style={{ alignSelf: "stretch", display: "flex", alignItems: "center" }}><NavBackButton onClick={onBack} /></div>
+    <div style={{ fontSize: 26, letterSpacing: 0.5, marginTop: 8, color: T.ink }}><HellooWordmark /></div>
+    <div data-testid="helloo-finger-who" style={{ marginTop: 14, fontSize: 15, fontWeight: 800, color: T.ink, textAlign: "center" }}>{who}</div>
+    <button type="button" data-testid="helloo-finger-go" onClick={ask} disabled={busy || code === "no_account" || code === "unsupported"} aria-label="Sign in with fingerprint or face" className="v2-tap" style={{ marginTop: 34, width: 132, height: 132, borderRadius: "50%", border: "none", background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", cursor: busy ? "default" : "pointer", boxShadow: state === "asking" ? `0 0 0 10px ${T.accentSoft}` : "none", transition: "box-shadow .3s" }}><HlFinger size={64} color={T.accent} strokeWidth={1.6} /></button>
+    <div data-testid="helloo-finger-line" role="status" style={{ marginTop: 18, fontSize: 16, fontWeight: 800, color: T.ink, textAlign: "center" }}>{line}</div>
+    <div style={{ marginTop: 6, fontSize: 12.5, color: T.inkSoft, textAlign: "center", lineHeight: 1.45, maxWidth: 300 }}>The fingerprint or face you turned on in GLOOBAL. No PIN here, and nothing is kept by Helloo.</div>
+    {err && state !== "asking" ? <div data-testid="helloo-finger-error" role="alert" style={{ marginTop: 18, width: "100%", maxWidth: 360, boxSizing: "border-box", borderRadius: 16, padding: "12px 14px", background: code === "cancelled" || code === "refused" ? "#FEF3C7" : T.surface, boxShadow: HT.cardShadow ?? T.shadowCard, color: "#1A1530", fontSize: 13, lineHeight: 1.45, textAlign: "center" }}>
+      <div style={{ fontWeight: 800 }}>{code === "no_passkey" ? "Turn on fingerprint in GLOOBAL first" : code === "no_account" ? "No GLOOBAL ID has this number or ID" : code === "other_passkey" ? "This phone's fingerprint isn't the one on your GLOOBAL ID" : err.text}</div>
+      {code === "no_passkey" ? <div style={{ marginTop: 4, color: T.inkSoft }}>In GLOOBAL: Profile → Security &amp; App Lock → Fingerprint / Face ID → Turn on. Then come back and sign in here.</div> : null}
+      {code === "other_passkey" ? <div style={{ marginTop: 4, color: T.inkSoft }}>On a new phone: in GLOOBAL, Profile → Security &amp; App Lock, remove the old one, then turn it on for this phone.</div> : null}
+    </div> : null}
+    <div style={{ flex: 1, minHeight: 18 }} />
+    <div style={{ width: "100%", maxWidth: 360, display: "flex", flexDirection: "column", gap: 10 }}>
+      {err && code !== "no_passkey" && code !== "no_account" && code !== "unsupported" ? <div data-testid="helloo-finger-again"><HellooPrimary onClick={ask} disabled={busy} Icon={HlFinger}>Try again</HellooPrimary></div> : null}
+      {needGloobal ? <div data-testid="helloo-finger-gloobal">{code === "no_passkey" ? <HellooPrimary onClick={() => { try { window.open(HELLOO_GLOOBAL_SECURITY, "_blank", "noopener"); } catch (e) { /* fine */ } }} Icon={HlFinger}>Turn it on in GLOOBAL</HellooPrimary> : <HellooSecondary onClick={() => { try { window.open(HELLOO_GLOOBAL_SECURITY, "_blank", "noopener"); } catch (e) { /* fine */ } }}>New phone? Turn it on in GLOOBAL</HellooSecondary>}</div> : null}
+      {code === "no_passkey" ? <div data-testid="helloo-finger-retry"><HellooSecondary onClick={() => { setErr(null); get().then((o) => { if (o) ask(); }); }}>I've turned it on — try again</HellooSecondary></div> : null}
+      {code === "no_account" && onJoin ? <div data-testid="helloo-finger-join"><HellooPrimary onClick={onJoin}>Create your free GLOOBAL ID</HellooPrimary></div> : null}
+    </div>
+  </div></HellooScreen>;
+}
+
+// (Until 30 Dec 2026 the sign-in step was GLOOBAL's PIN screen,
+// LoginAuthScreen. The PIN is still made when an ID is created here.)
 
 function HellooWelcomeBack({ me, onDone }) {
   useEffectH2(() => { const t = setTimeout(() => onDone && onDone(), 1400); return () => clearTimeout(t); }, []);
@@ -84119,7 +84284,8 @@ function HellooChatActions({ chat, onClose, items: given }) {
 
 // Has it been seen? A closed eye once it is sent, an open eye once they
 // have seen it (with when, on a long look). Nothing while it is sending.
-function HellooTick({ read, delivered, seenAt }) {
+function HellooTick({ read, delivered, seenAt, queued }) {
+  if (queued) return <span data-helloo-queued="1" aria-label="Waiting for signal, sends by itself" title="Waiting for signal · sends by itself" style={{ display: "inline-flex", marginLeft: 4, color: "rgba(255,255,255,0.75)" }}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>;
   if (!read && !delivered) return <span aria-label="Sending" style={{ display: "inline-flex", marginLeft: 4, width: 13, justifyContent: "center", color: "rgba(255,255,255,0.6)" }}>·</span>;
   return <span data-helloo-seen={read ? "seen" : "sent"} aria-label={read ? (seenAt ? `Seen ${hellooClockSec(seenAt)}` : "Seen") : "Sent, not seen yet"} title={read ? (seenAt ? `Seen ${hellooClockSec(seenAt)}` : "Seen") : "Not seen yet"} style={{ display: "inline-flex", marginLeft: 4, color: read ? "#fff" : "rgba(255,255,255,0.62)" }}>{read ? <HlEye size={14} strokeWidth={2.4} /> : <HlEyeOff size={14} />}</span>;
 }
@@ -84199,7 +84365,7 @@ function HellooBubble({ m, person, prevSame }) {
     return <div data-helloo-msg={m.from} style={{ alignSelf: mine ? "flex-end" : "flex-start", display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start", marginTop: prevSame ? 6 : 12 }}><button onClick={() => { try { window.dispatchEvent(new CustomEvent("helloo:open-collection", { detail: shelf[1] })); } catch (e) { /* old browser */ } }} data-testid="helloo-collection-msg" aria-label={`${title}. Open collection`} className="v2-tap" style={{ width: 230, maxWidth: "72vw", padding: "12px 13px", border: `1px solid ${T.line}`, borderRadius: 18, background: T.surface, boxShadow: T.shadowCard, cursor: "pointer", textAlign: "left", fontFamily: T.fontBody, display: "flex", alignItems: "center", gap: 11 }}><span style={{ width: 44, height: 44, borderRadius: 13, background: T.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><SxSave size={21} color={T.accent} /></span><span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 14.5, color: T.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</b><span style={{ display: "block", fontSize: 12, color: T.inkSoft, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sub}</span><span style={{ display: "block", fontSize: 12, fontWeight: 800, color: T.accent, marginTop: 3 }}>Open collection</span></span></button><span style={{ fontSize: 10, color: T.inkFaint, marginTop: 3 }}>{hellooClockSec(m.at)}</span></div>;
   }
   const card = m.kind === "receipt" ? <HellooReceiptCard m={m} person={person} /> : m.kind === "request" ? <HellooRequestCard m={m} person={person} /> : m.kind === "order" ? <HellooOrderCard m={m} person={person} /> : m.kind === "split" ? <HellooSplitCard m={m} /> : m.kind === "refund" ? <HellooRefundCard m={m} person={person} /> : m.kind === "offer" ? <HellooOfferCard m={m} person={person} /> : m.kind === "letter" ? <HellooLetterCard m={m} person={person} /> : m.kind === "game" ? <HellooGameCard m={m} person={person} /> : null;
-  return <div data-helloo-msg={m.from} style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "82%", display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start", marginTop: prevSame ? 2 : 8 }}>{card ? <>{card}<span style={{ fontSize: 10, color: T.inkFaint, marginTop: 3 }}>{hellooClockSec(m.at)}</span></> : <span style={{ padding: m.kind === "photo" ? 2 : "9px 12px", borderRadius: mine ? `${HT.bubbleRadius ?? 18}px ${HT.bubbleRadius ?? 18}px ${HT.bubbleTail ?? 5}px ${HT.bubbleRadius ?? 18}px` : `${HT.bubbleRadius ?? 18}px ${HT.bubbleRadius ?? 18}px ${HT.bubbleRadius ?? 18}px ${HT.bubbleTail ?? 5}px`, border: mine ? "none" : (HT.bubbleBorder || "none"), background: mine ? HT.bubbleMe : HT.bubbleThem, color: mine ? (HT.bubbleMeInk || "#fff") : T.ink, boxShadow: mine ? (HT.bubbleMeShadow || "none") : (HT.cardShadow ?? T.shadowCard), fontSize: 14.5, lineHeight: 1.4, overflowWrap: "anywhere", position: "relative" }}>{m.paidText && <span style={{ display: "block" }}><HellooPaidBadge amountText={m.paidText} earnedText={m.earnedText} mine={mine} /></span>}{who}{quote}{m.kind === "voice" ? <HellooVoiceNote m={m} mine={mine} /> : m.kind === "photo" ? <span style={{ display: "block" }}><button onClick={m.onOpen} aria-label="Open photo" style={{ display: "block", padding: 0, border: "none", background: "none", cursor: m.onOpen ? "zoom-in" : "default", position: "relative" }}>{!mine && m.watchId ? <HellooWatchMark id={m.watchId} small /> : null}{m.src ? <img src={m.src} alt={m.text || "Photo"} style={{ filter: hellooFx(m.fx), display: "block", width: 230, height: m.width && m.height ? Math.round(230 * Math.min(1.4, Math.max(0.6, m.height / m.width))) : 172, objectFit: "cover", borderRadius: HELLOO_MEDIA_RADIUS }} /> : <span style={{ display: "block", width: 230, height: m.width && m.height ? Math.round(230 * Math.min(1.4, Math.max(0.6, m.height / m.width))) : 172, borderRadius: HELLOO_MEDIA_RADIUS, background: `linear-gradient(135deg, ${hellooHue(String(m.id))}33, ${hellooHue(String(m.id) + "x")}66)` }} />}</button>{m.text ? <span style={{ display: "block", padding: "6px 8px 14px" }}>{m.text}</span> : null}</span> : m.text}<span style={{ display: m.kind === "photo" ? "inline-flex" : "flex", justifyContent: "flex-end", alignItems: "center", fontSize: 10, color: mine ? "rgba(255,255,255,0.75)" : T.inkFaint, marginTop: m.kind === "photo" ? 0 : 3, position: m.kind === "photo" ? "absolute" : "static", right: 10, bottom: 8 }}>{hellooClockSec(m.at)}{mine && <HellooTick read={m.read} delivered={m.delivered} seenAt={m.seenAt} />}</span></span>}{m.kind === "photo" ? <HellooSnapFoot m={m} /> : null}{m.byLabel ? <span data-helloo-by={m.byKind} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 3, padding: "0 4px", fontSize: 10.5, fontWeight: 800, color: m.byKind === "system" ? "#0E7490" : T.accent }}>{m.byKind === "system" ? <HlBot size={11} /> : <HlUser size={11} />}{m.byLabel}</span> : null}</div>;
+  return <div data-helloo-msg={m.from} style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "82%", display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start", marginTop: prevSame ? 2 : 8 }}>{card ? <>{card}<span style={{ fontSize: 10, color: T.inkFaint, marginTop: 3 }}>{hellooClockSec(m.at)}</span></> : <span style={{ padding: m.kind === "photo" ? 2 : "9px 12px", borderRadius: mine ? `${HT.bubbleRadius ?? 18}px ${HT.bubbleRadius ?? 18}px ${HT.bubbleTail ?? 5}px ${HT.bubbleRadius ?? 18}px` : `${HT.bubbleRadius ?? 18}px ${HT.bubbleRadius ?? 18}px ${HT.bubbleRadius ?? 18}px ${HT.bubbleTail ?? 5}px`, border: mine ? "none" : (HT.bubbleBorder || "none"), background: mine ? HT.bubbleMe : HT.bubbleThem, color: mine ? (HT.bubbleMeInk || "#fff") : T.ink, boxShadow: mine ? (HT.bubbleMeShadow || "none") : (HT.cardShadow ?? T.shadowCard), fontSize: 14.5, lineHeight: 1.4, overflowWrap: "anywhere", position: "relative" }}>{m.paidText && <span style={{ display: "block" }}><HellooPaidBadge amountText={m.paidText} earnedText={m.earnedText} mine={mine} /></span>}{who}{quote}{m.kind === "voice" ? <HellooVoiceNote m={m} mine={mine} /> : m.kind === "photo" ? <span style={{ display: "block" }}><button onClick={m.onOpen} aria-label="Open photo" style={{ display: "block", padding: 0, border: "none", background: "none", cursor: m.onOpen ? "zoom-in" : "default", position: "relative" }}>{!mine && m.watchId ? <HellooWatchMark id={m.watchId} small /> : null}{m.src ? <img src={m.src} alt={m.text || "Photo"} style={{ filter: hellooFx(m.fx), display: "block", width: 230, height: m.width && m.height ? Math.round(230 * Math.min(1.4, Math.max(0.6, m.height / m.width))) : 172, objectFit: "cover", borderRadius: HELLOO_MEDIA_RADIUS }} /> : <span style={{ display: "block", width: 230, height: m.width && m.height ? Math.round(230 * Math.min(1.4, Math.max(0.6, m.height / m.width))) : 172, borderRadius: HELLOO_MEDIA_RADIUS, background: `linear-gradient(135deg, ${hellooHue(String(m.id))}33, ${hellooHue(String(m.id) + "x")}66)` }} />}</button>{m.text ? <span style={{ display: "block", padding: "6px 8px 14px" }}>{m.text}</span> : null}</span> : m.text}<span style={{ display: m.kind === "photo" ? "inline-flex" : "flex", justifyContent: "flex-end", alignItems: "center", fontSize: 10, color: mine ? "rgba(255,255,255,0.75)" : T.inkFaint, marginTop: m.kind === "photo" ? 0 : 3, position: m.kind === "photo" ? "absolute" : "static", right: 10, bottom: 8 }}>{hellooClockSec(m.at)}{mine && <HellooTick read={m.read} delivered={m.delivered} seenAt={m.seenAt} queued={m.queued} />}</span></span>}{m.kind === "photo" ? <HellooSnapFoot m={m} /> : null}{m.byLabel ? <span data-helloo-by={m.byKind} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 3, padding: "0 4px", fontSize: 10.5, fontWeight: 800, color: m.byKind === "system" ? "#0E7490" : T.accent }}>{m.byKind === "system" ? <HlBot size={11} /> : <HlUser size={11} />}{m.byLabel}</span> : null}</div>;
 }
 
 function HellooThreadScreen({ onGames, onSnap, onSticker, onPaySticker, me, chat, onBack, onCall, onVideo, onMore, onFindDate, dateOn = false, onPay, onAttach, onMenu, draft = "", onDraft, onSend, typing = false, ownerView = false, quickReplies = [], strip = null, paidPrice = 0, mode = "personal", onMode, onWriteLetter, recording = null, onMic, onCancelRecording, hasOlder = false, onLoadOlder, onMessageHold, replyTo = null, onCancelReply, composerNote = null, onOpenPerson, paidCurrency, shopOpenLine = "", history = null, children }) {
@@ -92293,7 +92459,9 @@ function hellooBubbleFrom(m, meAccountId, theyReadAt, voiceState, names) {
     delivered: Boolean(m.id),
     read: Boolean(mine && m.id && theyReadAt && new Date(theyReadAt) >= at),
     seenAt: mine && m.id && theyReadAt && new Date(theyReadAt) >= at ? theyReadAt : null,
-    pending: !m.id
+    pending: !m.id,
+    // Written with no signal: waits on the phone and goes by itself.
+    queued: Boolean(m.queued && !m.id)
   };
   // In a group, each message says who wrote it.
   const people = names && names.people;
@@ -92887,6 +93055,79 @@ function hellooMissedUnseen(calls, seenAt, now = Date.now()) {
   return (calls || []).filter((c) => c && c.missed && c.direction === "in" && c.status !== "declined" && new Date(c.at).getTime() > since).length;
 }
 
+// ── Kept on this phone for no-signal moments (30 Dec 2026) ───────────────
+//
+// Founder: Helloo should open with its chats even with no internet, and send
+// what was typed once signal is back.
+//   - The chat list and the latest 40 messages of each chat are kept on this
+//     phone (IndexedDB), per account and side. Private chats and see-once
+//     photos and clips never are; pictures themselves are not kept.
+//   - Signing out empties it.
+//   - Words and stickers written with no signal wait in an OUTBOX and go by
+//     themselves, in order, when the connection is back. The server keeps
+//     one copy per clientId, so a resend never doubles a message.
+var HELLOO_KEEP_MSGS = 40;
+var HELLOO_KEEP_CHATS = 60;
+var HELLOO_OUTBOX_KINDS = { text: true, sticker: true };
+var hellooKeepDb = null;
+function hellooKeepStore() {
+  if (hellooKeepDb) return hellooKeepDb;
+  hellooKeepDb = new Promise((resolve, reject) => {
+    try {
+      const req = indexedDB.open("helloo-kept", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("kv");
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    } catch (e) { reject(e); }
+  });
+  hellooKeepDb.catch(() => { hellooKeepDb = null; });
+  return hellooKeepDb;
+}
+async function hellooKeepGet(k) {
+  try {
+    const db = await hellooKeepStore();
+    return await new Promise((resolve) => { const r = db.transaction("kv").objectStore("kv").get(k); r.onsuccess = () => resolve(r.result || null); r.onerror = () => resolve(null); });
+  } catch (e) { return null; }
+}
+async function hellooKeepSet(k, v) {
+  try {
+    const db = await hellooKeepStore();
+    await new Promise((resolve) => { const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").put(v, k); tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); tx.onabort = () => resolve(); });
+  } catch (e) { /* a private window keeps nothing */ }
+}
+async function hellooKeepDrop(k) {
+  try {
+    const db = await hellooKeepStore();
+    await new Promise((resolve) => { const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").delete(k); tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); });
+  } catch (e) { /* nothing kept */ }
+}
+// Signing out: nothing of this account stays on the phone.
+async function hellooKeepClear() {
+  try {
+    const db = await hellooKeepStore();
+    await new Promise((resolve) => { const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").clear(); tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); });
+  } catch (e) { /* nothing kept */ }
+}
+function hellooKeepKey(kind, chatId) {
+  return `${kind}:${hellooFaceNow.account || "-"}:${hellooFaceNow.as || "self"}${chatId ? `:${chatId}` : ""}`;
+}
+function hellooKeepRows(rows) {
+  return (rows || []).filter((c) => c && c.id && !c.private).slice(0, HELLOO_KEEP_CHATS);
+}
+function hellooKeepOnce(m) {
+  return (m.kind === "photo" || m.kind === "video") && ((m.view && m.view.mode === "once") || m.viewMode === "once");
+}
+function hellooKeepMessages(list) {
+  return (list || []).filter((m) => m && m.id && !hellooKeepOnce(m)).slice(-HELLOO_KEEP_MSGS).map((m) => {
+    const c = Object.assign({}, m);
+    delete c.localSrc; delete c.retryBody; delete c.failed; delete c.queued;
+    return c;
+  });
+}
+function hellooOnline() {
+  return typeof navigator === "undefined" || navigator.onLine !== false;
+}
+
 
 // ───── helloo: HellooApp.jsx ─────
 // frontend/HellooApp.jsx
@@ -93099,6 +93340,11 @@ function HellooRoot() {
 
   // ── Sign-in ──────────────────────────────────────────────────────────
   const [user, setUser] = useStateH9(() => { const u = hellooSignedInUser(); hellooBootFace(u); applyHellooTheme(hellooSavedTheme()); return u; });
+  // Messages written with no signal, waiting to go (hellooClient.jsx, "Kept
+  // on this phone"); flushRef sends them when the connection is back.
+  const outboxRef = useRefH9([]);
+  const flushRef = useRefH9(() => {});
+  const [online, setOnline] = useStateH9(() => hellooOnline());
   const [stage, setStage] = useStateH9(() => (hellooSignedInUser() ? "splash-in" : "splash"));
   // True right after a PIN sign-in on this open, so it is not asked twice.
   const hellooJustSignedIn = useRefH9(false);
@@ -93159,6 +93405,9 @@ function HellooRoot() {
   const [outNote, setOutNote] = useStateH9("");
   const signOut = useCallbackH9((message) => {
     try { gloobalSessionClear(); } catch (e) { /* ignore */ }
+    // Nothing of this account stays on the phone (chats kept for no signal).
+    hellooKeepClear();
+    outboxRef.current = [];
     hellooFaceLoad("");
     setFaces(null);
     setUser(null);
@@ -93195,6 +93444,17 @@ function HellooRoot() {
   }, [signOut]);
 
   const submitPin = (value) => signInWith(signInAs, value);
+  // Signed in by fingerprint / face (HellooFingerprintStep): the same last
+  // steps as a PIN sign-in.
+  const signedInByFinger = (signedIn) => {
+    const earned = gloobalAuthToken();
+    gloobalSessionSave(signedIn, signedIn.mobileNumber || "", false);
+    if (earned && gloobalAuthToken() !== earned) gloobalAuthTokenSave(earned);
+    hellooFaceLoad(signedIn.accountId);
+    setUser(signedIn);
+    hellooJustSignedIn.current = true;
+    setStage("back");
+  };
   // Signing in, with whatever says who: the PIN step's number or ID, or the
   // ID somebody has just made in Helloo (GloobalJoinFlow). True when signed in.
   const signInWith = async (identifier, value, deviceCode = "") => {
@@ -93361,7 +93621,7 @@ function HellooRoot() {
       setLoadError("");
     } catch (err) {
       if (!gloobalApiIsUnreachable(err)) setLoadError(err.message);
-      else setLoadError("Waking the GLOOBAL server…");
+      else setLoadError(hellooOnline() ? "Waking the GLOOBAL server…" : "No internet · showing chats saved on this phone");
     }
   }, [askPhotos]);
 
@@ -93388,6 +93648,50 @@ function HellooRoot() {
     refreshChats();
     refreshContacts();
   }, [signedIn, refreshChats, refreshContacts]);
+  // ── Kept on this phone (30 Dec 2026) ──────────────────────────────────
+  // The chats come up at once from the phone, then the server's answer
+  // replaces them; what waited in the outbox is back on screen and goes.
+  const keptOpened = useRefH9(false);
+  useEffectH9(() => {
+    if (!signedIn || keptOpened.current) return;
+    keptOpened.current = true;
+    hellooKeepGet(hellooKeepKey("chats")).then((kept) => {
+      if (kept && Array.isArray(kept.rows) && kept.rows.length) setChatRows((rows) => rows || kept.rows);
+    });
+    hellooKeepGet(hellooKeepKey("outbox")).then((box) => {
+      const list = Array.isArray(box) ? box.filter((x) => x && x.chatId && x.body && x.body.clientId) : [];
+      if (!list.length) return;
+      outboxRef.current = list.concat(outboxRef.current.filter((x) => !list.some((y) => y.body.clientId === x.body.clientId)));
+      setThreads((all) => {
+        const next = Object.assign({}, all);
+        for (const x of list) {
+          const t = next[x.chatId] || { messages: [] };
+          if (t.messages.some((m) => m.clientId === x.body.clientId)) continue;
+          next[x.chatId] = Object.assign({}, t, { messages: t.messages.concat([Object.assign({}, x.optimistic, { queued: true })]).sort((a, b) => new Date(a.at) - new Date(b.at)) });
+        }
+        return next;
+      });
+      flushRef.current();
+    });
+  }, [signedIn]);
+  useEffectH9(() => {
+    if (!signedIn || !chatRows) return undefined;
+    const t = setTimeout(() => {
+      hellooKeepSet(hellooKeepKey("chats"), { at: Date.now(), rows: hellooKeepRows(chatRows) });
+      // A chat made private: its messages leave the phone too.
+      chatRows.filter((c) => c && c.private).forEach((c) => hellooKeepDrop(hellooKeepKey("thread", c.id)));
+    }, 800);
+    return () => clearTimeout(t);
+  }, [signedIn, chatRows]);
+  useEffectH9(() => {
+    if (!signedIn) return undefined;
+    const goOnline = () => { setOnline(true); flushRef.current(); };
+    const goOffline = () => setOnline(false);
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+    const t = setInterval(() => { if (outboxRef.current.length) flushRef.current(); }, 20000);
+    return () => { window.removeEventListener("online", goOnline); window.removeEventListener("offline", goOffline); clearInterval(t); };
+  }, [signedIn]);
 
   // ── Sides: personal, or a shop this GLOOBAL ID runs ───────────────────
   // The account this Helloo is being right now: the shop's own account for
@@ -93639,6 +93943,13 @@ function HellooRoot() {
   };
 
   const loadThread = useCallbackH9(async (chatId, older) => {
+    // Opened with nothing on screen yet: what this phone kept comes first.
+    if (!older && !threads[chatId]) {
+      hellooKeepGet(hellooKeepKey("thread", chatId)).then((kept) => {
+        if (!kept || !Array.isArray(kept.messages) || !kept.messages.length) return;
+        setThreads((all) => (all[chatId] && all[chatId].loaded ? all : Object.assign({}, all, { [chatId]: { chat: (all[chatId] && all[chatId].chat) || kept.chat, messages: mergeMessages(kept.messages, (all[chatId] && all[chatId].messages) || []), more: true, loaded: false, kept: true } })));
+      });
+    }
     const current = threads[chatId];
     const before = older && current && current.messages.length ? current.messages.find((m) => m.id) : null;
     try {
@@ -93652,9 +93963,27 @@ function HellooRoot() {
       if (who && !older) refreshCard(who);
       if (who && !older) hellooApi.presence(who).then((pr) => setPresence((all) => Object.assign({}, all, { [who]: { online: pr.online, lastSeenAt: pr.lastSeenAt } }))).catch(() => {});
     } catch (err) {
-      setToast(gloobalApiIsUnreachable(err) ? "Waking the GLOOBAL server…" : err.message);
+      setToast(gloobalApiIsUnreachable(err) ? (hellooOnline() ? "Waking the GLOOBAL server…" : "No internet · showing messages saved on this phone") : err.message);
     }
   }, [threads, askPhotos]);
+  // Each chat's latest messages, kept on this phone (never a private chat,
+  // never a see-once photo or clip).
+  const keptThreads = useRefH9({});
+  useEffectH9(() => {
+    if (!signedIn) return undefined;
+    const t = setTimeout(() => {
+      const privateIds = new Set((chatRows || []).filter((c) => c && c.private).map((c) => c.id));
+      Object.keys(threads).forEach((chatId) => {
+        const th = threads[chatId];
+        if (!th || !th.loaded || keptThreads.current[chatId] === th) return;
+        keptThreads.current[chatId] = th;
+        if (privateIds.has(chatId) || (th.chat && th.chat.private)) { hellooKeepDrop(hellooKeepKey("thread", chatId)); return; }
+        const msgs = hellooKeepMessages(th.messages);
+        if (msgs.length) hellooKeepSet(hellooKeepKey("thread", chatId), { at: Date.now(), chat: th.chat || null, messages: msgs });
+      });
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [signedIn, threads, chatRows]);
 
   const markRead = useCallbackH9((chatId) => {
     setChatRows((rows) => (rows || []).map((c) => (c.id === chatId ? Object.assign({}, c, { unread: 0 }) : c)));
@@ -93835,7 +94164,9 @@ function HellooRoot() {
     if (frame.type === "app_message") { refreshApps(); return; }
     if (frame.type === "message" && (faces || []).length > 1) refreshFaces();
     if (frame.type === "ready") {
-      // Back after a drop: pick up whatever arrived meanwhile.
+      // Back after a drop: pick up whatever arrived meanwhile, and send what
+      // was written with no signal.
+      flushRef.current();
       refreshChats();
       if (openIdRef.current) loadThread(openIdRef.current, false);
       return;
@@ -93980,6 +94311,20 @@ function HellooRoot() {
       refreshChats();
       return r.message;
     } catch (err) {
+      // No connection: words and stickers wait on the phone and go by
+      // themselves when it is back (the outbox), instead of "not sent".
+      if (HELLOO_OUTBOX_KINDS[body.kind] && (gloobalApiIsUnreachable(err) || !hellooOnline())) {
+        const item = { chatId, body: Object.assign({}, wire, { clientId }), optimistic };
+        outboxRef.current = outboxRef.current.filter((x) => x.body.clientId !== clientId).concat([item]);
+        hellooKeepSet(hellooKeepKey("outbox"), outboxRef.current);
+        setThreads((all) => {
+          const t = all[chatId];
+          if (!t) return all;
+          return Object.assign({}, all, { [chatId]: Object.assign({}, t, { messages: t.messages.map((m) => (m.clientId === clientId && !m.id ? Object.assign({}, m, { queued: true, failed: false }) : m)) }) });
+        });
+        setToast(hellooOnline() ? "Not sent yet · it goes by itself when the server answers" : "No internet · it sends by itself when you're back online");
+        return null;
+      }
       setThreads((all) => {
         const t = all[chatId];
         if (!t) return all;
@@ -94091,6 +94436,36 @@ function HellooRoot() {
     reachSaveTimer.current = setTimeout(() => {
       hellooApi.saveReach(Object.assign({ people: prices.people, business: prices.business }, prices.calls ? { calls: prices.calls } : {})).then(() => refreshMyReach()).catch((err) => setToast(err.message));
     }, 500);
+  };
+
+  // The outbox, in order: sent ones leave it; no connection stops and waits;
+  // a refusal (blocked, needs paying) turns the bubble to "not sent".
+  const flushing = useRefH9(false);
+  flushRef.current = async () => {
+    if (flushing.current || !outboxRef.current.length || !hellooOnline() || !gloobalAuthToken()) return;
+    flushing.current = true;
+    let sent = 0;
+    try {
+      while (outboxRef.current.length) {
+        const item = outboxRef.current[0];
+        try {
+          const r = await hellooApi.send(item.chatId, item.body);
+          outboxRef.current = outboxRef.current.filter((x) => x !== item);
+          hellooKeepSet(hellooKeepKey("outbox"), outboxRef.current);
+          sent += 1;
+          if (r && r.message) setThreads((all) => (all[item.chatId] ? Object.assign({}, all, { [item.chatId]: Object.assign({}, all[item.chatId], { messages: mergeMessages(all[item.chatId].messages, [Object.assign({}, r.message, { queued: false })]) }) }) : all));
+        } catch (err) {
+          if (gloobalApiIsUnreachable(err)) break;
+          outboxRef.current = outboxRef.current.filter((x) => x !== item);
+          hellooKeepSet(hellooKeepKey("outbox"), outboxRef.current);
+          setThreads((all) => (all[item.chatId] ? Object.assign({}, all, { [item.chatId]: Object.assign({}, all[item.chatId], { messages: all[item.chatId].messages.map((m) => (m.clientId === item.body.clientId && !m.id ? Object.assign({}, m, { queued: false, failed: true, retryBody: item.body }) : m)) }) }) : all));
+          setToast((err && err.message) || "A message waiting to go was not sent.");
+        }
+      }
+    } finally {
+      flushing.current = false;
+    }
+    if (sent) { setToast(sent === 1 ? "Sent the message you wrote offline" : `Sent ${sent} messages you wrote offline`); refreshChats(); }
   };
 
   const retryFailed = (chatId) => {
@@ -95233,7 +95608,7 @@ function HellooRoot() {
     (openId ? 1 : 0) +
     (screen === "earnings" ? 2 : screen && screen !== "contact" ? 1 : 0) +
     (signedIn && tab !== "chats" ? 1 : 0) +
-    (stage === "id" ? 1 : stage === "pin" ? 2 : 0) +
+    (stage === "id" ? 1 : stage === "pin" || stage === "finger" ? 2 : 0) +
     backLayers;
   const closeThread = () => {
     cancelRecording(); setOpenId(null); setSheet(null); setReplyTo(null); refreshChats();
@@ -95370,7 +95745,7 @@ function HellooRoot() {
     if (screen) return setScreen(null);
     if (signedIn && tab !== "chats") return setTab("chats");
     if (stage === "devcode") { devPending.current = null; setDevCode(""); setPin(""); return setStage("pin"); }
-    if (stage === "pin") return setStage("id");
+    if (stage === "pin" || stage === "finger") return setStage("id");
     if (call && call.state !== "ended") { setToast("You're on a call · tap the green bar to go back to it"); return "keep"; }
     return undefined;
   });
@@ -95423,8 +95798,9 @@ function HellooRoot() {
       setToast("Your GLOOBAL ID is made. Sign in with your PIN.");
     }
   }} />);
-  if (stage === "id") return shell(<HellooIdScreen value={idValue} onChange={setIdValue} mode={idMode} onMode={setIdMode} mobile={idMobile} onMobile={setIdMobile} country={idCountry} onCountry={(c) => { setIdCountry(c); setIdMobile((m) => m.slice(0, gloobalMobileRange(c)[1])); }} status={idValue.length === 12 ? "ready" : ""} note={outNote} onNext={() => { setOutNote(""); setPin(""); setStage("pin"); }} onJoin={() => { setOutNote(""); setStage("join"); }} />);
+  if (stage === "id") return shell(<HellooIdScreen value={idValue} onChange={setIdValue} mode={idMode} onMode={setIdMode} mobile={idMobile} onMobile={setIdMobile} country={idCountry} onCountry={(c) => { setIdCountry(c); setIdMobile((m) => m.slice(0, gloobalMobileRange(c)[1])); }} status={idValue.length === 12 ? "ready" : ""} note={outNote} onNext={() => { setOutNote(""); setPin(""); setStage("finger"); }} onJoin={() => { setOutNote(""); setStage("join"); }} />);
   if (stage === "devcode") return shell(<GloobalCodeStep testid="helloo-device-code-step" title="New phone" subtitle={`This phone is new for this GLOOBAL ID. Enter the code sent to ${devSentTo}.`} value={devCode} length={6} onChange={(v) => { setDevError(""); setDevCode(v); }} onSubmit={() => { const p = devPending.current; if (p) signInWith(p.identifier, p.pin, devCode); }} busy={pinBusy} error={devError} onResend={() => { const p = devPending.current; setDevCode(""); if (p) GloobalApi.sendDeviceCode(p.identifier).catch(() => {}); }} onBack={() => { devPending.current = null; setDevCode(""); setDevError(""); setPin(""); setStage("pin"); }} />);
+  if (stage === "finger") return shell(<HellooFingerprintStep who={idMode === "mobile" ? `${idDial} ${gloobalSpacedPhone(idMobile, idDial)}` : <ColoredGloobalId id={idValue} />} identifier={signInAs} onBack={() => setStage("id")} onSignedIn={signedInByFinger} onJoin={() => setStage("join")} />);
   if (stage === "pin") return shell(<LoginAuthScreen who={idMode === "mobile" ? `${idDial} ${gloobalSpacedPhone(idMobile, idDial)}` : <ColoredGloobalId id={idValue} />} forgotHref={HELLOO_GLOOBAL_SIGNUP} value={pin} length={HELLOO_PIN_LENGTH} onChange={setPin} onSubmit={() => submitPin(pin)} onBack={() => setStage("id")} revealed={pinShown} onToggleReveal={() => setPinShown((v) => !v)} waking={pinWaking} busy={pinBusy} />);
   if (stage === "back" && me) return shell(<HellooWelcomeBack me={me} onDone={() => setStage("app")} />);
   if (!me) return shell(<HellooSplash />);
@@ -95726,7 +96102,8 @@ function HellooRoot() {
   // which kept the dot on for a day after the person had seen it).
   const missedCount = hellooMissedUnseen(callsAll, callsSeenAt);
   iconCount.current = unread + missedCount;
-  const banner = loadError
+  const banner = !online ? <div data-testid="helloo-offline-banner" style={{ marginBottom: 10, padding: "8px 14px", borderRadius: 16, background: T.surfaceSunk, color: T.inkSoft, fontSize: 12, fontWeight: 700 }}>No internet · chats saved on this phone. What you write sends by itself when you're back online.</div>
+    : loadError
     ? <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, padding: "10px 14px", borderRadius: 16, background: T.surfaceSunk, color: T.inkSoft, fontSize: 12.5, fontWeight: 700 }}><HlRetry size={14} /><span style={{ flex: 1 }}>{loadError}</span><button onClick={refreshChats} style={{ border: "none", background: "none", color: T.accent, fontWeight: 800, cursor: "pointer", fontFamily: T.fontBody }}>Retry</button></div>
     : live === "offline" && chatRows !== null ? <div style={{ marginBottom: 10, padding: "8px 14px", borderRadius: 16, background: T.surfaceSunk, color: T.inkSoft, fontSize: 12, fontWeight: 700 }}>Reconnecting… new messages will arrive in a moment</div> : null;
   // Something new on another side: say so, with the way over.

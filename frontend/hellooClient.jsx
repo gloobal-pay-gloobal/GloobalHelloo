@@ -363,7 +363,9 @@ function hellooBubbleFrom(m, meAccountId, theyReadAt, voiceState, names) {
     delivered: Boolean(m.id),
     read: Boolean(mine && m.id && theyReadAt && new Date(theyReadAt) >= at),
     seenAt: mine && m.id && theyReadAt && new Date(theyReadAt) >= at ? theyReadAt : null,
-    pending: !m.id
+    pending: !m.id,
+    // Written with no signal: waits on the phone and goes by itself.
+    queued: Boolean(m.queued && !m.id)
   };
   // In a group, each message says who wrote it.
   const people = names && names.people;
@@ -955,4 +957,77 @@ function hellooMissedUnseen(calls, seenAt, now = Date.now()) {
   const since = Math.max(Number(seenAt) || 0, now - 7 * 864e5);
   // A call they declined themselves is one they saw.
   return (calls || []).filter((c) => c && c.missed && c.direction === "in" && c.status !== "declined" && new Date(c.at).getTime() > since).length;
+}
+
+// ── Kept on this phone for no-signal moments (30 Dec 2026) ───────────────
+//
+// Founder: Helloo should open with its chats even with no internet, and send
+// what was typed once signal is back.
+//   - The chat list and the latest 40 messages of each chat are kept on this
+//     phone (IndexedDB), per account and side. Private chats and see-once
+//     photos and clips never are; pictures themselves are not kept.
+//   - Signing out empties it.
+//   - Words and stickers written with no signal wait in an OUTBOX and go by
+//     themselves, in order, when the connection is back. The server keeps
+//     one copy per clientId, so a resend never doubles a message.
+var HELLOO_KEEP_MSGS = 40;
+var HELLOO_KEEP_CHATS = 60;
+var HELLOO_OUTBOX_KINDS = { text: true, sticker: true };
+var hellooKeepDb = null;
+function hellooKeepStore() {
+  if (hellooKeepDb) return hellooKeepDb;
+  hellooKeepDb = new Promise((resolve, reject) => {
+    try {
+      const req = indexedDB.open("helloo-kept", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("kv");
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    } catch (e) { reject(e); }
+  });
+  hellooKeepDb.catch(() => { hellooKeepDb = null; });
+  return hellooKeepDb;
+}
+async function hellooKeepGet(k) {
+  try {
+    const db = await hellooKeepStore();
+    return await new Promise((resolve) => { const r = db.transaction("kv").objectStore("kv").get(k); r.onsuccess = () => resolve(r.result || null); r.onerror = () => resolve(null); });
+  } catch (e) { return null; }
+}
+async function hellooKeepSet(k, v) {
+  try {
+    const db = await hellooKeepStore();
+    await new Promise((resolve) => { const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").put(v, k); tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); tx.onabort = () => resolve(); });
+  } catch (e) { /* a private window keeps nothing */ }
+}
+async function hellooKeepDrop(k) {
+  try {
+    const db = await hellooKeepStore();
+    await new Promise((resolve) => { const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").delete(k); tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); });
+  } catch (e) { /* nothing kept */ }
+}
+// Signing out: nothing of this account stays on the phone.
+async function hellooKeepClear() {
+  try {
+    const db = await hellooKeepStore();
+    await new Promise((resolve) => { const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").clear(); tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); });
+  } catch (e) { /* nothing kept */ }
+}
+function hellooKeepKey(kind, chatId) {
+  return `${kind}:${hellooFaceNow.account || "-"}:${hellooFaceNow.as || "self"}${chatId ? `:${chatId}` : ""}`;
+}
+function hellooKeepRows(rows) {
+  return (rows || []).filter((c) => c && c.id && !c.private).slice(0, HELLOO_KEEP_CHATS);
+}
+function hellooKeepOnce(m) {
+  return (m.kind === "photo" || m.kind === "video") && ((m.view && m.view.mode === "once") || m.viewMode === "once");
+}
+function hellooKeepMessages(list) {
+  return (list || []).filter((m) => m && m.id && !hellooKeepOnce(m)).slice(-HELLOO_KEEP_MSGS).map((m) => {
+    const c = Object.assign({}, m);
+    delete c.localSrc; delete c.retryBody; delete c.failed; delete c.queued;
+    return c;
+  });
+}
+function hellooOnline() {
+  return typeof navigator === "undefined" || navigator.onLine !== false;
 }
